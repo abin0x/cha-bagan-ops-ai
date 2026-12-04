@@ -33,6 +33,8 @@ export function BackendSloView({ r, datasets, objectiveInput, asOfInput }: { r: 
   const route = alert.route;
   const tiersTotal = r.ladder.tiers.length;
   const whatIf = objectiveInput !== "" || asOfInput !== "";
+  // The tier whose action is page: its threshold and its two windows are what the decision turns on.
+  const pager = r.ladder.tiers.find((x) => x.action === "page");
 
   return (
     <>
@@ -68,6 +70,36 @@ export function BackendSloView({ r, datasets, objectiveInput, asOfInput }: { r: 
           </a>
         ) : null}
       </form>
+
+      <section className={ui.glance} aria-label="Summary" data-testid="backend-glance">
+        <div className={ui.step}>
+          <span className={ui.stepLabel}><b>1</b> The promise</span>
+          <p className={ui.stepMain}>{r.objective_text} of requests must succeed</p>
+          <p className="small muted">
+            Allowed to fail (the error budget): {r.budget_text}. Measured at {r.measured_at} for <span className="mono">{r.service}</span>.
+          </p>
+        </div>
+        <div className={ui.step}>
+          <span className={ui.stepLabel}><b>2</b> What is happening</span>
+          <p className={ui.stepMain}>
+            {r.indicator.error_rate_text} are failing · {r.indicator.burn.text} the allowed rate
+          </p>
+          <p className="small muted">
+            {int(r.indicator.errors)} of {int(r.indicator.valid)} counted requests failed. {int(r.indicator.excluded)} left out by the exclusion rules below.
+          </p>
+        </div>
+        <div className={ui.step}>
+          <span className={ui.stepLabel}><b>3</b> The decision</span>
+          <p className={ui.stepMain}>
+            {route === "page" ? "Page: someone is called now" : route === "ticket" ? "Ticket: recorded, nobody is called" : "No alert"}
+          </p>
+          <p className="small muted">
+            {pager
+              ? `A page needs ${pager.factor_text} or more on both windows of tier ${pager.tier}. Now: ${pager.long.length} ${pager.long.decisive.text}, ${pager.short.length} ${pager.short.decisive.text}.`
+              : alert.text}
+          </p>
+        </div>
+      </section>
 
       <div className={styles.hero}>
         <section className={styles.heroCard} data-testid="backend-indicator">
