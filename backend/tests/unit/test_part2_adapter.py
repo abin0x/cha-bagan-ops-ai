@@ -103,6 +103,17 @@ def test_span_kind_status_parent_and_duration_are_translated(source):
     assert all(s.start.utcoffset() == timedelta(hours=6) for s in spans)
 
 
+def test_partial_replay_cannot_see_the_outcome_of_an_unfinished_span(source):
+    dataset_id = "advanced/scenario-N"
+    window = source.describe(dataset_id).window
+    span = next(span for span in source.spans(dataset_id, window) if span.duration_ms > 0)
+    completed_at = span.start + timedelta(milliseconds=span.duration_ms)
+    before = TimeWindow(window.start, completed_at - timedelta(microseconds=1))
+    after = TimeWindow(window.start, completed_at)
+    assert span.id not in {record.id for record in source.spans(dataset_id, before, span.trace_id)}
+    assert span in source.spans(dataset_id, after, span.trace_id)
+
+
 def test_every_change_source_is_read_and_listed_as_searched(source):
     dataset_id = "advanced/scenario-K"
     changes = source.changes(dataset_id, whole(source, dataset_id))
@@ -135,7 +146,7 @@ def test_there_are_no_request_rows_and_no_directory_and_the_reader_says_so(sourc
     assert info.declared_decision_time is None and info.decision_time == info.window.end
 
 
-def test_a_change_event_without_a_time_is_loaded_and_marked(tmp_path):
+def test_a_change_event_without_a_time_is_only_visible_after_seal(tmp_path):
     original = json.loads((FIXTURES / "advanced" / "scenario-I.json").read_text(encoding="utf-8"))
     for event in original["change_events"]:
         if event["source"] == "git" and "ledger" in event.get("path", ""):
@@ -144,7 +155,11 @@ def test_a_change_event_without_a_time_is_loaded_and_marked(tmp_path):
     folder.mkdir()
     (folder / "scenario-X.json").write_text(json.dumps(original), encoding="utf-8")
     source = Part2Fixtures(tmp_path)
-    changes = source.changes("advanced/scenario-X", whole(source, "advanced/scenario-X"))
+    dataset_id = "advanced/scenario-X"
+    window = source.describe(dataset_id).window
+    before = TimeWindow(window.start, window.end - timedelta(microseconds=1))
+    assert all(change.at is not None for change in source.changes(dataset_id, before))
+    changes = source.changes(dataset_id, whole(source, dataset_id))
     untimed = [c for c in changes if c.at is None]
     assert len(untimed) == 1
     assert untimed[0].attributes["time_known"] is False

@@ -220,7 +220,8 @@ class Part2Fixtures:
         return found
 
     def spans(self, dataset_id: str, window: TimeWindow, trace_id: Optional[str] = None) -> Sequence[Span]:
-        zone = self._zone(dataset_id)
+        dataset_window = self.describe(dataset_id).window
+        zone = dataset_window.start.tzinfo
         found: List[Span] = []
         position = 0
         groups = ((self._document(dataset_id).get("otlp") or {}).get("traces") or {}).get("resourceSpans") or []
@@ -233,7 +234,11 @@ class Part2Fixtures:
                         continue
                     start = self._moment(raw.get("startTimeUnixNano"), zone)
                     end = self._moment(raw.get("endTimeUnixNano"), zone)
-                    if start is not None and not (window.start <= start < window.end):
+                    if start is not None and not window.contains(start):
+                        continue
+                    # A complete span exposes its outcome and duration at its end time.
+                    available_at = end if start is not None and end is not None else dataset_window.end
+                    if available_at > window.end:
                         continue
                     attributes = _attributes(raw.get("attributes"))
                     attributes.setdefault("span.name", raw.get("name"))
@@ -251,10 +256,10 @@ class Part2Fixtures:
     # --- changes -----------------------------------------------------------------------
 
     def changes(self, dataset_id: str, window: TimeWindow) -> Sequence[ChangeEvent]:
-        """Every change event in the window, oldest first. An event with no time is kept,
-        at the end, marked as having none."""
+        """Changes in the window and, once the dataset is sealed, untimed records."""
         timed: List[ChangeEvent] = []
         untimed: List[ChangeEvent] = []
+        sealed = window.end >= self.describe(dataset_id).window.end
         for position, raw in enumerate(self._document(dataset_id).get("change_events") or [], 1):
             source = str(raw.get("source", "unknown"))
             body = {k: _known(v) for k, v in raw.items() if k not in EVENT_COMMENTARY and k not in ("source", "at")}
@@ -282,9 +287,10 @@ class Part2Fixtures:
             if source == "git" and moment is not None:
                 attributes["committed_at"] = moment
             if moment is None:
-                attributes["time_known"] = False
-                untimed.append(ChangeEvent(dataset_id, f"CHG-{position:03d}", source, None, attributes))
-            elif window.start <= moment < window.end:
+                if sealed:
+                    attributes["time_known"] = False
+                    untimed.append(ChangeEvent(dataset_id, f"CHG-{position:03d}", source, None, attributes))
+            elif window.contains(moment):
                 timed.append(ChangeEvent(dataset_id, f"CHG-{position:03d}", source, moment, attributes))
         return sorted(timed, key=lambda change: change.at) + untimed
 
