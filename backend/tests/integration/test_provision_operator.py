@@ -13,6 +13,7 @@ PASSWORD_PROMPT = "entrypoints.api.management.commands.create_operator.getpass"
 @pytest.mark.parametrize(("args", "group"), [
     (["--role", "owner", "--service", "payments-api"], "owner:payments-api"),
     (["--role", "sre"], "sre"),
+    (["--role", "platform"], "platform"),
 ])
 def test_create_named_operator(args, group):
     with patch(PASSWORD_PROMPT, side_effect=["sample-credential"] * 2):
@@ -32,6 +33,7 @@ def test_create_named_operator(args, group):
 
 @pytest.mark.parametrize("args", [
     ["--role", "owner"], ["--role", "sre", "--service", "payments-api"],
+    ["--role", "platform", "--service", "payments-api"],
     ["--role", "owner", "--service", "*"],
 ])
 def test_invalid_scope_rejected_before_password(args):

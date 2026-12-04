@@ -76,6 +76,8 @@ REST_FRAMEWORK = {
 PORTS_CONFIG = Path(os.environ.get("PORTS_CONFIG", BASE_DIR / "config" / "ports.yaml"))
 
 SLO_CONFIG = Path(os.environ.get("SLO_CONFIG", BASE_DIR / "config" / "slo.yaml"))
+_controlled_root = os.environ.get("CONTROLLED_RECOVERY_ROOT", "").strip()
+CONTROLLED_RECOVERY_ROOT = Path(_controlled_root).resolve() if _controlled_root else None
 
 TEMPLATES = [
     {

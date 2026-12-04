@@ -1,7 +1,7 @@
 {% extends "operator_base.html" %}
 {% block content %}
   <h1>Incidents</h1>
-  {% if role == 'sre' %}
+  {% if can_start %}
     <section class="panel">
       <h2>Start a corrected A investigation</h2>
       <form class="stack" method="post" action="{% url 'operator-index' %}">

@@ -12,11 +12,11 @@ from django.db import IntegrityError, transaction
 
 
 class Command(BaseCommand):
-    help = "Create an operator with the SRE role or ownership of one service."
+    help = "Create a named on-call SRE, platform engineer, or scoped service owner."
 
     def add_arguments(self, parser):
         parser.add_argument("username")
-        parser.add_argument("--role", choices=("sre", "owner"), required=True)
+        parser.add_argument("--role", choices=("sre", "platform", "owner"), required=True)
         parser.add_argument("--service", help="Service name for the owner role, e.g. payments-api.")
 
     def handle(self, *args, username, role, service, **options):
@@ -24,10 +24,10 @@ class Command(BaseCommand):
             if not service or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", service):
                 raise CommandError("An owner requires --service with a valid DNS label, e.g. payments-api.")
             group_name = f"owner:{service}"
-        elif role == "sre" and service is None:
-            group_name = "sre"
+        elif role in ("sre", "platform") and service is None:
+            group_name = role
         else:
-            raise CommandError("Use --role sre or --role owner --service SERVICE.")
+            raise CommandError("Use --service only with --role owner.")
 
         users = get_user_model().objects
         user = users.model(username=username)

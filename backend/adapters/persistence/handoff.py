@@ -5,13 +5,14 @@ import time
 import uuid
 from datetime import timedelta
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
 from adapters.fixtures.evidence import build_packet
 from adapters.persistence.event_store import PostgresAuditStore
-from adapters.persistence.models import EventRecord, HandoffIncident, HandoffReceipt, ReasoningJob
+from adapters.persistence.models import ControlledRecovery, EventRecord, HandoffIncident, HandoffReceipt, ReasoningJob
 from adapters.reasoning.workflow import ReasoningFailure, propose, validate_finding
 from core.domain.events import NewEvent
 
@@ -22,6 +23,7 @@ STEP_LIMIT, TOKEN_LIMIT, ACTIVE_SECONDS_LIMIT = 12, 60_000, 300
 # Conservatively reserve bytes as tokens plus space for role instructions, schema and output.
 PROMPT_AND_OUTPUT_ALLOWANCE = 6_000
 ATTEMPT_SECONDS = 30
+CONTROLLED_DATASET = "corrected/scenario-A"
 
 
 class HandoffError(Exception):
@@ -94,6 +96,7 @@ def detail(incident_id, *, services=None):
     # Read projection, jobs and timeline from one consistent version on both replicas.
     with transaction.atomic():
         incident = _incident(incident_id, services, lock=True)
+        recovery = ControlledRecovery.objects.filter(incident=incident).first()
         return {
             **_summary(incident),
             "evidence_digest": incident.evidence_digest,
@@ -101,6 +104,13 @@ def detail(incident_id, *, services=None):
             "finding": incident.finding,
             "review": incident.review,
             "proposal": incident.proposal,
+            "proposal_digest": _digest(incident.proposal) if incident.proposal else None,
+            "controlled_recovery_enabled": bool(settings.CONTROLLED_RECOVERY_ROOT)
+            and incident.dataset_id == CONTROLLED_DATASET,
+            "recovery": {
+                **recovery.details, "status": incident.state, "plan_revision": recovery.plan_revision,
+                "plan_digest": recovery.plan_digest, "effect_id": str(recovery.effect_id),
+            } if recovery else None,
             "usage": incident.usage,
             "jobs": list(incident.jobs.order_by("id").values(
                 "id", "task", "input_revision", "priority", "status", "attempts", "error_code"
@@ -171,6 +181,8 @@ def review(incident_id, *, actor, role, services, decision, finding_revision, ev
         receipt, created = _receipt(actor, "review:" + str(incident.pk), idempotency_key, digest)
         if not created:
             return _result(receipt, created)
+        if ControlledRecovery.objects.filter(incident=incident).exists():
+            raise HandoffError("invalid-transition", 409, "A controlled recovery already owns this reviewed proposal.")
         if incident.finding_revision != finding_revision or incident.evidence_digest != evidence_digest:
             raise HandoffError("stale-revision", 409, "The finding or evidence has changed. Reload for review.")
         if not incident.finding or (incident.review and decision == "confirm"):

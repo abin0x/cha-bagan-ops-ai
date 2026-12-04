@@ -11,6 +11,7 @@ from django.db import close_old_connections, connections
 
 from adapters.persistence.handoff import process_one
 from adapters.persistence.models import WorkerHeartbeat
+from adapters.persistence.recovery import process_one as process_recovery
 from adapters.reasoning.openai import OpenAIReasoning
 from config.env import worker_openai_settings
 
@@ -29,14 +30,18 @@ class Command(BaseCommand):
         provider = OpenAIReasoning(api_key=api_key, model=model, service_tier=service_tier)
         if options["once"]:
             self.beat(worker_id, provider.configured)
-            process_one(provider=provider)
+            if not process_recovery():
+                process_one(provider=provider)
             return
         self.stop_signal = Event()
         signal.signal(signal.SIGTERM, self._stop)
         signal.signal(signal.SIGINT, self._stop)
         log.info("worker %s started", worker_id)
-        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="reasoning") as pool:
-            consumers = [pool.submit(self.consume_jobs, provider) for _ in range(2)]
+        controlled = bool(settings.CONTROLLED_RECOVERY_ROOT)
+        with ThreadPoolExecutor(max_workers=2 + int(controlled), thread_name_prefix="ops-jobs") as pool:
+            consumers = [pool.submit(self.consume_jobs, lambda: process_one(provider=provider)) for _ in range(2)]
+            if controlled:
+                consumers.append(pool.submit(self.consume_jobs, process_recovery))
             try:
                 while not self.stop_signal.is_set():
                     try:
@@ -51,11 +56,11 @@ class Command(BaseCommand):
                 consumer.result()
         log.info("worker %s stopped", worker_id)
 
-    def consume_jobs(self, provider):
+    def consume_jobs(self, process):
         try:
             while not self.stop_signal.is_set():
                 try:
-                    if process_one(provider=provider):
+                    if process():
                         continue
                 except Exception:
                     log.exception("job processing failed; retrying after a pause")
