@@ -61,6 +61,8 @@ Open http://localhost:8080/ for the indicator page: pick a dataset and see the u
 | `GET /api/datasets` | Datasets found by listing the fixture directory |
 | `GET /api/datasets/<set>/<name>/slo` | Indicator, exclusions, ladder and timeline as JSON. `?objective=0.99` evaluates under another objective; `?as_of=<ISO time>` shows what was known at an earlier moment |
 | `GET /api/datasets/<set>/<name>/services` | One entry per service in the dataset directory: its SLO when it is on the edge path, its internal metrics otherwise |
+| `GET /api/datasets/<set>/<name>/diagnosis` | Severity, attribution with evidence, ruled-out changes and gaps, retry amplification, and the proposed plan with its output check. Nothing is executed |
+| `GET /services`, `/slo`, `/observations`, `/revisions` | Read paths of the suggested API; see `docs/api.md` |
 | `GET /healthz` | The process is alive |
 | `GET /readyz` | Ready to serve; fails only when the database is unreachable, and lists other problems under `degraded` |
 | `GET /status` | Which adapter each port uses |
@@ -120,6 +122,11 @@ These are choices the challenge statement leaves open. Each is a configuration v
 | Burn rate | Error rate divided by (1 − objective), held as exact fractions, so a value sitting exactly on a tier factor compares the same way everywhere. |
 | Tier comparison | A tier fires when its long and its short window are both `>=` the factor (`tier_comparison`). Each tier is judged on its own, so tiers can fire without their neighbours. |
 | Page or ticket | Each ladder tier has an `action` in `slo.yaml`. Only tier 1 is `page`; tiers 2 to 4 are `ticket`: a recorded, visible decision that wakes no one. So a 7× burn is below the page threshold but is still recorded, and 14.2× at a 99% objective is a ticket, not a page. Only a page can make an incident SEV-1. |
+| Severity | SEV-1 only when a paging tier fires. SEV-2 when a ticket tier fires, when part of the fleet is down (one crashed replica) or when a canary is failing, even with no budget burn. SEV-3 for failures with none of these. Log volume plays no part. "Unattributed" is a separate flag. |
+| Attribution | Signal, then mechanism, then field, then change (`backend/config/mechanisms.yaml`). A change is a candidate only when its field can produce a mechanism the telemetry shows; being recent is never enough. An older revision of the same field is ruled out as superseded. A retry policy is an amplifier and is never named as the cause. With no mechanism signal the result is `UNATTRIBUTED` with the gaps and one question. |
+| Confidence | A class backed by the kinds of evidence: `established` (metric, log and trace), `probable` (two), `possible` (one), `unknown`. No percentages anywhere. |
+| Retry amplification | Three separate numbers, each with its counters: failed-attempt rate, attempts per failed request, load amplification. The rows have no request id, so retries are taken to belong to requests whose first attempt failed. |
+| Earlier remediation | An action by the platform found in the telemetry is compared before and after. If the error rate did not fall, the action is not repeated and the previous value is marked an invalid rollback target. |
 | Long windows | The Part I files cover five minutes, far less than the 1 h to 3 d windows. With `long_window_history: observed` (the default) the rate of the telemetry that exists stands for the whole window. With `clean_prior` the unseen part is taken as error-free at the same traffic, which divides a five-minute burn by 12 for the one-hour window (142× becomes 11.8×). Both figures and the coverage are always shown. |
 | Objective of 100% | There is no error budget, so the burn rate is reported as undefined (`no_budget`) and no tier fires. The failed-request count is still shown. |
 | Empty window | With no valid requests the error rate and burn are undefined (`no_requests`) and every tier reads `no_data`. Nothing is divided by zero. |
@@ -133,7 +140,7 @@ These are choices the challenge statement leaves open. Each is a configuration v
 | `frontend/` | Next.js operator console (see `frontend/README.md`) |
 | `backend/` | Django API, worker, domain core, fixtures and tests (paths below are inside it) |
 | `core/` | Domain records and port interfaces. Standard library only |
-| `adapters/` | Implementations of the ports (clock, event store, fixture telemetry, configuration) |
+| `adapters/` | Implementations of the ports (clock, event store, fixture telemetry, rules and fault reasoning, configuration) |
 | `entrypoints/` | The HTTP API and the worker process |
 | `config/` | Django settings, `ports.yaml` (which adapter each port uses), `slo.yaml` (the SLO policy) and the composition root |
 | `deploy/` | HAProxy configuration |

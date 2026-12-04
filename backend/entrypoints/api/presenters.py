@@ -196,3 +196,78 @@ def service_slo(value) -> Dict[str, Any]:
             for item in value.internal_series
         ],
     }
+
+
+def _ref(value) -> Dict[str, Any]:
+    return {"dataset_id": value.dataset_id, "id": value.id, "kind": value.kind}
+
+
+def _delta(value) -> Dict[str, Any]:
+    return {
+        "change_id": value.change_id, "object": value.object, "field": value.field,
+        "previous_value": value.previous_value, "current_value": value.current_value,
+        "commit_sha": value.commit_sha, "author": value.author,
+        "effective_at": value.effective_at.isoformat(), "mechanism": value.mechanism,
+    }
+
+
+def attribution(value) -> Dict[str, Any]:
+    cause, prior, rollback, radius = value.cause, value.prior_remediation, value.rollback_target, value.blast_radius
+    return {
+        "status": value.status,
+        "confidence": value.confidence,
+        "cause": None if cause is None else {
+            "kind": cause.kind, "object": cause.object, "mechanism": cause.mechanism, "scope": cause.scope,
+            "summary": cause.summary, "fields": [_delta(d) for d in cause.fields],
+        },
+        "mechanisms": [
+            {"id": m.id, "role": m.role, "kind": m.kind, "evidence": [_ref(r) for r in m.evidence]}
+            for m in value.mechanisms
+        ],
+        "amplifiers": [_delta(d) for d in value.amplifiers],
+        "ruled_out": [{"change_id": r.change_id, "reason": r.reason} for r in value.ruled_out],
+        "evidence": [_ref(r) for r in value.evidence],
+        "gaps": list(value.gaps),
+        "question": value.question,
+        "blast_radius": None if radius is None else {"affected": radius.affected, "total": radius.total, "unit": radius.unit},
+        "prior_remediation": None if prior is None else {
+            "action": prior.action, "target": prior.target, "applied_value": prior.applied_value,
+            "at": prior.at.isoformat(), "outcome": prior.outcome,
+            "error_rate_before_text": percent(prior.error_rate_before),
+            "error_rate_after_text": percent(prior.error_rate_after),
+        },
+        "rollback_target": None if rollback is None else {"valid": rollback.valid, "reasons": list(rollback.reasons)},
+        "repeat_allowed": value.repeat_allowed,
+        "sources_searched": list(value.sources_searched),
+    }
+
+
+def amplification(value) -> Dict[str, Any]:
+    return {
+        "failed_attempt_rate": number(value.failed_attempt_rate),
+        "failed_attempt_rate_text": percent(value.failed_attempt_rate),
+        "attempts_per_failed_request": number(value.attempts_per_failed_request, 4),
+        "load_amplification": number(value.load_amplification, 4),
+        "load_amplification_text": times(value.load_amplification),
+        "counters": {
+            "attempts": value.attempts, "failed_attempts": value.failed_attempts,
+            "first_attempts": value.first_attempts, "failed_first_attempts": value.failed_first_attempts,
+            "retries": value.retries,
+        },
+    }
+
+
+def diagnosis(value, proposal) -> Dict[str, Any]:
+    return {
+        "dataset_id": value.report.dataset_id,
+        "decision_time": value.time_base.decision_time.isoformat(),
+        "severity": {
+            "level": value.severity.level, "reasons": list(value.severity.reasons),
+            "unattributed": value.severity.unattributed,
+        },
+        "alert": {"route": value.report.alert.route, "text": ALERT_TEXT[value.report.alert.route]},
+        "indicator": report(value.report)["indicator"],
+        "attribution": attribution(value.attribution),
+        "amplification": amplification(value.amplification),
+        "proposal": proposal,
+    }

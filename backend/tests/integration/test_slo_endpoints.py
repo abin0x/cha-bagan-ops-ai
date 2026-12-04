@@ -128,3 +128,24 @@ def test_services_endpoint_lists_the_whole_directory(client):
 def test_services_endpoint_is_refused_under_the_system_clock(client, system_clock_container):
     name = system_clock_container.metrics.datasets()[0]
     assert client.get(f"/api/datasets/{name}/services").status_code == 409
+
+
+def test_diagnosis_endpoint_for_every_dataset(client):
+    for name in client.get("/api/datasets").json()["datasets"]:
+        response = client.get(f"/api/datasets/{name}/diagnosis")
+        assert response.status_code == 200, name
+        body = response.json()
+        assert body["severity"]["level"] in ("SEV-1", "SEV-2", "SEV-3", None)
+        assert body["attribution"]["confidence"] in ("established", "probable", "possible", "unknown")
+        assert set(body["amplification"]) >= {"failed_attempt_rate", "attempts_per_failed_request", "load_amplification"}
+        if body["proposal"]:
+            assert body["proposal"]["adapter"] == "rules"
+            assert body["proposal"]["accepted"] is True
+        assert "%" not in str(body["attribution"]["cause"])
+
+
+def test_diagnosis_is_refused_under_the_system_clock(client, system_clock_container):
+    name = system_clock_container.metrics.datasets()[0]
+    response = client.get(f"/api/datasets/{name}/diagnosis")
+    assert response.status_code == 409
+    assert response.json()["automatic_action_allowed"] is False

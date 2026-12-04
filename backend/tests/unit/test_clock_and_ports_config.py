@@ -10,6 +10,7 @@ VALID = {
     "clock": {"adapter": "system"},
     "audit_store": {"adapter": "postgres"},
     "metrics_query": {"adapter": "fixture", "root": "fixtures"},
+    "reasoning": {"adapter": "rules"},
 }
 
 
@@ -54,7 +55,8 @@ def test_fixture_clock_config_needs_offset_aware_time():
     "broken",
     [
         {**VALID, "clock": {"adapter": "sundial"}},
-        {"clock": {"adapter": "system"}, "metrics_query": {"adapter": "fixture"}},
+        {"clock": {"adapter": "system"}, "metrics_query": {"adapter": "fixture"}, "reasoning": {"adapter": "rules"}},
+        {**VALID, "reasoning": {"adapter": "oracle"}},
         {**VALID, "metrics_query": {"adapter": "crystal-ball"}},
         {**VALID, "telepathy": {"adapter": "x"}},
         ["not", "a", "mapping"],

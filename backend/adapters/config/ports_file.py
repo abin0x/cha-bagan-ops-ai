@@ -11,6 +11,7 @@ import yaml
 CHOICES = {
     "clock": {"system", "fixture"},
     "metrics_query": {"fixture"},
+    "reasoning": {"rules", "fault"},
     "audit_store": {"postgres", "memory"},
 }
 
@@ -27,6 +28,9 @@ class PortsConfig:
     audit_store: str
     metrics_query: str = "fixture"
     fixtures_root: str = "fixtures"
+    reasoning: str = "rules"
+    faults_file: str = "fixtures/agentic/llm-faults.json"
+    allowed_actions: tuple = ("open_revert_pr", "apply_simulated_action", "escalate")
 
 
 def parse_ports(data: Mapping[str, Any]) -> PortsConfig:
@@ -66,6 +70,9 @@ def parse_ports(data: Mapping[str, Any]) -> PortsConfig:
         audit_store=chosen["audit_store"],
         metrics_query=chosen["metrics_query"],
         fixtures_root=str(data["metrics_query"].get("root", "fixtures")),
+        reasoning=chosen["reasoning"],
+        faults_file=str(data["reasoning"].get("faults_file", "fixtures/agentic/llm-faults.json")),
+        allowed_actions=tuple(data["reasoning"].get("allowed_actions") or ("escalate",)),
     )
 
 

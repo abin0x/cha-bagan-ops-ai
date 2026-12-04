@@ -15,5 +15,11 @@ metrics_query:
   adapter: fixture         # fixture (a live adapter is added later)
   root: fixtures           # directory the fixture adapter lists; datasets are found by listing it
 
+reasoning:
+  # rules: deterministic, no model. fault: replays recorded model outputs to exercise the guardrails.
+  adapter: rules           # rules | fault
+  faults_file: fixtures/agentic/llm-faults.json
+  allowed_actions: [open_revert_pr, apply_simulated_action, escalate]
+
 audit_store:
   adapter: postgres        # postgres | memory

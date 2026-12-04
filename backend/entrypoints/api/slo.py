@@ -5,6 +5,7 @@ GET /api/datasets/<set>/<name>/slo      indicator, exclusions and ladder for one
         ?objective=0.99                 evaluate the stored telemetry under another objective
         ?as_of=<ISO time>               what was known at an earlier moment in the window
 GET /api/datasets/<set>/<name>/services one entry per service in the directory: its SLO, or its internal metrics
+GET /api/datasets/<set>/<name>/diagnosis severity, attribution with evidence and gaps, amplification, proposal
 GET /                                   the same report as a page
 """
 from datetime import datetime
@@ -15,6 +16,7 @@ from django.shortcuts import render
 from adapters.fixtures.part1 import UnknownDataset
 from config.container import container
 from core.decision.time_base import DecisionRefused
+from core.reasoning.contract import build_request, check_output
 from core.slo.policy import PolicyError
 from entrypoints.api import presenters
 
@@ -111,3 +113,36 @@ def dataset_services(request, group, name):
     except DecisionRefused as exc:
         return JsonResponse(_refusal(exc), status=409)
     return JsonResponse({"dataset_id": f"{group}/{name}", "services": [presenters.service_slo(i) for i in result]})
+
+
+def dataset_diagnosis(request, group, name):
+    dataset_id = f"{group}/{name}"
+    box = container()
+    try:
+        result = box.diagnose(dataset_id)
+    except UnknownDataset:
+        return JsonResponse({"error": "unknown_dataset", "message": f"no dataset {dataset_id}"}, status=404)
+    except DecisionRefused as exc:
+        return JsonResponse(_refusal(exc), status=409)
+    proposal = None
+    if result.attribution.status != "NO_FAILURE" and result.attribution.evidence:
+        untrusted = tuple(line.message for line in box.logs.logs(dataset_id, box.metrics.describe(dataset_id).window))
+        ask = build_request(f"DIAG:{dataset_id}", result.attribution, box.ports.allowed_actions, untrusted)
+        output = box.reasoning.propose(ask)
+        check = check_output(output.raw, ask) if output.available else None
+        proposal = {
+            "adapter": output.adapter,
+            "available": output.available,
+            "failure": output.failure,
+            "accepted": bool(check and check.accepted),
+            "violations": [{"layer": v.layer, "code": v.code, "detail": v.detail} for v in (check.violations if check else ())],
+            "plan": None if not (check and check.accepted) else {
+                "ladder_level": check.proposal.ladder_level, "action": check.proposal.action,
+                "target": check.proposal.target, "field": check.proposal.field, "to_value": check.proposal.to_value,
+                "additional_changes": list(check.proposal.additional_changes),
+                "evidence": list(check.proposal.evidence), "rationale": check.proposal.rationale,
+                "idempotency_key": check.proposal.idempotency_key,
+            },
+            "note": "A proposal only. Nothing is executed from this endpoint.",
+        }
+    return JsonResponse(presenters.diagnosis(result, proposal))

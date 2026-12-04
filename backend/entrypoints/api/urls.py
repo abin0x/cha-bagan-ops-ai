@@ -14,4 +14,5 @@ urlpatterns = [
     path("api/datasets", slo.datasets),
     path("api/datasets/<str:group>/<str:name>/slo", slo.dataset_slo),
     path("api/datasets/<str:group>/<str:name>/services", slo.dataset_services),
+    path("api/datasets/<str:group>/<str:name>/diagnosis", slo.dataset_diagnosis),
 ]

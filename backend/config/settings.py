@@ -61,6 +61,7 @@ REST_FRAMEWORK = {
 # Files that choose adapters and hold the SLO and agent policy.
 PORTS_CONFIG = Path(os.environ.get("PORTS_CONFIG", BASE_DIR / "config" / "ports.yaml"))
 
+MECHANISMS_CONFIG = Path(os.environ.get("MECHANISMS_CONFIG", BASE_DIR / "config" / "mechanisms.yaml"))
 SLO_CONFIG = Path(os.environ.get("SLO_CONFIG", BASE_DIR / "config" / "slo.yaml"))
 
 TEMPLATES = [

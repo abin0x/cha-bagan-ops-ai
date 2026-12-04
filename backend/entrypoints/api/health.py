@@ -70,6 +70,7 @@ def status(request):
             "ports": {
                 "clock": box.ports.clock,
                 "metrics_query": box.ports.metrics_query,
+                "reasoning": box.ports.reasoning,
                 "audit_store": box.ports.audit_store,
             },
             "platform_time": box.clock.now().isoformat(),
