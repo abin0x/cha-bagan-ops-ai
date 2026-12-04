@@ -5,10 +5,18 @@
 x-app: &app
   build: ./backend
   image: cha-bagan-ops:local
-  env_file: .env
   environment: &app-env
+    DB_NAME: ${DB_NAME:?DB_NAME is required}
+    DB_USER: ${DB_USER:?DB_USER is required}
+    DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+    DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?DJANGO_SECRET_KEY is required}
     DB_HOST: postgres
     DB_PORT: "5432"
+    PORTS_CONFIG: ${PORTS_CONFIG:-/app/config/ports.yaml}
+    SLO_CONFIG: ${SLO_CONFIG:-/app/config/slo.yaml}
+    DJANGO_DEBUG: ${DJANGO_DEBUG:-0}
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
   volumes:
     - ./backend/config/slo.yaml:/app/config/slo.yaml:ro      # edit the policy without rebuilding
     - ./backend/config/ports.yaml:/app/config/ports.yaml:ro  # swap an adapter, then restart
@@ -53,7 +61,12 @@ services:
 
   worker:
     <<: *app
-    environment: { <<: *app-env, INSTANCE_ID: worker1 }
+    environment:
+      <<: *app-env
+      INSTANCE_ID: worker1
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      OPENAI_SERVICE_TIER: ${OPENAI_SERVICE_TIER:-}
     command: ["python", "manage.py", "run_worker"]
     depends_on:
       migrate: { condition: service_completed_successfully }

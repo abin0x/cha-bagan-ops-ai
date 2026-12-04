@@ -30,15 +30,18 @@ def _database_check():
 
 def _worker_check():
     cutoff = datetime.now(timezone.utc) - timedelta(seconds=settings.WORKER_STALE_AFTER_SECONDS)
-    beats = list(WorkerHeartbeat.objects.order_by("-last_seen")[:5])
-    if not beats:
-        return {"status": "degraded", "detail": "no worker has reported in"}
-    newest = beats[0]
+    newest = WorkerHeartbeat.objects.order_by("-last_seen").first()
+    if newest is None:
+        return {"status": "degraded", "detail": "no worker has reported in", "openai_configuration": "unknown"}
     age = (datetime.now(timezone.utc) - newest.last_seen).total_seconds()
+    configuration = "unknown"
+    if newest.last_seen >= cutoff and newest.openai_configured is not None:
+        configuration = "configured" if newest.openai_configured else "missing"
     return {
         "status": "ok" if newest.last_seen >= cutoff else "degraded",
         "worker_id": newest.worker_id,
         "last_seen_seconds_ago": round(age, 1),
+        "openai_configuration": configuration,
     }
 
 

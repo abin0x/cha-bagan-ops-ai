@@ -44,6 +44,13 @@ class ReasoningOutput:
     raw: str
     tokens_used: int = 0
     failure: str = ""
+    model: str = ""
+    response_id: str = ""
+    request_id: str = ""
+    input_tokens: int = 0
+    output_tokens: int = 0
+    requested_service_tier: Optional[str] = None
+    service_tier: Optional[str] = None
 
 
 @dataclass(frozen=True)

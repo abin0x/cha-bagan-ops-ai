@@ -20,6 +20,12 @@ Two groups of paths, both served by the same backend:
 | GET | `/api/datasets/<set>/<name>/services` | One entry per service in the dataset directory: `basis` (`edge_requests`, `no_edge_observations`, `internal_metrics_only`), its SLO report or `null`, and the internal metric series that name it |
 | GET | `/` | The SLO report as a plain page. Fallback only; the console is the operator UI |
 | GET | `/healthz`, `/readyz`, `/status` | Liveness; readiness (503 only when the database is unreachable, other problems under `degraded`); adapters in use |
+| GET/POST | `/incidents` | List incidents visible to this operator, or start an investigation as an SRE with `dataset_id` and optional timezone-qualified `as_of`. |
+| GET | `/incidents/{uuid}` | Snapshot, impact, priority, evidence IDs, finding, review, proposal, jobs and event history. |
+| POST | `/incidents/{uuid}/attribution` | Named H1 review. Supply `decision` (confirm, correct, decline), `finding_revision` and `evidence_digest`. Decline requires a rationale. Correct requires a rationale and a complete, supported replacement in `correction`. |
+| GET | `/operator` | Django sign-in, incident list and review forms. Incident pages reload while work is queued and show the persisted result. |
+
+The incident routes authenticate a named Django session (`cb_operator_session`). JSON writes use the `cb_operator_csrf` cookie with `X-CSRFToken` and an `Idempotency-Key`. First acceptance returns 202 and a receipt, replay returns 200, and a stale revision or conflicting key returns 409. Scope follows the server-side `sre` or `owner:<service>` group. The browser forms handle these values automatically.
 
 Errors on these paths today:
 
@@ -37,8 +43,7 @@ Errors on these paths today:
 | 3 | `GET /slo` | Objective, window, exclusion rules, ladder with the action per tier |
 | 3 | `GET /observations` | Request counts, metric series, log lines, spans for a dataset |
 | 3 | `GET /revisions` | Configuration revisions with author, message, times |
-| 4 | `GET /incidents`, `GET /incidents/{id}` | From the event store: indicator, attribution, evidence, blast radius, history |
-| 4 | `POST /incidents/{id}/attribution`, `PATCH /incidents/{id}` | Confirm, correct, decline; severity change; back to review |
+| 4 | Extend incident detail and add `PATCH /incidents/{id}` | Additional blast-radius reporting, severity change and takeover |
 | 4 | `GET /history`, `GET /history/{entity_id}` | The append-only event stream |
 | 5 | `POST /incidents/{id}/plans`, `POST /incidents/{id}/approvals` | Plan from the recovery ladder; guard results; approve, reject, escalate |
 | 6 | `POST /incidents/{id}/actions`, `/verification`, `/closure` | Idempotent execution; two verification records; closure |

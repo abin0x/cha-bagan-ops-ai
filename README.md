@@ -4,6 +4,8 @@ An incident commander for a service mesh: it decides whether an SLO is really bu
 
 Built for the AI Builders Hackathon 2026 Grand Finale (challenge "CHA-BAGAN OPS AI").
 
+The Investigator and Recovery Planner run as Django worker jobs. An on-call SRE or scoped service owner reviews the cited finding before the Planner can draft a recovery proposal.
+
 ## Setup from a clean clone
 
 You need Git and Docker Desktop (or Docker Engine with the Compose plugin). Nothing else has to be installed to run the platform.
@@ -15,7 +17,7 @@ You need Git and Docker Desktop (or Docker Engine with the Compose plugin). Noth
    cd cha-bagan-ops-ai
    ```
 
-2. Create `.env` from the example (`copy .env.example .env` on Windows) and replace each `CHANGE_ME`.
+2. Create `.env` from the example (`copy .env.example .env` on Windows) and set the required database and Django values.
 
    ```bash
    cp .env.example .env
@@ -26,7 +28,8 @@ You need Git and Docker Desktop (or Docker Engine with the Compose plugin). Noth
    | `DB_PASSWORD` | Any password; PostgreSQL is created with it on first start |
    | `DB_NAME`, `DB_USER` | Keep the values from the example, or choose your own |
    | `DJANGO_SECRET_KEY` | Any long random string |
-   | `OPENAI_API_KEY`, `OPENAI_MODEL` | Optional. Leave as `CHANGE_ME` to run without a hosted model |
+   | `OPENAI_API_KEY`, `OPENAI_MODEL` | For hosted investigations, supply a project key and a model available to that project that supports Responses structured outputs. Compose passes both to the worker. You can run the SLO dashboard and offline tests with placeholders. |
+   | `OPENAI_SERVICE_TIER` | The example requests `fast` for both agents. Leave it blank to use the OpenAI project's default tier. |
 
    There are no built-in defaults for the password or the secret key: if `DB_NAME`, `DB_USER`, `DB_PASSWORD` or `DJANGO_SECRET_KEY` is missing or still `CHANGE_ME`, the stack stops at start with a message naming the variable.
 
@@ -64,6 +67,32 @@ Open http://localhost:8080/ for the indicator page: pick a dataset and see the u
 | `GET /healthz` | The process is alive |
 | `GET /readyz` | Ready to serve; fails only when the database is unreachable, and lists other problems under `degraded` |
 | `GET /status` | Which adapter each port uses |
+
+### Run the corrected A handoff
+
+1. Start the stack with the worker credentials configured. Create a named operator in an interactive terminal. The command prompts for a password.
+
+   ```sh
+   docker compose exec api1 python manage.py create_operator alice --role sre
+   ```
+
+   To give a separate reviewer access to payment incidents, create their account with `--role owner --service payments-api`. For a native installation run `python manage.py migrate` in `backend/`, create the account there, and start `python manage.py run_worker`. The worker reads its OpenAI settings from the project's ignored `.env`. Values set in the worker process environment take precedence. Restart the native worker after editing the file, or run `docker compose up -d --build worker` with Compose.
+
+   The example selects `gpt-6.2-sol` with `OPENAI_SERVICE_TIER=fast` for the Investigator and the Recovery Planner. Fast costs twice the Standard rate for the same context length. The incident JSON records the requested tier and, when OpenAI reports it, the tier that served each response. [OpenAI model pricing](https://developers.openai.com/api/docs/models/gpt-6.2-sol) · [Fast mode guide](https://developers.openai.com/api/docs/guides/fast-mode)
+
+2. Open [the Django operator workspace](http://localhost:8080/operator), sign in as the SRE and start `corrected/scenario-A`. The default cutoff is 02:05 Bangladesh time and the covered five-minute window contains 4,260 failures in 30,000 eligible payments. An earlier cutoff creates a separate snapshot. At 02:01 the Investigator cannot cite totals that first become available at 02:05.
+
+3. Open the finding and inspect its citations, owner and alternative explanation. At H1 the named SRE or scoped owner can confirm it, supply a supported correction, or decline with a reason. Acceptance saves the reviewed revision and queues the Planner in one transaction. The covered 14.2% failure rate keeps the job at P1. Refreshing the incident reopens the stored proposal, including its target, field values, expected payment signal, verification and contingency.
+
+The same workspace opens from the Next.js Agent page when local ingress is enabled. Set `CHABAGAN_BACKEND_ORIGIN` before starting Next.js if Django uses another address. Add the Next.js origin to Django's `CSRF_TRUSTED_ORIGINS` when proxying from another origin. Check `worker.openai_configuration` on `/status` to see whether a recent worker heartbeat reported a key and model. The incident records the result of each model attempt.
+
+The handoff integration test exercises the Django routes and worker against PostgreSQL with a simulated OpenAI HTTP response. The paid acceptance test uses the same worker settings and a separate test database. It calls the Investigator, the Planner after H1, and the Investigator again with partial evidence. On PowerShell, run the following from `backend/`.
+
+```powershell
+$env:RUN_LIVE_OPENAI = "1"
+python -m pytest -q tests/integration/test_investigator_handoff.py::test_live_openai_corrected_a
+Remove-Item Env:RUN_LIVE_OPENAI
+```
 
 ### Changing the SLO
 

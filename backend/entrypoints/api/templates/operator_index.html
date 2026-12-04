@@ -1,0 +1,33 @@
+{% extends "operator_base.html" %}
+{% block content %}
+  <h1>Incidents</h1>
+  {% if role == 'sre' %}
+    <section class="panel">
+      <h2>Start a corrected A investigation</h2>
+      <form class="stack" method="post" action="{% url 'operator-index' %}">
+        {% csrf_token %}
+        <input type="hidden" name="dataset_id" value="corrected/scenario-A">
+        <input type="hidden" name="idempotency_key" value="{{ key }}">
+        <label for="as-of">Evidence cutoff</label>
+        <div><input id="as-of" name="as_of" type="text" value="2026-12-03T02:05:00+06:00" size="30" aria-describedby="as-of-hint" required></div>
+        <small id="as-of-hint">Choose a timestamp between 02:00 and 02:05 on December 3, 2026, including the UTC offset. The complete five-minute window closes at 02:05.</small>
+        <div><button type="submit">Start Investigator</button></div>
+      </form>
+    </section>
+  {% endif %}
+  <section class="panel">
+    <h2>Incidents in your scope</h2>
+    {% if items %}
+      <div class="scroll"><table>
+        <thead><tr><th>Incident</th><th>Service</th><th>Evidence cutoff</th><th>Failed / eligible</th><th>Task priority</th><th>State</th></tr></thead>
+        <tbody>{% for item in items %}<tr>
+          <td><a href="{% url 'operator-incident' incident_id=item.id %}">{{ item.dataset_id }} · {{ item.id|slice:":8" }}</a></td>
+          <td>{{ item.scope }}</td><td><time>{{ item.cutoff }}</time></td><td>{{ item.impact.failed }} / {{ item.impact.eligible }}</td>
+          <td>{{ item.priority }}</td><td>{{ item.state }}</td>
+        </tr>{% endfor %}</tbody>
+      </table></div>
+    {% else %}
+      <p>No incidents are visible in your service scope yet.</p>
+    {% endif %}
+  </section>
+{% endblock %}

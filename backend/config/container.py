@@ -14,7 +14,7 @@ from adapters.config.ports_file import PortsConfig, load_ports
 from adapters.config.slo_file import load_policy, load_policy_source
 from adapters.fixtures.part1 import Part1Fixtures
 from adapters.persistence.event_store import MemoryAuditStore, PostgresAuditStore
-from core.ports import AuditStore, Clock, MetricsQuery
+from core.ports import AuditStore, Clock
 from core.slo.policy import SloPolicy
 from core.usecases.slo import SloEvaluation, evaluate_dataset, evaluate_services
 
@@ -24,11 +24,15 @@ class Container:
     ports: PortsConfig
     clock: Clock
     audit_store: AuditStore
-    metrics: MetricsQuery
+    metrics: Part1Fixtures
 
     def slo_policy(self) -> SloPolicy:
         """Read on every call, so an edited policy file applies to the next evaluation."""
         return load_policy(settings.SLO_CONFIG)
+
+    def decision_clock(self, at: datetime) -> Clock:
+        """The cached container can serve overlapping replays at different cutoffs."""
+        return FixtureClock(at) if isinstance(self.clock, FixtureClock) else self.clock
 
     def evaluate_slo(
         self, dataset_id: str, policy: Optional[SloPolicy] = None, as_of: Optional[datetime] = None
@@ -36,19 +40,16 @@ class Container:
         dataset = self.metrics.describe(dataset_id)
         if as_of is not None and not (dataset.window.start <= as_of <= dataset.decision_time):
             raise ValueError("as_of must lie inside the telemetry window")
-        if isinstance(self.clock, FixtureClock):
-            # A replay clock stands at the position of the telemetry being replayed.
-            self.clock.set(as_of or dataset.decision_time)
         return evaluate_dataset(
-            self.metrics, self.clock, policy or self.slo_policy(), dataset_id, self.ports.max_clock_skew, as_of
+            self.metrics, self.decision_clock(as_of or dataset.decision_time), policy or self.slo_policy(),
+            dataset_id, self.ports.max_clock_skew, as_of
         )
 
     def evaluate_service_slos(self, dataset_id: str):
         dataset = self.metrics.describe(dataset_id)
-        if isinstance(self.clock, FixtureClock):
-            self.clock.set(dataset.decision_time)
         return evaluate_services(
-            self.metrics, self.clock, load_policy_source(settings.SLO_CONFIG), dataset_id, self.ports.max_clock_skew
+            self.metrics, self.decision_clock(dataset.decision_time), load_policy_source(settings.SLO_CONFIG),
+            dataset_id, self.ports.max_clock_skew
         )
 
 

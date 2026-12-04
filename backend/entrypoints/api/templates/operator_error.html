@@ -1,0 +1,10 @@
+{% extends "operator_base.html" %}
+{% block title %}Incident request{% endblock %}
+{% block content %}
+  <h1>Incident request unsuccessful</h1>
+  <section class="panel">
+    <p role="alert">{{ message }}</p>
+    <p class="muted"><code>{{ error }}</code></p>
+    <a href="{% url 'operator-index' %}">Return to incidents</a>
+  </section>
+{% endblock %}

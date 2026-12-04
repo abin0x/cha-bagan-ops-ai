@@ -1,8 +1,9 @@
-from django.urls import path
+from django.urls import include, path
 
 from entrypoints.api import health, slo
 
 urlpatterns = [
+    path("", include("entrypoints.api.handoff_urls")),
     path("", slo.page),
     path("healthz", health.healthz),
     path("readyz", health.readyz),
