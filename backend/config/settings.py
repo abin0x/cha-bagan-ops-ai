@@ -27,6 +27,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "entrypoints.api.middleware.InstanceHeaderMiddleware",
+    "entrypoints.api.middleware.ConfigurationGuardMiddleware",
     "django.middleware.common.CommonMiddleware",
 ]
 

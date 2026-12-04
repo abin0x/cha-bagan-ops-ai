@@ -108,8 +108,6 @@ def dataset_services(request, group, name):
         result = container().evaluate_service_slos(f"{group}/{name}")
     except UnknownDataset:
         return JsonResponse({"error": "unknown_dataset", "message": f"no dataset {group}/{name}"}, status=404)
-    except PolicyError as exc:
-        return JsonResponse({"error": "bad_policy", "message": str(exc)}, status=500)
     except DecisionRefused as exc:
         return JsonResponse(_refusal(exc), status=409)
     return JsonResponse({"dataset_id": f"{group}/{name}", "services": [presenters.service_slo(i) for i in result]})

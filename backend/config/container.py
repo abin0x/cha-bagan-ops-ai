@@ -12,7 +12,8 @@ from django.conf import settings
 from adapters.clock.clocks import FixtureClock, SystemClock
 from adapters.config.mechanisms_file import load_mechanisms
 from adapters.config.ports_file import PortsConfig, load_ports
-from adapters.config.slo_file import load_policy, load_policy_source
+from adapters.config.slo_file import load_slo
+from adapters.config.store import ConfigStore
 from adapters.fixtures.catalog import FixtureCatalog
 from adapters.fixtures.part1 import Part1Fixtures
 from adapters.fixtures.part2 import Part2Fixtures
@@ -23,6 +24,14 @@ from core.ports import AuditStore, ChangeEventSource, Clock, LogQuery, MetricsQu
 from core.slo.policy import SloPolicy
 from core.usecases.diagnose import Diagnosis, diagnose
 from core.usecases.slo import SloEvaluation, evaluate_dataset, evaluate_services
+
+
+# The three configuration files. Each keeps its last valid version, so a bad edit never
+# takes the platform down: see adapters/config/store.py.
+configuration = ConfigStore()
+configuration.register("ports", lambda: settings.PORTS_CONFIG, load_ports, reload=False)
+configuration.register("slo", lambda: settings.SLO_CONFIG, load_slo)
+configuration.register("mechanisms", lambda: settings.MECHANISMS_CONFIG, load_mechanisms)
 
 
 @dataclass(frozen=True)
@@ -37,8 +46,12 @@ class Container:
     reasoning: Reasoning
 
     def slo_policy(self) -> SloPolicy:
-        """Read on every call, so an edited policy file applies to the next evaluation."""
-        return load_policy(settings.SLO_CONFIG)
+        """Read on every call, so an edited policy file applies to the next evaluation.
+        A file that fails validation leaves the last valid policy in force."""
+        return configuration.get("slo").policy
+
+    def mechanisms(self):
+        return configuration.get("mechanisms")
 
     def evaluate_slo(
         self, dataset_id: str, policy: Optional[SloPolicy] = None, as_of: Optional[datetime] = None
@@ -59,7 +72,7 @@ class Container:
             self.clock.set(dataset.decision_time)
         return diagnose(
             self.metrics, self.logs, self.traces, self.changes, self.clock, policy or self.slo_policy(),
-            load_mechanisms(settings.MECHANISMS_CONFIG), dataset_id, self.ports.max_clock_skew,
+            self.mechanisms(), dataset_id, self.ports.max_clock_skew,
         )
 
     def evaluate_service_slos(self, dataset_id: str):
@@ -67,7 +80,7 @@ class Container:
         if isinstance(self.clock, FixtureClock):
             self.clock.set(dataset.decision_time)
         return evaluate_services(
-            self.metrics, self.clock, load_policy_source(settings.SLO_CONFIG), dataset_id, self.ports.max_clock_skew
+            self.metrics, self.clock, configuration.get("slo").source, dataset_id, self.ports.max_clock_skew
         )
 
 
@@ -90,4 +103,6 @@ def build(ports: PortsConfig) -> Container:
 
 @lru_cache(maxsize=1)
 def container() -> Container:
-    return build(load_ports(settings.PORTS_CONFIG))
+    """Raises ConfigUnavailable while the ports file has never been valid. The failure
+    is not cached: once the file is fixed the next request builds the container."""
+    return build(configuration.get("ports"))
