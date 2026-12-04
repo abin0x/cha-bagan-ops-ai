@@ -14,7 +14,7 @@ from adapters.config.ports_file import PortsConfig, load_ports
 from adapters.config.slo_file import load_policy, load_policy_source
 from adapters.fixtures.part1 import Part1Fixtures
 from adapters.persistence.event_store import MemoryAuditStore, PostgresAuditStore
-from core.ports import AuditStore, Clock, MetricsQuery
+from core.ports import AuditStore, ChangeEventSource, Clock, MetricsQuery
 from core.slo.policy import SloPolicy
 from core.usecases.slo import SloEvaluation, evaluate_dataset, evaluate_services
 
@@ -25,6 +25,7 @@ class Container:
     clock: Clock
     audit_store: AuditStore
     metrics: MetricsQuery
+    changes: ChangeEventSource
 
     def slo_policy(self) -> SloPolicy:
         """Read on every call, so an edited policy file applies to the next evaluation."""
@@ -57,7 +58,7 @@ def build(ports: PortsConfig) -> Container:
     audit_store = MemoryAuditStore() if ports.audit_store == "memory" else PostgresAuditStore()
     root = Path(ports.fixtures_root)
     metrics = Part1Fixtures(root if root.is_absolute() else settings.BASE_DIR / root)
-    return Container(ports=ports, clock=clock, audit_store=audit_store, metrics=metrics)
+    return Container(ports=ports, clock=clock, audit_store=audit_store, metrics=metrics, changes=metrics)
 
 
 @lru_cache(maxsize=1)

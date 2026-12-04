@@ -1,12 +1,14 @@
 from django.urls import path
 
-from entrypoints.api import health, slo
+from entrypoints.api import contract, health, slo
 
 urlpatterns = [
     path("", slo.page),
     path("healthz", health.healthz),
     path("readyz", health.readyz),
     path("status", health.status),
+    path("services", contract.services),
+    path("revisions", contract.revisions),
     path("api/datasets", slo.datasets),
     path("api/datasets/<str:group>/<str:name>/slo", slo.dataset_slo),
     path("api/datasets/<str:group>/<str:name>/services", slo.dataset_services),
