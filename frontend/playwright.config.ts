@@ -8,8 +8,9 @@ import { defineConfig, devices } from "@playwright/test";
  */
 const API_PORT = Number(process.env.CHABAGAN_E2E_API_PORT ?? 8000); // must match CHABAGAN_API_ORIGIN used at build time
 const WEB_PORT = Number(process.env.WEB_PORT ?? 3000);
-// Judge setup: the console against only what the Django backend serves today (no stub fallback).
-// Server-side reads follow CHABAGAN_API_ORIGIN at run time, so the same build serves both.
+// Judge setup: the console against only what the Django backend serves (no stub fallback), with the
+// Incidents section on the Django session API. Rewrites are fixed at build time, so this profile has
+// its own build in .next-django whose /api and /operator both map to the backend-only stub.
 const BACKEND_ONLY_API_PORT = Number(process.env.CHABAGAN_E2E_BACKEND_ONLY_API_PORT ?? 8001);
 const BACKEND_ONLY_WEB_PORT = Number(process.env.BACKEND_ONLY_WEB_PORT ?? 3001);
 
@@ -46,13 +47,20 @@ export default defineConfig({
     {
       command: "node mock-api/server.mjs",
       url: `http://127.0.0.1:${BACKEND_ONLY_API_PORT}/readyz`,
-      env: { DEV_API_PORT: String(BACKEND_ONLY_API_PORT), DEV_API_BACKEND_ONLY: "1" },
+      env: { DEV_API_PORT: String(BACKEND_ONLY_API_PORT), DEV_API_BACKEND_ONLY: "1", DEV_API_ALLOW_RESET: "1", DEV_API_DJANGO_STEP_MS: "400" },
       reuseExistingServer: !process.env.CI,
     },
     {
-      command: `npx next start -p ${BACKEND_ONLY_WEB_PORT}`,
+      command: `npx next build && npx next start -p ${BACKEND_ONLY_WEB_PORT}`,
       url: `http://localhost:${BACKEND_ONLY_WEB_PORT}/slo`,
-      env: { NEXT_TELEMETRY_DISABLED: "1", CHABAGAN_API_ORIGIN: `http://127.0.0.1:${BACKEND_ONLY_API_PORT}` },
+      timeout: 300_000,
+      env: {
+        NEXT_TELEMETRY_DISABLED: "1",
+        NEXT_DIST_DIR: ".next-django",
+        CHABAGAN_API_MODE: "django",
+        CHABAGAN_API_ORIGIN: `http://127.0.0.1:${BACKEND_ONLY_API_PORT}`,
+        CHABAGAN_BACKEND_ORIGIN: `http://127.0.0.1:${BACKEND_ONLY_API_PORT}`,
+      },
       reuseExistingServer: !process.env.CI,
     },
   ],

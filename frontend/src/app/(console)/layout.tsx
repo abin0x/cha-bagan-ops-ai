@@ -11,6 +11,8 @@ import { Icon } from "@/components/ui/Icon";
 import { Time } from "@/components/ui/Time";
 import { SITE } from "@/config/site";
 import { getSession } from "@/lib/api/server";
+import { djangoMode, getDjangoKillSwitch, getDjangoOperator } from "@/lib/django/server";
+import { DjangoKillSwitchButton, OperatorChip } from "@/features/django/OperatorControls";
 import styles from "@/components/layout/shell.module.css";
 
 // Every page is authenticated and time-sensitive.
@@ -21,7 +23,11 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
   const raw = jar.get("cb_theme")?.value;
   const theme: ThemePref = raw === "light" || raw === "dark" ? raw : "system";
   const collapsed = jar.get("cb_sidebar")?.value === "collapsed";
-  const session = await getSession();
+  const django = djangoMode();
+  // Django mode: the operator signs in to the backend's own session; there is no console session API.
+  const operator = django ? await getDjangoOperator() : null;
+  const control = operator?.signedIn && operator.roles.includes("sre") ? await getDjangoKillSwitch() : null;
+  const session = django ? ({ ok: false, kind: "not-served", status: 404, message: "", fetchedAt: "" } as const) : await getSession();
   const needsSession = !session.ok && session.kind === "denied";
   // The backend does not serve sessions yet: run read-only, every page states what is not served.
   const readOnly = !session.ok && session.kind === "not-served";
@@ -42,9 +48,9 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
           </Link>
           <SidebarToggle initial={collapsed} />
           {session.ok || readOnly ? <NavLinks /> : null}
-          <div className={styles.sideFoot} title={readOnly ? "Read-only: the backend does not serve sessions yet" : "Connected to the API"}>
-            <span className={`${styles.envDot} ${readOnly ? styles.envDotAmber : ""}`} aria-hidden="true" />
-            <span className={styles.sideFootText}>{readOnly ? "Read-only" : "Connected"} · {SITE.environment}</span>
+          <div className={styles.sideFoot} title={operator ? "Incidents run on the Django session API" : readOnly ? "Read-only: the backend does not serve sessions yet" : "Connected to the API"}>
+            <span className={`${styles.envDot} ${readOnly && !operator ? styles.envDotAmber : ""}`} aria-hidden="true" />
+            <span className={styles.sideFootText}>{operator ? "Django" : readOnly ? "Read-only" : "Connected"} · {SITE.environment}</span>
           </div>
         </aside>
         <div className={styles.column}>
@@ -57,7 +63,12 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
                 Live
               </span>
               <ThemeToggle initial={theme} />
-              {session.ok ? (
+              {operator ? (
+                <>
+                  {control?.ok ? <DjangoKillSwitchButton control={control.data} /> : null}
+                  <OperatorChip operator={operator} />
+                </>
+              ) : session.ok ? (
                 <>
                   <KillSwitch session={session.data} />
                   <SessionSwitcher session={session.data} />
@@ -69,6 +80,12 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
               ) : null}
             </div>
           </header>
+          {control?.ok && control.data.active ? (
+            <div className={styles.banner} role="status" data-testid="dj-kill-banner">
+              <Icon name="stop" />
+              Automation stopped: no new pull request, merge or apply starts until an SRE resumes it.
+            </div>
+          ) : null}
           {session.ok && session.data.kill_switch.enabled ? (
             <div className={styles.banner} role="status" data-testid="kill-banner">
               <Icon name="stop" />
