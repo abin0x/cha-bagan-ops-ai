@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Payments simulator · control</title>
+<style>
+  :root { --bg:#f4f6f5; --s:#fff; --s2:#f8faf9; --line:#e3e8e5; --ink:#0f1a16; --ink3:#64726c; --accent:#0f7b5a; --soft:#e6f4ee; --red:#b4231a; --redbg:#fdeeec; --amber:#8a5300; --amberbg:#fef6e4; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 "Inter", "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; align-items:center; gap:12px; padding:16px 28px; background:#0b1411; color:#f3f7f5; }
+  .logo { width:32px; height:32px; border-radius:9px; background:linear-gradient(135deg,#34c38f,#0f7b5a); display:grid; place-items:center; font-weight:800; }
+  header h1 { margin:0; font-size:16px; } header span { color:#9fb2a9; font-size:12.5px; }
+  .pill { margin-left:auto; font-size:12px; font-weight:600; padding:3px 10px; border-radius:999px; background:rgba(52,195,143,.14); color:#6ee7b7; border:1px solid rgba(52,195,143,.3); }
+  main { max-width:1180px; margin:0 auto; padding:24px 28px; display:grid; gap:16px; }
+  .note { font-size:12.5px; color:var(--amber); background:var(--amberbg); border:1px solid #f0cf8a; border-radius:10px; padding:8px 12px; }
+  .kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+  .card { background:var(--s); border:1px solid var(--line); border-radius:14px; padding:16px 18px; box-shadow:0 1px 3px rgba(15,26,22,.05); min-width:0; }
+  .label { font-size:12.5px; color:var(--ink3); font-weight:600; }
+  .value { font-size:30px; font-weight:700; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+  .bad { color:var(--red); } .good { color:var(--accent); }
+  .row { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); gap:16px; }
+  h2 { margin:0 0 4px; font-size:15px; } .sub { margin:0 0 12px; font-size:12.5px; color:var(--ink3); }
+  svg { width:100%; height:160px; display:block; }
+  .btns { display:grid; gap:8px; }
+  button { font:inherit; font-weight:600; text-align:left; padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:var(--s); cursor:pointer; display:flex; flex-direction:column; gap:2px; }
+  button small { font-weight:400; color:var(--ink3); font-size:12px; }
+  button:hover { border-color:#a8d8c3; background:var(--soft); }
+  button.danger:hover { border-color:#f1b2ab; background:var(--redbg); }
+  button.fix { background:var(--accent); color:#fff; border-color:var(--accent); } button.fix small { color:#d7f0e4; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); }
+  th { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--ink3); background:var(--s2); }
+  code { font-family:"IBM Plex Mono", Consolas, monospace; font-size:12px; }
+  .tag { font-size:11.5px; font-weight:600; padding:1px 8px; border-radius:999px; border:1px solid var(--line); }
+  .tag.p { color:var(--amber); background:var(--amberbg); border-color:#f0cf8a; } .tag.a { color:var(--accent); background:var(--soft); border-color:#a8d8c3; }
+  .row { align-items:start; }
+  td:first-child code, td:nth-child(3) code { white-space:nowrap; }
+  td code { word-break:break-word; }
+  .msg { font-size:12.5px; color:var(--ink3); min-height:18px; }
+  @media (max-width:900px) { .kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } .row { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">P</div>
+  <div><h1>Payments simulator</h1><span>payments-api → connection pool → ledger-service · synthetic traffic only</span></div>
+  <span class="pill" id="otlp">telemetry …</span>
+</header>
+<main>
+  <div class="note">Simulated payments only. No card, money or payment gateway is involved. Start traffic with <code>node simulator/traffic.mjs</code>.</div>
+  <section class="kpis">
+    <div class="card"><div class="label">Payments, last 60 s</div><div class="value" id="total">–</div></div>
+    <div class="card"><div class="label">Succeeded</div><div class="value good" id="ok">–</div></div>
+    <div class="card"><div class="label">Failed</div><div class="value bad" id="failed">–</div></div>
+    <div class="card"><div class="label">Failure rate</div><div class="value" id="rate">–</div></div>
+  </section>
+  <section class="row">
+    <div class="card">
+      <h2>Failure rate per second</h2>
+      <p class="sub">Last 60 seconds. Red: failed share of payments that second.</p>
+      <svg id="chart" viewBox="0 0 600 160" preserveAspectRatio="none" aria-label="Failure rate chart"></svg>
+      <p class="sub" id="pool"></p>
+    </div>
+    <div class="card">
+      <h2>Inject a fault</h2>
+      <p class="sub">Each button commits a change to the mesh config. GitOps applies it a few seconds later, and both events land in the change feed.</p>
+      <div class="btns">
+        <button class="danger" data-preset="pool-cap">Cap ledger connections<small>maxConnections 200 → 20, pending 1024 → 10 (scenario A)</small></button>
+        <button class="danger" data-preset="ledger-errors">Ledger starts failing<small>ledger-service answers 503 on 30% of calls (no config cause)</small></button>
+        <button class="danger" data-preset="retries">Turn on retries<small>retries.attempts 0 → 2 (amplifies a failing upstream)</small></button>
+        <button class="danger" data-preset="ledger-slow">Ledger slows down<small>latency 240 → 600 ms</small></button>
+        <button class="fix" data-preset="restore">Restore everything<small>every value back to where it started: the fix</small></button>
+      </div>
+      <p class="msg" id="msg" role="status"></p>
+    </div>
+  </section>
+  <section class="row">
+    <div class="card">
+      <h2>Change feed</h2>
+      <p class="sub">What the backend reads from <code id="dir"></code></p>
+      <table><thead><tr><th>Change</th><th>Object / field</th><th>Value</th><th>State</th></tr></thead><tbody id="changes"><tr><td colspan="4" class="sub">No change yet.</td></tr></tbody></table>
+    </div>
+    <div class="card">
+      <h2>Current configuration</h2>
+      <p class="sub">Values in force now.</p>
+      <table><tbody id="config"></tbody></table>
+    </div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => n.toLocaleString("en-US");
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+async function refresh() {
+  try {
+    const s = await (await fetch("/state", { cache: "no-store" })).json();
+    const r = s.last_60s;
+    $("total").textContent = fmt(r.total); $("ok").textContent = fmt(r.ok); $("failed").textContent = fmt(r.failed);
+    $("rate").textContent = r.failure_rate === null ? "–" : (r.failure_rate * 100).toFixed(2) + "%";
+    $("rate").className = "value " + (r.failure_rate > 0.001 ? "bad" : "good");
+    $("pool").textContent = `Connection pool: ${s.pool.active} open of ${s.config.maxConnections}, ${s.pool.queued} queued of ${s.config.http1MaxPendingRequests}`;
+    const t = s.telemetry;
+    $("otlp").textContent = t.otlp ? `telemetry → collector · ${t.sent} sent${t.failed ? `, ${t.failed} failed` : ""}` : "telemetry export off";
+    $("dir").textContent = s.change_dir;
+    const pts = s.per_second, w = 600, h = 160, n = Math.max(pts.length, 1);
+    const ys = pts.map((b) => (b.ok + b.failed ? b.failed / (b.ok + b.failed) : 0));
+    const max = Math.max(0.05, ...ys);
+    const line = ys.map((y, i) => `${(i / Math.max(n - 1, 1)) * w},${h - 8 - (y / max) * (h - 24)}`).join(" ");
+    $("chart").innerHTML =
+      `<line x1="0" x2="${w}" y1="${h - 8}" y2="${h - 8}" stroke="#e3e8e5"/>` +
+      `<text x="4" y="14" font-size="11" fill="#64726c">${(max * 100).toFixed(0)}%</text>` +
+      (ys.length ? `<polyline points="${line}" fill="none" stroke="#b4231a" stroke-width="2"/>` : "");
+    $("changes").innerHTML = s.changes.length
+      ? s.changes.map((c) => `<tr><td><code>${esc(c.id)}</code><div class="sub" style="margin:0">${esc(c.commit_sha)} · ${esc(c.committed_at.slice(11, 19))}</div></td><td><code>${esc(c.object)}</code><div class="sub" style="margin:0"><code>${esc(c.field)}</code></div></td><td><code>${esc(c.previous)} → ${esc(c.value)}</code></td><td>${c.applied_at ? '<span class="tag a">applied</span>' : '<span class="tag p">syncing…</span>'}</td></tr>`).join("")
+      : '<tr><td colspan="4" class="sub">No change yet.</td></tr>';
+    $("config").innerHTML = Object.entries(s.config).map(([k, v]) => `<tr><th style="background:none;text-transform:none;letter-spacing:0;font-size:13px;color:#34423c">${esc(k)}</th><td><code>${esc(v)}</code></td></tr>`).join("");
+  } catch { $("msg").textContent = "Cannot reach the simulator."; }
+}
+document.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("click", async () => {
+  const r = await fetch("/faults", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ preset: b.dataset.preset }) });
+  const out = await r.json();
+  $("msg").textContent = r.ok ? out.changes.map((c) => (c.unchanged ? `${c.knob} already ${c.value}` : `committed ${c.field.split(".").pop()} ${c.previous} → ${c.value}`)).join(" · ") + " · applies in a few seconds" : `refused: ${out.error}`;
+  refresh();
+}));
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>

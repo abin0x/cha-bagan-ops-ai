@@ -1,0 +1,41 @@
+# Live check with the payments simulator in place of the telemetry probe.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.telemetry.yml -f docker-compose.simulator.yml up -d --build
+#   node simulator/traffic.mjs            # 100 synthetic payments per second
+#   node simulator/fault.mjs pool-cap     # or the buttons at http://127.0.0.1:18080
+#
+# Details: simulator/README.md
+
+services:
+  payments:
+    image: node:22-alpine
+    command: ["node", "/app/payments.mjs"]
+    environment:
+      SIM_BIND: "0.0.0.0"
+      SIM_CHANGE_DIR: /sim/changes
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318
+    ports:
+      - "127.0.0.1:18080:18080"
+    volumes:
+      - ./simulator:/app:ro
+      - ./simulator/changes:/sim/changes
+
+  # The probe keeps running but gives up the host port to the simulator.
+  probe:
+    ports: !reset []
+
+  collector:
+    environment:
+      TELEMETRY_SCRAPE_TARGET: payments:18080
+    depends_on:
+      - payments
+
+  api1: &live
+    environment:
+      PORTS_CONFIG: /app/config/ports.simulator.yaml
+      LIVE_CHANGE_DIRECTORY: /sim/changes
+    volumes:
+      - ./simulator/backend/ports.simulator.yaml:/app/config/ports.simulator.yaml:ro
+      - ./simulator/changes:/sim/changes:ro
+  api2: *live
+  worker: *live
