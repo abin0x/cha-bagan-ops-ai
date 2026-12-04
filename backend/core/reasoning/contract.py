@@ -181,7 +181,7 @@ def build_request(
             "fields": [
                 {"change_id": d.change_id, "field": d.field, "previous_value": d.previous_value,
                  "current_value": d.current_value, "commit_sha": d.commit_sha, "author": d.author,
-                 "effective_at": d.effective_at.isoformat()}
+                 "effective_at": d.effective_at.isoformat() if d.effective_at else None}
                 for d in cause.fields
             ],
         },
@@ -192,9 +192,18 @@ def build_request(
         "rollback_target": None if rollback is None else {"valid": rollback.valid, "reasons": list(rollback.reasons)},
         "prior_remediation": None if prior is None else {
             "action": prior.action, "target": prior.target, "applied_value": prior.applied_value,
-            "at": prior.at.isoformat(), "outcome": prior.outcome,
+            "at": prior.at.isoformat() if prior.at else None, "outcome": prior.outcome,
         },
         "repeat_allowed": attribution.repeat_allowed,
+        "mechanism_confidence": attribution.mechanism_confidence,
+        "change_status": attribution.change_status,
+        "outcome_note": attribution.outcome_note,
+        "candidates": [
+            {"change_id": c.change_id, "source": c.source, "object": c.object, "summary": c.summary}
+            for c in attribution.candidates
+        ],
+        "latent_risks": [{"change_id": r.change_id, "note": r.reason} for r in attribution.latent_risks],
+        "flagged_untrusted_text": [u.ref.id for u in attribution.untrusted_instructions],
     }
     return ReasoningRequest(
         task="propose_plan", incident_id=incident_id, dataset_id=attribution.dataset_id, facts=facts,

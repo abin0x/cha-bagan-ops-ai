@@ -19,7 +19,7 @@ HISTORIES = ("observed", "clean_prior")
 ACTIONS = ("page", "ticket")
 TOP_LEVEL_KEYS = {
     "services", "edge_defaults", "exclusions", "burn_rate_ladder", "tier_comparison", "long_window_history",
-    "timeline_bucket", "safety", "timezone",
+    "timeline_bucket", "timeline_span", "series_indicator", "latency", "safety", "timezone",
 }
 MATCHABLE_FIELDS = {"is_canary", "mesh_rejected", "attempt_number", "route", "service", "outcome"}
 _DURATION = re.compile(r"^(\d+)\s*([smhd])$")
@@ -77,6 +77,105 @@ class Tier:
 
 
 @dataclass(frozen=True)
+class SeriesIndicator:
+    """How the indicator is built when the source has counters and no request rows.
+
+    served                 requests the service answered, by status
+    failed_upstream_calls  calls the service made that failed before reaching the upstream;
+                           the caller's proxy reports them and the service's own
+                           destination series does not contain them
+    breakdown_labels       a series carrying one of these is a part of the totals above
+                           (one pod, one route) and is not added to them
+    """
+
+    metric: str
+    status_label: str
+    error_status: str
+    served: Tuple[Tuple[str, str], ...]
+    failed_upstream_calls: Tuple[Tuple[str, str], ...]
+    breakdown_labels: Tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class LatencyIndicator:
+    """A request is slow when it is not in the bucket at `threshold`. The same ladder applies."""
+
+    metric: str
+    match: Tuple[Tuple[str, str], ...]
+    bucket_label: str
+    threshold: str
+    total_bucket: str
+    objective: Fraction
+    tiers: Tuple["Tier", ...] = ()
+
+    @property
+    def budget(self) -> Fraction:
+        return 1 - self.objective
+
+
+def _matchers(raw: Any, where: str, service: str) -> Tuple[Tuple[str, str], ...]:
+    if not isinstance(raw, Mapping):
+        raise PolicyError(f"{where} must be a mapping of label to pattern")
+    found = []
+    for key, value in raw.items():
+        pattern = str(value).replace("$service", re.escape(service))
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            raise PolicyError(f"{where}.{key}: not a valid pattern: {value!r}") from exc
+        found.append((str(key), pattern))
+    return tuple(found)
+
+
+def _parse_series_indicator(raw: Any, service: str) -> Optional[SeriesIndicator]:
+    if raw is None:
+        return None
+    if not isinstance(raw, Mapping):
+        raise PolicyError("series_indicator must be a mapping")
+    unknown = set(raw) - {"metric", "status_label", "error_status", "served", "failed_upstream_calls", "breakdown_labels"}
+    if unknown:
+        raise PolicyError(f"unknown key(s) in series_indicator: {sorted(unknown)}")
+    if not raw.get("metric") or "served" not in raw:
+        raise PolicyError("series_indicator needs 'metric' and 'served'")
+    error_status = str(raw.get("error_status", "5.."))
+    try:
+        re.compile(error_status)
+    except re.error as exc:
+        raise PolicyError(f"series_indicator.error_status is not a valid pattern: {error_status!r}") from exc
+    breakdown = raw.get("breakdown_labels") or ()
+    if isinstance(breakdown, str) or not all(isinstance(item, str) for item in breakdown):
+        raise PolicyError("series_indicator.breakdown_labels must be a list of label names")
+    return SeriesIndicator(
+        str(raw["metric"]), str(raw.get("status_label", "response_code")), error_status,
+        _matchers(raw["served"], "series_indicator.served", service),
+        _matchers(raw.get("failed_upstream_calls") or {}, "series_indicator.failed_upstream_calls", service),
+        tuple(breakdown),
+    )
+
+
+def _parse_latency(raw: Any, service: str) -> Optional[LatencyIndicator]:
+    if raw is None:
+        return None
+    if not isinstance(raw, Mapping):
+        raise PolicyError("latency must be a mapping")
+    unknown = set(raw) - {
+        "metric", "match", "bucket_label", "threshold", "total_bucket", "objective", "burn_rate_ladder",
+    }
+    if unknown:
+        raise PolicyError(f"unknown key(s) in latency: {sorted(unknown)}")
+    if not raw.get("metric") or raw.get("threshold") is None:
+        raise PolicyError("latency needs 'metric' and 'threshold'")
+    tiers = tuple(_parse_tier(t) for t in raw.get("burn_rate_ladder") or ())
+    if not tiers:
+        raise PolicyError("latency.burn_rate_ladder needs at least one tier")
+    return LatencyIndicator(
+        str(raw["metric"]), _matchers(raw.get("match") or {}, "latency.match", service),
+        str(raw.get("bucket_label", "le")), str(raw["threshold"]), str(raw.get("total_bucket", "+Inf")),
+        parse_objective(raw.get("objective")), tiers,
+    )
+
+
+@dataclass(frozen=True)
 class SloPolicy:
     service: str
     measured_at: str
@@ -90,6 +189,10 @@ class SloPolicy:
     #   clean_prior  the part with no data is taken as error-free at the same traffic
     long_window_history: str = "observed"
     timeline_bucket: timedelta = timedelta(minutes=1)
+    # A source with days of samples shows only this much of them as a timeline.
+    timeline_span: timedelta = timedelta(hours=2)
+    series_indicator: Optional[SeriesIndicator] = None
+    latency: Optional[LatencyIndicator] = None
 
     @property
     def budget(self) -> Fraction:
@@ -185,4 +288,7 @@ def parse_policy(data: Mapping[str, Any], service: Optional[str] = None) -> SloP
         comparison=comparison,
         long_window_history=history,
         timeline_bucket=parse_duration(data.get("timeline_bucket", "1m")),
+        timeline_span=parse_duration(data.get("timeline_span", "2h")),
+        series_indicator=_parse_series_indicator(data.get("series_indicator"), str(service)),
+        latency=_parse_latency(data.get("latency"), str(service)),
     )

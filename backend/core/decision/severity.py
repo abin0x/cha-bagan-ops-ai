@@ -1,20 +1,22 @@
 """Severity from impact. Log volume plays no part.
 
-    SEV-1  a paging tier is firing
-    SEV-2  a ticket tier is firing, or part of the fleet is down, or a canary is failing,
-           even when no error budget is burning
-    SEV-3  failures exist but nothing above applies
-    none   no failures
-
-"Unattributed" is a separate flag, not a severity.
+Which fact gives which level is configuration (core.decision.severity_rules). With no
+failed requests, or with failures inside the objective and no failure mechanism in
+sight, there is no severity and no incident. "Unattributed" is a separate flag.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from core.attribution.engine import Attribution
+from core.decision.severity_rules import DEFAULT_RULES, SeverityRules
 from core.slo.engine import Alert
+
+NO_INCIDENT = {
+    "NO_FAILURE": "no failed requests",
+    "WITHIN_OBJECTIVE": "failed requests are inside the objective: no tier is firing and no failure mechanism is visible",
+}
 
 
 @dataclass(frozen=True)
@@ -22,32 +24,53 @@ class Severity:
     level: Optional[str]
     reasons: Tuple[str, ...]
     unattributed: bool
+    incident: bool = False
 
 
-def severity_of(alert: Alert, attribution: Attribution) -> Severity:
+def severity_of(
+    alert: Alert, attribution: Attribution, rules: Optional[SeverityRules] = None,
+    latency_alert: Optional[Alert] = None,
+) -> Severity:
+    rules = rules or DEFAULT_RULES
+    if attribution.status in NO_INCIDENT:
+        return Severity(None, (NO_INCIDENT[attribution.status],), False, False)
     unattributed = attribution.status in ("UNATTRIBUTED", "NEEDS_REVIEW")
-    if attribution.status == "NO_FAILURE":
-        return Severity(None, ("no failed requests",), False)
-    reasons: List[str] = []
-    level = "SEV-3"
     cause = attribution.cause
+    facts: Dict[str, str] = {}
     if alert.route == "page":
-        level = "SEV-1"
-        reasons.append("paging tier firing: " + ", ".join(f"tier {t}" for t in alert.page_tiers))
-    else:
-        if alert.route == "ticket":
-            level = "SEV-2"
-            reasons.append("ticket tier firing: " + ", ".join(f"tier {t}" for t in alert.ticket_tiers))
-        if cause is not None and cause.kind == "workload":
-            level = "SEV-2"
-            radius = attribution.blast_radius
-            share = f"{radius.affected} of {radius.total} {radius.unit}" if radius else "part of the fleet"
-            reasons.append(f"{cause.object} is down ({share}); no page-level burn")
-        if cause is not None and cause.scope == "canary":
-            level = "SEV-2"
-            reasons.append(f"canary is failing at {cause.object}; stable traffic is within its objective")
+        facts["page_tier_firing"] = "paging tier firing: " + ", ".join(f"tier {t}" for t in alert.page_tiers)
+    if alert.route == "ticket":
+        facts["ticket_tier_firing"] = "ticket tier firing: " + ", ".join(f"tier {t}" for t in alert.ticket_tiers)
+    if latency_alert is not None and latency_alert.route != "none":
+        tiers = latency_alert.page_tiers + latency_alert.ticket_tiers
+        facts["latency_tier_firing"] = "latency tier firing: " + ", ".join(f"tier {t}" for t in tiers)
+    if cause is not None and cause.kind == "workload":
+        radius = attribution.blast_radius
+        share = f"{radius.affected} of {radius.total} {radius.unit}" if radius else "part of the fleet"
+        facts["workload_down"] = f"{cause.object} is down ({share}); no page-level burn"
+    if cause is not None and cause.scope == "canary":
+        facts["canary_failing"] = f"canary is failing at {cause.object}; stable traffic is within its objective"
+    if any(m.role == "cause" for m in attribution.mechanisms):
+        facts["mechanism_active"] = "a failure mechanism is visible: " + ", ".join(
+            m.id for m in attribution.mechanisms if m.role == "cause")
+    facts["errors_present"] = "failed requests present, no tier firing"
+
+    level: Optional[str] = None
+    reasons: List[str] = []
+    for fact, wanted in rules.rules:
+        if fact not in facts:
+            continue
+        if level is None:
+            level = wanted
+        if wanted == level:
+            reasons.append(facts[fact])
     if attribution.prior_remediation and not attribution.repeat_allowed:
-        reasons.append(f"an earlier {attribution.prior_remediation.action} did not recover the service")
-    if not reasons:
-        reasons.append("failed requests present, no tier firing")
-    return Severity(level, tuple(reasons), unattributed)
+        prior = attribution.prior_remediation
+        how = {
+            "worse": "made things worse", "undone_by_controller": "was undone by the GitOps controller",
+            "unknown": "has an effect that cannot be measured",
+        }.get(prior.outcome, "did not recover the service")
+        reasons.append(f"an earlier {prior.action} {how}")
+    if level is None:
+        return Severity(None, ("no severity rule applies to what was found",), unattributed, False)
+    return Severity(level, tuple(reasons), unattributed, True)

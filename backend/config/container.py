@@ -13,7 +13,9 @@ from adapters.clock.clocks import FixtureClock, SystemClock
 from adapters.config.mechanisms_file import load_mechanisms
 from adapters.config.ports_file import PortsConfig, load_ports
 from adapters.config.slo_file import load_policy, load_policy_source
+from adapters.fixtures.catalog import FixtureCatalog
 from adapters.fixtures.part1 import Part1Fixtures
+from adapters.fixtures.part2 import Part2Fixtures
 from adapters.reasoning.fault import FaultReasoning
 from adapters.reasoning.rules import RulesReasoning
 from adapters.persistence.event_store import MemoryAuditStore, PostgresAuditStore
@@ -73,7 +75,8 @@ def build(ports: PortsConfig) -> Container:
     clock = FixtureClock(ports.clock_at) if ports.clock == "fixture" else SystemClock()
     audit_store = MemoryAuditStore() if ports.audit_store == "memory" else PostgresAuditStore()
     root = Path(ports.fixtures_root)
-    metrics = Part1Fixtures(root if root.is_absolute() else settings.BASE_DIR / root)
+    root = root if root.is_absolute() else settings.BASE_DIR / root
+    metrics = FixtureCatalog([Part1Fixtures(root), Part2Fixtures(root)])
     faults = Path(ports.faults_file)
     reasoning = (
         FaultReasoning(faults if faults.is_absolute() else settings.BASE_DIR / faults)

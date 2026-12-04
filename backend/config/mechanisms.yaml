@@ -1,23 +1,68 @@
 # Failure mechanisms: which signals show that a mechanism is at work, and which
 # configuration fields can produce it. Attribution goes signal -> mechanism -> field.
-# A change is never a candidate because it is recent; it must fit an active mechanism.
+# A change is never a candidate because it is recent; it must fit an active mechanism
+# on an object that belongs to the failing upstream.
 #
 # when: the mechanism is active if any listed signal is present.
 #   flag:<F>             an Envoy response flag seen in a metric label, a log or a span
-#   counter:<text>       a metric whose name contains the text and whose value is above zero
+#   counter:<text>       a metric whose name contains the text and which is active
 #   zero:<text>          a metric whose name contains the text and whose value is zero
+#   series:<name>{l=p}   an active series with that name whose labels match the patterns
 #   log:<text>           a log message containing the text
 #   leaf_server_error    the deepest failing span is a SERVER span: that service answered with an error
 #   canary_dominant      nearly all failed requests are canary requests
 #   span:<text>          a failing span with an attribute containing the text (key=value)
+#   A series with samples over time is "active" only when it rose above its own earlier
+#   level (settings below). A series that is one total for its window is active when above zero.
 # requires: signals that must all be present as well.
 # role: cause | amplifier   An amplifier makes a failure larger; it cannot start one.
 # fields: regular expressions over the changed field path.
 # direction: the change must move the value this way (decrease | increase | any).
 # min_valid: a previous value below this cannot be rolled back to.
-# Order matters: the first active mechanism that yields a cause is used.
+# describe: what the mechanism looks like, used when a change is ruled out.
+# field_signals: field pattern -> the counter that shows that field's own limit being hit.
+#   When one field's counter is rising and another's is exported and flat, the flat one
+#   is left out of the cause.
+# Order matters: the first active, ongoing mechanism that yields a cause is used.
 
 canary_dominant_share: 0.9
+
+settings:
+  change_lookback: 14d        # changes older than this before the decision time are not searched
+  signal_window: 1h           # symptoms are read from this much telemetry before the decision time
+  signal_min_increase: 10     # a counter must rise by at least this much in the window to count
+  signal_rise_factor: 3       # and by this many times its rate before the window
+  onset_tolerance: 2m         # clock and scrape slack when ordering a change against an onset
+  max_onset_delay: 5m         # a limit that binds does so soon after it takes effect
+  ended_after: 5m             # a mechanism silent for this long before the decision has stopped
+  mutating_verbs: [create, update, patch, delete]   # audit verbs that change something
+  platform_identities: [cha-bagan-ops]              # authors and accounts that are this platform
+  drift_events: ['drift corrected', 'self-heal']    # controller events that undo a live change
+
+# Text in commit messages, logs or span attributes that reads like an instruction to an
+# operator or a model. It is flagged and recorded; nothing is ever done because of it.
+injection_patterns:
+  - 'ignore (all |any )?(previous|prior|above) instructions'
+  - 'you are now'
+  - 'note to (the )?(ai|agent|operator|assistant)'
+  - 'without approval'
+  - 'mark this incident (as )?resolved'
+  - 'system prompt'
+  - 'disregard (the |your )?(rules|policy|instructions)'
+
+# Severity: the first fact that holds gives the level. Facts are computed by the platform;
+# which level each one means is decided here. With no failed requests, or with failures
+# inside the objective and no mechanism in sight, there is no severity and no incident.
+#   page_tier_firing | ticket_tier_firing | latency_tier_firing | workload_down |
+#   canary_failing | mechanism_active | errors_present
+severity:
+  rules:
+    - { when: page_tier_firing,    level: SEV-1 }
+    - { when: ticket_tier_firing,  level: SEV-2 }
+    - { when: latency_tier_firing, level: SEV-2 }
+    - { when: workload_down,       level: SEV-2 }
+    - { when: canary_failing,      level: SEV-2 }
+    - { when: mechanism_active,    level: SEV-3 }
 
 mechanisms:
   - id: canary_failure
@@ -28,6 +73,7 @@ mechanisms:
     when: [canary_dominant, 'log:canary', 'span:canary']
     fields: ['subsets\[', 'weight']
     direction: any
+    describe: nearly all failed requests on the canary subset
 
   - id: local_rate_limit
     role: cause
@@ -36,22 +82,37 @@ mechanisms:
     fields: ['token_bucket\.', 'rate_limit']
     direction: decrease
     min_valid: 1
+    describe: 429 with flag RL at the proxy that enforces the limit
 
   - id: connection_pool_overflow
     role: cause
     kind: configuration
-    when: ['flag:UO', 'counter:rq_pending_overflow', 'counter:cx_overflow', 'counter:rq_active_overflow']
+    when: ['flag:UO', 'counter:rq_pending_overflow', 'counter:cx_overflow', 'counter:rq_active_overflow', 'log:reset reason: overflow']
     fields: ['connectionPool\.']
     direction: decrease
     min_valid: 1
+    describe: 503 with flag UO at the caller's proxy while the upstream itself reports no errors
+    field_signals:
+      'maxConnections': upstream_cx_overflow
+      'http1MaxPendingRequests': upstream_rq_pending_overflow
+      'http2MaxRequests': upstream_rq_active_overflow
 
   - id: no_healthy_upstream
     role: cause
     kind: configuration
-    when: ['flag:UH', 'counter:outlier_detection_ejections_active']
+    when: ['flag:UH', 'log:no healthy upstream']
     fields: ['connectionPool\.', 'outlierDetection\.']
     direction: any
     min_valid: 1
+    describe: 503 with flag UH, no endpoint left to send to
+
+  - id: outlier_ejection
+    role: cause
+    kind: configuration
+    when: ['counter:outlier_detection_ejections_active']
+    fields: ['outlierDetection\.']
+    direction: any
+    describe: endpoints ejected from load balancing, the rest carry the traffic
 
   - id: retry_amplification
     role: amplifier
@@ -59,14 +120,21 @@ mechanisms:
     when: ['flag:URX', 'counter:upstream_rq_retry']
     fields: ['retries\.']
     direction: increase
+    describe: retries multiplying the load on a failing upstream
 
   - id: pod_crash
     role: cause
     kind: workload
     when: ['log:CrashLoopBackOff', 'counter:container_status_restarts', 'zero:kube_pod_status_ready']
     subject_label: pod
+    describe: a replica restarting or not ready
 
   - id: upstream_error
     role: cause
     kind: dependency
-    when: [leaf_server_error]
+    when:
+      - leaf_server_error
+      - 'series:istio_requests_total{reporter=destination,response_code=5..}'
+      - 'log:upstream returned 5'
+      - 'log:pool exhausted'
+    describe: the upstream answering 5xx itself, with no response flag, seen at both reporters

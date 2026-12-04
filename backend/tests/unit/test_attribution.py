@@ -148,6 +148,9 @@ class Bare:
     def requests(self, dataset_id, window):
         return self.rows
 
+    def services(self, dataset_id):
+        return []
+
     def all_series(self, dataset_id, window):
         return []
 
@@ -203,4 +206,5 @@ def test_no_result_ever_carries_a_probability(attribution_for, fixtures):
     for dataset_id in fixtures.datasets():
         result = attribution_for(dataset_id)
         assert result.confidence in ("established", "probable", "possible", "unknown")
-        assert result.status in ("ATTRIBUTED", "NEEDS_REVIEW", "UNATTRIBUTED", "NO_FAILURE")
+        assert result.mechanism_confidence in ("established", "probable", "possible", "unknown")
+        assert result.status in ("ATTRIBUTED", "NEEDS_REVIEW", "UNATTRIBUTED", "NO_FAILURE", "WITHIN_OBJECTIVE")

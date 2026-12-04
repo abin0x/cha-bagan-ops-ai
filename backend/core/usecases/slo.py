@@ -12,6 +12,7 @@ from typing import Any, List, Mapping, Optional, Sequence, Tuple
 from core.decision.time_base import TimeBase, establish_time_base
 from core.ports import Clock, MetricsQuery
 from core.slo.engine import SloReport, evaluate
+from core.slo.measure import measure
 from core.domain.telemetry import MetricSeries
 from core.slo.policy import SloPolicy, parse_policy
 
@@ -31,8 +32,7 @@ def evaluate_dataset(
     time_base = establish_time_base(clock.now(), dataset, max_skew)
     if as_of is not None and not (dataset.window.start <= as_of <= dataset.decision_time):
         raise ValueError("as_of must lie inside the telemetry window")
-    observations = metrics.requests(dataset_id, dataset.window)
-    return SloEvaluation(time_base, evaluate(observations, policy, dataset, as_of=as_of))
+    return SloEvaluation(time_base, measure(metrics, policy, dataset, as_of=as_of))
 
 
 @dataclass(frozen=True)

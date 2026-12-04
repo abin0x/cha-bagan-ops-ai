@@ -46,3 +46,35 @@ tier_comparison: ">="
 long_window_history: observed
 
 timeline_bucket: 1m
+# A source with days of samples shows only this much of them as a timeline.
+timeline_span: 2h
+
+# When a source has counters and no per-request rows, the indicator is built from these
+# series. $service is the service the SLO is for. Patterns must match the whole label value.
+#   served                 requests the service answered, by status
+#   failed_upstream_calls  calls it made that were refused before reaching an upstream; the
+#                          caller's proxy (or a waypoint) reports them, and the service's own
+#                          destination series does not contain them
+#   breakdown_labels       a series with one of these labels is one part of the totals
+#                          (a pod, a route) and is not added again
+series_indicator:
+  metric: istio_requests_total
+  status_label: response_code
+  error_status: '5..'
+  served: { reporter: destination, destination_service: $service }
+  failed_upstream_calls: { reporter: 'source|waypoint', source_workload: $service }
+  breakdown_labels: [pod, route]
+
+# Latency indicator: a request is slow when it took longer than the threshold bucket.
+# It has its own objective and its own ladder. A slow-burn tier is left out on purpose:
+# with about 1% of requests normally over the threshold, a multi-day window sits on the
+# line and would fire or not by chance.
+latency:
+  metric: istio_request_duration_milliseconds_bucket
+  match: { reporter: destination, destination_service: $service }
+  bucket_label: le
+  threshold: '300'            # milliseconds; must be a bucket the histogram has
+  total_bucket: '+Inf'
+  objective: 0.99             # 99% of requests at or under the threshold
+  burn_rate_ladder:
+    - { tier: 1, long: 1h, short: 5m, factor: 6, action: ticket }

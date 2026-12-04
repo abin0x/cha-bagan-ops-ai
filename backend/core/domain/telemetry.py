@@ -87,5 +87,5 @@ class ChangeEvent:
     dataset_id: str
     id: str
     source: str
-    at: datetime
+    at: Optional[datetime]  # None: the source gave this change no time
     attributes: Mapping[str, Any] = field(default_factory=dict)

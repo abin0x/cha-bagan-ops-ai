@@ -78,12 +78,52 @@ def test_no_failures_means_no_severity(policy, table, window):
     assert result.severity.level is None
 
 
-def test_a_few_unexplained_errors_are_sev_3_and_flagged_unattributed(policy, table, window):
+def test_errors_inside_the_objective_with_no_mechanism_are_not_an_incident(policy, table, window):
     source = Bare(make_rows(window.window.start, [(0, 99999, 1)]), window)
     result = diagnose(source, source, source, source, FixtureClock(window.decision_time), policy, table, "synthetic", SKEW)
     assert result.report.alert.route == "none"
-    assert result.severity.level == "SEV-3"
-    assert result.severity.unattributed is True
+    assert result.attribution.status == "WITHIN_OBJECTIVE"
+    assert result.severity.level is None
+    assert result.severity.incident is False
+
+
+def test_the_level_for_each_fact_comes_from_configuration(policy, table, window):
+    from dataclasses import replace
+
+    from core.decision.severity_rules import parse_severity
+
+    source = Bare(make_rows(window.window.start, [(0, 80, 20)]), window)
+    clock = FixtureClock(window.decision_time)
+    shipped = diagnose(source, source, source, source, clock, policy, table, "synthetic", SKEW)
+    assert shipped.severity.level == "SEV-1"
+    relaxed = replace(table, severity=parse_severity({"rules": [{"when": "page_tier_firing", "level": "SEV-2"}]}))
+    assert diagnose(source, source, source, source, clock, policy, relaxed, "synthetic", SKEW).severity.level == "SEV-2"
+
+
+def test_a_fact_with_no_rule_gives_no_level(policy, table, window):
+    from dataclasses import replace
+
+    from core.decision.severity_rules import parse_severity
+
+    source = Bare(make_rows(window.window.start, [(0, 80, 20)]), window)
+    only_canary = replace(table, severity=parse_severity({"rules": [{"when": "canary_failing", "level": "SEV-2"}]}))
+    result = diagnose(source, source, source, source, FixtureClock(window.decision_time), policy, only_canary, "synthetic", SKEW)
+    assert result.severity.level is None
+
+
+@pytest.mark.parametrize("bad", [
+    {"rules": []},
+    {"rules": [{"when": "log_volume", "level": "SEV-1"}]},
+    {"rules": [{"when": "page_tier_firing", "level": "urgent"}]},
+    {"rules": [{"when": "page_tier_firing"}]},
+    {"levels": {}},
+    ["SEV-1"],
+])
+def test_bad_severity_rules_are_rejected(bad):
+    from core.decision.severity_rules import SeverityConfigError, parse_severity
+
+    with pytest.raises(SeverityConfigError):
+        parse_severity(bad)
 
 
 def test_diagnosis_is_refused_under_the_wall_clock(fixtures, policy, table):

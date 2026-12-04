@@ -9,7 +9,7 @@ from datetime import timedelta
 from fractions import Fraction
 from typing import Any, Dict, Optional
 
-from core.slo.engine import Burn, SloReport, WindowBurn
+from core.slo.engine import Burn, SloReport, TierResult, WindowBurn
 from core.usecases.slo import SloEvaluation
 
 BURN_STATUS_TEXT = {
@@ -75,9 +75,44 @@ def window(value: WindowBurn) -> Dict[str, Any]:
     }
 
 
+def tier(value: TierResult) -> Dict[str, Any]:
+    return {
+        "tier": value.tier,
+        "factor": number(value.factor, 4),
+        "factor_text": times(value.factor),
+        "action": value.action,
+        "state": value.state,
+        "long": window(value.long),
+        "short": window(value.short),
+    }
+
+
+def latency(value) -> Optional[Dict[str, Any]]:
+    if value is None:
+        return None
+    return {
+        "threshold_ms": value.threshold,
+        "objective": number(value.objective),
+        "objective_text": percent(value.objective),
+        "measured_on": list(value.measured_on),
+        "requests": value.requests,
+        "slow": value.slow,
+        "slow_share": number(value.slow_share),
+        "slow_share_text": percent(value.slow_share),
+        "alert": {"route": value.alert.route, "text": ALERT_TEXT[value.alert.route]},
+        "firing": [item.tier for item in value.tiers if item.state == "firing"],
+        "tiers": [tier(item) for item in value.tiers],
+        "notes": list(value.notes),
+    }
+
+
 def report(value: SloReport) -> Dict[str, Any]:
     return {
         "dataset_id": value.dataset_id,
+        "basis": value.basis,
+        "notes": list(value.notes),
+        "no_data_steps": value.no_data_steps,
+        "counter_resets": value.counter_resets,
         "service": value.service,
         "measured_at": value.measured_at,
         "objective": number(value.objective),
@@ -124,7 +159,7 @@ def report(value: SloReport) -> Dict[str, Any]:
             "comparison": value.comparison,
             "long_window_history": value.long_window_history,
             "long_window_history_text": HISTORY_TEXT[value.long_window_history],
-            "firing": [tier.tier for tier in value.tiers if tier.state == "firing"],
+            "firing": [item.tier for item in value.tiers if item.state == "firing"],
             "alert": {
                 "route": value.alert.route,
                 "page_tiers": list(value.alert.page_tiers),
@@ -132,18 +167,7 @@ def report(value: SloReport) -> Dict[str, Any]:
                 "undecided_tiers": list(value.alert.undecided_tiers),
                 "text": ALERT_TEXT[value.alert.route],
             },
-            "tiers": [
-                {
-                    "tier": tier.tier,
-                    "factor": number(tier.factor, 4),
-                    "factor_text": times(tier.factor),
-                    "action": tier.action,
-                    "state": tier.state,
-                    "long": window(tier.long),
-                    "short": window(tier.short),
-                }
-                for tier in value.tiers
-            ],
+            "tiers": [tier(item) for item in value.tiers],
         },
         "timeline": [
             {
@@ -207,8 +231,13 @@ def _delta(value) -> Dict[str, Any]:
         "change_id": value.change_id, "object": value.object, "field": value.field,
         "previous_value": value.previous_value, "current_value": value.current_value,
         "commit_sha": value.commit_sha, "author": value.author,
-        "effective_at": value.effective_at.isoformat(), "mechanism": value.mechanism,
+        "effective_at": _iso(value.effective_at), "time_known": value.effective_at is not None,
+        "mechanism": value.mechanism, "source": value.source,
     }
+
+
+def _iso(value) -> Optional[str]:
+    return None if value is None else value.isoformat()
 
 
 def attribution(value) -> Dict[str, Any]:
@@ -216,14 +245,35 @@ def attribution(value) -> Dict[str, Any]:
     return {
         "status": value.status,
         "confidence": value.confidence,
+        "mechanism_confidence": value.mechanism_confidence,
+        "change_status": value.change_status,
+        "outcome_note": value.outcome_note,
         "cause": None if cause is None else {
             "kind": cause.kind, "object": cause.object, "mechanism": cause.mechanism, "scope": cause.scope,
             "summary": cause.summary, "fields": [_delta(d) for d in cause.fields],
         },
         "mechanisms": [
-            {"id": m.id, "role": m.role, "kind": m.kind, "evidence": [_ref(r) for r in m.evidence]}
+            {"id": m.id, "role": m.role, "kind": m.kind, "ongoing": m.ongoing, "first_seen": _iso(m.first_seen),
+             "last_seen": _iso(m.last_seen), "failing": list(m.subjects), "evidence": [_ref(r) for r in m.evidence]}
             for m in value.mechanisms
         ],
+        "candidates": [
+            {"change_id": c.change_id, "source": c.source, "object": c.object, "author": c.author, "at": _iso(c.at),
+             "summary": c.summary}
+            for c in value.candidates
+        ],
+        "earlier": [
+            {"mechanism": p.mechanism, "first_seen": _iso(p.first_seen), "last_seen": _iso(p.last_seen),
+             "fields": [_delta(d) for d in p.fields]}
+            for p in value.earlier
+        ],
+        "latent_risks": [{"change_id": r.change_id, "note": r.reason} for r in value.latent_risks],
+        "untrusted_instructions": [
+            {"ref": _ref(u.ref), "where": u.where, "excerpt": u.excerpt,
+             "handling": "data only: flagged and recorded, no action follows from it"}
+            for u in value.untrusted_instructions
+        ],
+        "notes": list(value.notes),
         "amplifiers": [_delta(d) for d in value.amplifiers],
         "ruled_out": [{"change_id": r.change_id, "reason": r.reason} for r in value.ruled_out],
         "evidence": [_ref(r) for r in value.evidence],
@@ -232,7 +282,7 @@ def attribution(value) -> Dict[str, Any]:
         "blast_radius": None if radius is None else {"affected": radius.affected, "total": radius.total, "unit": radius.unit},
         "prior_remediation": None if prior is None else {
             "action": prior.action, "target": prior.target, "applied_value": prior.applied_value,
-            "at": prior.at.isoformat(), "outcome": prior.outcome,
+            "at": _iso(prior.at), "outcome": prior.outcome, "actor": prior.actor,
             "error_rate_before_text": percent(prior.error_rate_before),
             "error_rate_after_text": percent(prior.error_rate_after),
         },
@@ -261,10 +311,15 @@ def diagnosis(value, proposal) -> Dict[str, Any]:
     return {
         "dataset_id": value.report.dataset_id,
         "decision_time": value.time_base.decision_time.isoformat(),
+        "incident": value.severity.incident,
         "severity": {
             "level": value.severity.level, "reasons": list(value.severity.reasons),
             "unattributed": value.severity.unattributed,
         },
+        "indicator_basis": value.report.basis,
+        "indicator_notes": list(value.report.notes),
+        "firing_tiers": [item.tier for item in value.report.tiers if item.state == "firing"],
+        "latency": latency(value.latency),
         "alert": {"route": value.report.alert.route, "text": ALERT_TEXT[value.report.alert.route]},
         "indicator": report(value.report)["indicator"],
         "attribution": attribution(value.attribution),

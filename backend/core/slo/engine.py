@@ -143,27 +143,51 @@ class SloReport:
     tiers: Tuple[TierResult, ...]
     alert: Alert
     timeline: Tuple[Bucket, ...]
+    basis: str = "request_rows"       # request_rows | series
+    notes: Tuple[str, ...] = ()       # readings and limits a reader must know about
+    no_data_steps: int = 0            # steps with no sample; never counted as zero
+    counter_resets: int = 0
+
+
+# One sample: (moment, valid requests, failed requests) for that moment or step.
+Sample = Tuple[datetime, int, int]
 
 
 def _window(
-    kept: Sequence[Tuple[datetime, bool]], length: timedelta, decision: datetime,
-    data_start: datetime, data_end: datetime, policy: SloPolicy,
+    samples: Sequence[Sample], length: timedelta, decision: datetime,
+    data_start: datetime, data_end: datetime, budget: Fraction, history: str,
 ) -> WindowBurn:
     start = decision - length
     valid = errors = 0
-    for moment, failed in kept:
+    for moment, good_and_bad, bad in samples:
         if start <= moment < decision:
-            valid += 1
-            errors += failed
+            valid += good_and_bad
+            errors += bad
     covered = max(min(decision, data_end) - max(start, data_start), timedelta(0))
     coverage = Fraction(covered // timedelta(microseconds=1), length // timedelta(microseconds=1))
-    observed = burn_of(errors, valid, policy.budget)
+    observed = burn_of(errors, valid, budget)
     clean = observed.value * coverage if observed.defined else None
-    if policy.long_window_history == "clean_prior" and observed.defined:
+    if history == "clean_prior" and observed.defined:
         decisive = Burn(clean, "ok")
     else:
         decisive = observed
     return WindowBurn(length, covered, coverage, valid, errors, observed.value, clean, decisive)
+
+
+def ladder(
+    samples: Sequence[Sample], tiers: Sequence[Tier], decision: datetime, data_start: datetime,
+    data_end: datetime, budget: Fraction, history: str, comparison: str,
+) -> Tuple[TierResult, ...]:
+    """Each tier is judged on its own two windows."""
+    return tuple(
+        _tier(
+            tier,
+            _window(samples, tier.long, decision, data_start, data_end, budget, history),
+            _window(samples, tier.short, decision, data_start, data_end, budget, history),
+            comparison,
+        )
+        for tier in tiers
+    )
 
 
 def _compare(value: Fraction, factor: Fraction, comparison: str) -> bool:
@@ -198,7 +222,7 @@ def evaluate(
     # Filter 1: classify. One entry per distinct (rule matches, outcome); rows are never
     # merged by content, so identical requests in the same second all count.
     classes: Counter = Counter()
-    kept: List[Tuple[datetime, bool]] = []
+    kept: Dict[datetime, List[int]] = {}
     bucket_counts: Dict[int, List[int]] = {}
     bucket_seconds = policy.timeline_bucket.total_seconds()
     for row in observations:
@@ -211,7 +235,9 @@ def evaluate(
         if any(matches[i] for i in enabled):
             counts[2] += 1
         elif row.outcome in (GOOD, BAD):
-            kept.append((row.timestamp, row.outcome == BAD))
+            moment = kept.setdefault(row.timestamp, [0, 0])
+            moment[0] += 1
+            moment[1] += row.outcome == BAD
             counts[0] += 1
             counts[1] += row.outcome == BAD
 
@@ -255,15 +281,11 @@ def evaluate(
             )
         )
 
-    # Filter 3: the ladder. Each tier is judged on its own two windows.
-    tiers = tuple(
-        _tier(
-            tier,
-            _window(kept, tier.long, decision, data_start, data_end, policy),
-            _window(kept, tier.short, decision, data_start, data_end, policy),
-            policy.comparison,
-        )
-        for tier in policy.tiers
+    # Filter 3: the ladder.
+    samples = [(moment, counts[0], counts[1]) for moment, counts in kept.items()]
+    tiers = ladder(
+        samples, policy.tiers, decision, data_start, data_end, policy.budget, policy.long_window_history,
+        policy.comparison,
     )
 
     timeline = tuple(

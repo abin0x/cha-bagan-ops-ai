@@ -74,7 +74,7 @@ def revisions(request):
         if change.source != "git":
             continue
         a = change.attributes
-        target = f"{a.get('object_kind')}/{a.get('object_name')}"
+        target = f"{a.get('object_kind')}/{a.get('object_name')}" if a.get("object_name") else str(a.get("path"))
         if wanted and wanted != target:
             continue
         items.append(
@@ -95,6 +95,7 @@ def revisions(request):
                 "synced_at": _iso(a.get("synced_at")),
                 "message": a.get("message"),
                 "is_emergency": bool(a.get("is_emergency", False)),
+                "time_known": change.at is not None,
             }
         )
     return JsonResponse({"dataset_id": dataset_id, "total": len(items), "revisions": items})
