@@ -38,10 +38,3 @@ test("replay is read-only: no commands rendered, scrubber reads only, forced mut
   const r = await rawCommand(page, "/replays/team-a-s1065/approvals", { decision: "approve", rationale: "forced" }, "replay-force-01");
   expect(r.status).toBe(409);
 });
-
-test("official runs are blocked without the official distribution", async ({ page }) => {
-  await page.goto("/replays");
-  await expect(page.getByTestId("runs-official").locator('tr[data-status="blocked"]')).toHaveCount(18);
-  await page.goto("/replays/official-a");
-  await expect(page.getByTestId("run-blocked")).toContainText("not supplied");
-});

@@ -498,7 +498,6 @@ export interface ReplayRun {
 export interface ReplayList {
   runs: ReplayRun[];
   fixture_root: string | null;
-  official_pack: "present" | "missing";
   evaluation: { metric: string; numerator: number | null; denominator: number; coverage: string; note: string }[];
 }
 

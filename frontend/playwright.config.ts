@@ -34,7 +34,7 @@ export default defineConfig({
     {
       command: "node dev-api/server.mjs",
       url: `http://127.0.0.1:${API_PORT}/readyz`,
-      env: { DEV_API_PORT: String(API_PORT), DEV_API_ALLOW_RESET: "1", DEV_API_STEP_MS: "250", DEV_API_COMMAND_DELAY_MS: "300" },
+      env: { DEV_API_PORT: String(API_PORT), DEV_API_ALLOW_RESET: "1", DEV_API_STEP_MS: "250", DEV_API_COMMAND_DELAY_MS: "300", DEV_API_INCIDENT_BASE: String(3000 + Math.floor(Math.random() * 6000)) },
       reuseExistingServer: !process.env.CI,
     },
     {

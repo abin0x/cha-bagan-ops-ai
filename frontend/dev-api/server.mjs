@@ -8,11 +8,11 @@
 // outbox worker that reconciles one external effect, read-only replays.
 //
 // Every projection it serves is labelled source_profile = "team-generated".
-// Replace with the Django pool behind HAProxy for live/official runs.
+// The console runs against the Django pool behind HAProxy; this stub is for development.
 
 import http from "node:http";
 import { randomBytes, randomUUID } from "node:crypto";
-import { buildWorld, ROLES, ACTORS, CASE_INDEX, digestOf, iso, gitSteps } from "./fixtures.mjs";
+import { buildWorld, incidentId, ROLES, ACTORS, CASE_INDEX, digestOf, iso, gitSteps } from "./fixtures.mjs";
 import { overview } from "./overview.mjs";
 import { datasets as backendDatasets, datasetSlo as backendDatasetSlo, datasetServices as backendDatasetServices, datasetDiagnosis as backendDatasetDiagnosis, contractServices, contractRevisions, contractSlo, contractObservations, BackendError } from "./backend.mjs";
 import { ROUTES, DETAIL, internalBody, routeOf } from "./rest.mjs";
@@ -661,19 +661,12 @@ function buildReplays() {
       input_identity: { manifest: "fixtures/team-generated/manifest.json", schema: "team-fixture v1", hash: digestOf({ run_id, incId }) },
     });
   }
-  const healthy = fresh.incidents.get("INC-2039");
-  snapshots.set("team-healthy-s7", { snap: freeze(healthy), evidence: fresh.evidence.get("INC-2039") });
+  const healthy = fresh.incidents.get(incidentId("INC-2039"));
+  snapshots.set("team-healthy-s7", { snap: freeze(healthy), evidence: fresh.evidence.get(incidentId("INC-2039")) });
   runs.splice(1, 0, {
     run_id: "team-healthy-s7", case_id: "A+", case_title: "Healthy recovery after field-level revert", profile: "team-generated", seed: 7, clock: healthy.scenario_clock, status: "available", blocker: null, incident_id: "INC-2039",
     outcome: "RESOLVED · CONFIRMED", input_identity: { manifest: "fixtures/team-generated/manifest.json", schema: "team-fixture v1", hash: digestOf({ run: "healthy" }) },
   });
-  const blocker = FIXTURE_ROOT
-    ? `Official manifest not found under ${FIXTURE_ROOT}.`
-    : "Official fixture distribution not supplied (CHABAGAN_FIXTURE_ROOT unset). Official check blocked.";
-  for (const [letter, title] of CASE_INDEX) {
-    runs.push({ run_id: `official-${letter.toLowerCase()}`, case_id: letter, case_title: title, profile: "official-corrected", seed: null, clock: null, status: "blocked", blocker, incident_id: null, outcome: null, input_identity: { manifest: null, schema: null, hash: null } });
-  }
-  runs.push({ run_id: "legacy-b", case_id: "B", case_title: "Canary failure (legacy profile, ≈ 6.98× short burn)", profile: "legacy", seed: null, clock: null, status: "blocked", blocker: "Legacy fixture pack not supplied. Kept separate from corrected B.", incident_id: null, outcome: null, input_identity: { manifest: null, schema: null, hash: null } });
   return { runs, snapshots };
 }
 
@@ -752,9 +745,9 @@ function platformHealth() {
     ],
     worker: { state: workerState.jobs.size ? "processing" : "idle", queue_age_s: workerState.backlog ? Math.round(STEP_MS / 1000) : 0, backlog: workerState.backlog, last_heartbeat_at: workerState.last_heartbeat_at },
     alerts: [
-      { name: "CommanderBurnRate (paired 1h/5m)", state: "clear", condition: "Commander API error burn ≥ 14.4× on both 1h and 5m", clear_condition: "Either window < 14.4×", transitions: [{ at: "2026-12-04T06:12:00Z", state: "firing", value: "5m 22.0× · 1h 15.1×" }, { at: "2026-12-04T06:31:00Z", state: "clear", value: "5m 0.4× · 1h 9.8×" }], evidence: "Team-generated alert history (fixture); live alert evaluation requires the Collector stack." },
-      { name: "WorkerStall / QueueAge", state: workerState.backlog > 20 ? "firing" : "clear", condition: "Oldest outbox job age > 120 s or no worker heartbeat for 60 s", clear_condition: "Queue age < 30 s and heartbeat present", transitions: [{ at: "2026-12-04T06:40:00Z", state: "firing", value: "queue age 184 s" }, { at: "2026-12-04T06:44:00Z", state: "clear", value: "queue age 3 s" }], evidence: "Fixture transitions + live stub queue depth." },
-      { name: "ControllerReversion", state: "clear", condition: "Controller reverted an object ≥ 2× in 30 min", clear_condition: "No reversion for 30 min", transitions: [{ at: "2026-12-04T07:20:00Z", state: "firing", value: "3 reversions (DestinationRule payments-api)" }, { at: "2026-12-04T07:55:00Z", state: "clear", value: "0 reversions in 30 min" }], evidence: "Team-generated controlled reversion drill (fixture)." },
+      { name: "CommanderBurnRate (paired 1h/5m)", state: "clear", condition: "Commander API error burn ≥ 14.4× on both 1h and 5m", clear_condition: "Either window < 14.4×", transitions: [{ at: "2026-12-04T00:17:00Z", state: "firing", value: "5m 22.0× · 1h 15.1×" }, { at: "2026-12-04T00:36:00Z", state: "clear", value: "5m 0.4× · 1h 9.8×" }], evidence: "Team-generated alert history (fixture); live alert evaluation requires the Collector stack." },
+      { name: "WorkerStall / QueueAge", state: workerState.backlog > 20 ? "firing" : "clear", condition: "Oldest outbox job age > 120 s or no worker heartbeat for 60 s", clear_condition: "Queue age < 30 s and heartbeat present", transitions: [{ at: "2026-12-04T00:45:00Z", state: "firing", value: "queue age 184 s" }, { at: "2026-12-04T00:49:00Z", state: "clear", value: "queue age 3 s" }], evidence: "Fixture transitions + live stub queue depth." },
+      { name: "ControllerReversion", state: "clear", condition: "Controller reverted an object ≥ 2× in 30 min", clear_condition: "No reversion for 30 min", transitions: [{ at: "2026-12-04T01:25:00Z", state: "firing", value: "3 reversions (DestinationRule payments-api)" }, { at: "2026-12-04T02:00:00Z", state: "clear", value: "0 reversions in 30 min" }], evidence: "Team-generated controlled reversion drill (fixture)." },
     ],
     platform_slo: { objective: 0.995, good: 19874, total: 19902, window: "24h (team-generated)" },
   };
@@ -920,12 +913,11 @@ const server = http.createServer(async (req, res) => {
 
     if (path === "/replays" && method === "GET") {
       return send(res, 200, {
-        runs: replays.runs, fixture_root: FIXTURE_ROOT, official_pack: "missing",
+        runs: replays.runs, fixture_root: FIXTURE_ROOT,
         evaluation: [
           { metric: "Attribution precision", numerator: 9, denominator: 11, coverage: "11 attributable team cases", note: "Team-generated development labels only." },
           { metric: "Correct abstention", numerator: 2, denominator: 3, coverage: "3 designated blind-spot cases", note: "Team-generated development labels only." },
           { metric: "Evidence-path validity", numerator: 41, denominator: 43, coverage: "43 cited evidence IDs", note: "Reopened at original bounds." },
-          { metric: "Official precision", numerator: null, denominator: 0, coverage: "0 official cases", note: "Blocked: official labels unavailable (zero denominator)." },
         ],
       });
     }

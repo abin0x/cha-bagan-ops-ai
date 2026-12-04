@@ -45,3 +45,35 @@ export async function readIncident(page: Page, id: string) {
 export function measureRow(page: Page, key: string) {
   return page.getByTestId("impact-measures").locator(`tr[data-measure="${key}"]`);
 }
+
+/** Incident id per case label, read from the API: no test writes an incident id. */
+export async function caseIds(request: APIRequestContext): Promise<Record<string, string>> {
+  expect((await request.post(`${API}/session/demo`, { data: { role: "sre" } })).ok()).toBeTruthy();
+  const r = await request.get(`${API}/incidents`);
+  expect(r.ok()).toBeTruthy();
+  const { items } = (await r.json()) as { items: { id: string; case_label: string }[] };
+  return Object.fromEntries(items.map((i) => [i.case_label, i.id]));
+}
+
+type Evidence = { id: string; type: string; summary?: string; untrusted?: unknown };
+
+/** The first evidence record cited by an incident that matches, read from the API. */
+export async function evidenceOf(request: APIRequestContext, incidentId: string, match: (e: Evidence) => boolean): Promise<string> {
+  const inc = await (await request.get(`${API}/incidents/${incidentId}`)).json();
+  const ids = [...new Set(JSON.stringify(inc).match(/EV-[A-Za-z0-9-]+/g) ?? [])].sort();
+  for (const id of ids) {
+    const r = await request.get(`${API}/incidents/${incidentId}/evidence/${id}`);
+    if (!r.ok()) continue;
+    const e = (await r.json()) as Evidence;
+    if (match({ ...e, id })) return id;
+  }
+  throw new Error(`no matching evidence in ${incidentId}`);
+}
+
+/** An incident as the API returns it (needs a session on `request`, e.g. from caseIds). */
+export async function incident(request: APIRequestContext, id: string | undefined) {
+  expect(id, "case not listed").toBeTruthy();
+  const r = await request.get(`${API}/incidents/${id}`);
+  expect(r.ok(), id).toBeTruthy();
+  return r.json();
+}

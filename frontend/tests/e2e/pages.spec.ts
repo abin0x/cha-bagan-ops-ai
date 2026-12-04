@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import { API, newSession, resetStub, signIn } from "./helpers";
+import { API, caseIds, newSession, resetStub, signIn } from "./helpers";
 
 test.beforeEach(async ({ request }) => {
   await resetStub(request);
@@ -139,10 +139,11 @@ test("diagnosis: severity, alert, amplification and attribution as the backend r
   }
 });
 
-test("audit: entity history for an incident", async ({ page }) => {
+test("audit: entity history for an incident", async ({ page, request }) => {
+  const { A } = await caseIds(request);
   await signIn(page, "sre");
   await page.goto("/audit");
-  await page.getByTestId("audit-entity").fill("INC-2042");
+  await page.getByTestId("audit-entity").fill(A!);
   await page.getByRole("button", { name: "Look up" }).click();
   await expect(page.getByTestId("entity-history")).toContainText("incident.detected");
 });

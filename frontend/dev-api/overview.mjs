@@ -7,7 +7,7 @@
 
 import { iso } from "./fixtures.mjs";
 
-const NOW = Date.parse("2026-12-04T08:21:00Z"); // scenario "now" for the overview
+const NOW = Date.parse("2026-12-04T02:26:00Z"); // scenario "now" for the overview
 const RANGES = {
   "1h": { bucketMin: 1, buckets: 60 },
   "6h": { bucketMin: 5, buckets: 72 },
@@ -34,7 +34,7 @@ function rand(seed) {
   return x - Math.floor(x);
 }
 
-// Incident windows that shape the simulated error-rate curve (minutes from 08:00Z).
+// Incident windows that shape the simulated error-rate curve (minutes from 02:05Z).
 const SHAPES = [
   { service: "payments-api", from: -5, to: 12, rate: 0.142 }, // A: 503 UO from the ledger pool
   { service: "payments-api", from: 12, to: 21, rate: 0.088 }, // M: retry storm after revert
@@ -46,7 +46,7 @@ const SHAPES = [
 ];
 
 function errorRateAt(service, ms) {
-  const min = (ms - Date.parse("2026-12-04T08:00:00Z")) / 60000;
+  const min = (ms - Date.parse("2026-12-04T02:05:00Z")) / 60000;
   let r = 0.0003 + rand(Math.floor(ms / 60000) + service.length * 31) * 0.0004;
   for (const s of SHAPES) if (s.service === service && min >= s.from && min < s.to) r = Math.max(r, s.rate);
   return r;

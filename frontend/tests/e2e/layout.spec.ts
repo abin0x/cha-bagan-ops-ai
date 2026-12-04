@@ -1,14 +1,17 @@
 import { expect, test } from "@playwright/test";
-import { resetStub, signIn } from "./helpers";
+import { caseIds, resetStub, signIn } from "./helpers";
+
+let C: Record<string, string> = {};
 
 test.beforeEach(async ({ request }) => {
   await resetStub(request);
+  C = await caseIds(request);
 });
 
 test("390 px: summary, impact, then decision before investigation details", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, "sre");
-  await page.goto("/incidents/INC-2043");
+  await page.goto(`/incidents/${C.F}`);
   for (const id of ["impact-panel", "decision-panel", "findings-panel"]) await expect(page.getByTestId(id)).toBeVisible();
   const impact = await page.getByTestId("impact-panel").boundingBox();
   const decision = await page.getByTestId("decision-panel").boundingBox();

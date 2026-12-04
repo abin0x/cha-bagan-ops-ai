@@ -30,7 +30,7 @@ export function AuditControls({ types }: { types: string[] }) {
         }}
       >
         <label htmlFor="audit-entity" className="small muted">Entity history</label>
-        <input id="audit-entity" className="input mono" value={entity} onChange={(e) => setEntity(e.target.value)} placeholder="INC-2042 · PLAN-INC-2042-1 · EFF-… · SLO · AGENT" data-testid="audit-entity" />
+        <input id="audit-entity" className="input mono" value={entity} onChange={(e) => setEntity(e.target.value)} placeholder="Incident, plan or effect id · SLO · AGENT" data-testid="audit-entity" />
         <button type="submit" className="btn btn-sm">Look up</button>
         {params.get("entity") ? (
           <button type="button" className="btn btn-quiet btn-sm" onClick={() => { setEntity(""); go({ entity: "" }); }}>Clear</button>

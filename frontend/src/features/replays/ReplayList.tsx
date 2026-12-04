@@ -31,8 +31,6 @@ function RunRow({ r }: { r: ReplayRun }) {
 
 export function ReplayList({ data }: { data: RL }) {
   const team = data.runs.filter((r) => r.profile === "team-generated");
-  const official = data.runs.filter((r) => r.profile === "official-corrected");
-  const legacy = data.runs.filter((r) => r.profile === "legacy");
   const available = team.filter((r) => r.status === "available");
   const healthy = available.find((r) => r.case_id === "A+");
   const m = available.find((r) => r.case_id === "M");
@@ -73,7 +71,7 @@ export function ReplayList({ data }: { data: RL }) {
       <section className="panel" aria-labelledby="eval-h">
         <div className="panel-head">
           <h2 id="eval-h">Evaluation on labelled development data</h2>
-          <span className="small muted">Each measure has its own denominator. Official labels are unavailable.</span>
+          <span className="small muted">Each measure has its own denominator.</span>
         </div>
         <div className="panel-body">
           <table className="table" data-testid="replay-evaluation">
@@ -93,9 +91,7 @@ export function ReplayList({ data }: { data: RL }) {
       </section>
 
       {[
-        { title: "Team-generated runs", runs: team, note: "Development fixtures. Establish implementation behavior only; never reported as official results." },
-        { title: "Official corrected runs", runs: official, note: data.official_pack === "missing" ? "Official fixture distribution missing: each official check is blocked." : "Official distribution present." },
-        { title: "Legacy profile", runs: legacy, note: "Kept separate from corrected inputs." },
+        { title: "Team-generated runs", runs: team, note: "Development stub runs: they show how the console behaves, not results." },
       ].map((g) => (
         <section className="panel" key={g.title} aria-label={g.title}>
           <div className="panel-head">

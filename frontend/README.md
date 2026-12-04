@@ -85,7 +85,7 @@ The console follows [pset_final/docs/API.md](https://github.com/LotifurShabbir/p
 
 ## Known integration gaps (honest status)
 
-- **The Django backend (`../backend`) serves the SLO and health paths today**: `/api/datasets…` (SLO, per-service SLOs) and `/healthz`, `/readyz`, `/status`. The SLO page and Platform health read them through `CHABAGAN_BACKEND_ORIGIN` (Compose: `http://localhost:8080`). The contract paths (`/incidents…`, `/history`, `/agent`…) arrive phase by phase (see `../docs/api.md`); until then `dev-api/` is a labelled Node stand-in for them. It is not R17 evidence.
+- **The Django backend (`../backend`) serves** `/services`, `/slo`, `/observations`, `/revisions`, `/api/datasets…` (SLO, per-service SLOs, diagnosis) and `/healthz`, `/readyz`, `/status`. Paths it does not serve yet (`/incidents…`, `/history`, `/agent`…, see "Planned" in `../docs/api.md`) answer 404 and the console shows them as *not available yet*, never as stub data.
 - **No OpenAPI schema yet**, so DTOs are hand-written in `types.ts` with structural validation in `adapt.ts`.
-- **All data is team-generated.** Official A–R runs show **blocked** (official distribution not supplied). A's second field values, N's routes, O's 22-service directory and C's residual count are generated values and are labelled as such.
+- **`dev-api/` is for development only.** It does not run in front of judges. Its incident numbers shift with `DEV_API_INCIDENT_BASE` (Playwright picks a random base each run), so neither the UI nor the tests can depend on a particular id.
 - **Live checks are not exercised:** HAProxy, two Django API replicas, PostgreSQL, the Collector, Prometheus/Loki/Tempo and the hosted model. Platform health reports them as *unknown*, not healthy. The browser → HAProxy → Django → event → projection pass and the API-failover browser test still need the Compose stack.
