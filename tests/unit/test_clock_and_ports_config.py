@@ -1,0 +1,60 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from adapters.clock.clocks import FixtureClock, SystemClock
+from adapters.config.ports_file import ConfigError, parse_ports
+
+BST = timezone(timedelta(hours=6))
+VALID = {"clock": {"adapter": "system"}, "audit_store": {"adapter": "postgres"}}
+
+
+def test_fixture_clock_stays_where_it_is_put():
+    at = datetime(2026, 12, 3, 2, 5, tzinfo=BST)
+    clock = FixtureClock(at)
+    assert clock.now() == at
+    assert clock.now() == at
+
+
+def test_fixture_clock_advances_but_never_backwards():
+    clock = FixtureClock(datetime(2026, 12, 3, 2, 0, tzinfo=BST))
+    assert clock.advance(timedelta(minutes=5)) == datetime(2026, 12, 3, 2, 5, tzinfo=BST)
+    with pytest.raises(ValueError):
+        clock.advance(timedelta(seconds=-1))
+
+
+def test_fixture_clock_rejects_naive_time():
+    with pytest.raises(ValueError):
+        FixtureClock(datetime(2026, 12, 3, 2, 5))
+
+
+def test_system_clock_is_timezone_aware():
+    assert SystemClock().now().utcoffset() == timedelta(0)
+
+
+def test_valid_ports_config():
+    ports = parse_ports(VALID)
+    assert (ports.clock, ports.audit_store, ports.clock_at) == ("system", "postgres", None)
+
+
+def test_fixture_clock_config_needs_offset_aware_time():
+    ok = parse_ports({**VALID, "clock": {"adapter": "fixture", "at": "2026-12-03T02:05:00+06:00"}})
+    assert ok.clock_at == datetime(2026, 12, 3, 2, 5, tzinfo=BST)
+    with pytest.raises(ConfigError):
+        parse_ports({**VALID, "clock": {"adapter": "fixture"}})
+    with pytest.raises(ConfigError):
+        parse_ports({**VALID, "clock": {"adapter": "fixture", "at": "2026-12-03T02:05:00"}})
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"clock": {"adapter": "sundial"}, "audit_store": {"adapter": "postgres"}},
+        {"clock": {"adapter": "system"}},
+        {**VALID, "telepathy": {"adapter": "x"}},
+        ["not", "a", "mapping"],
+    ],
+)
+def test_unknown_or_missing_adapters_are_rejected(broken):
+    with pytest.raises(ConfigError):
+        parse_ports(broken)

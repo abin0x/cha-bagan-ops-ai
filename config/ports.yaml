@@ -1,0 +1,10 @@
+# Which adapter serves each port. Change a value and restart to swap an adapter;
+# no code change is needed. Ports not listed yet are added as they are built.
+
+clock:
+  adapter: system          # system | fixture
+  # Used when adapter is "fixture": the moment the platform treats as "now".
+  at: "2026-12-03T02:05:00+06:00"
+
+audit_store:
+  adapter: postgres        # postgres | memory
