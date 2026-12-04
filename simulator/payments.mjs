@@ -19,6 +19,7 @@ import { randomBytes } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { randomPayment, maybeDecline } from "./random-payment.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.SIM_PORT ?? 18080);
@@ -27,6 +28,8 @@ const OTLP = (process.env.OTEL_EXPORTER_OTLP_ENDPOINT ?? "").replace(/\/$/, "");
 const CHANGE_DIR = resolve(process.env.SIM_CHANGE_DIR ?? join(HERE, "changes"));
 const SYNC_DELAY_MS = Number(process.env.SIM_SYNC_DELAY_MS ?? 5000);
 const LOGS_PER_SECOND = Number(process.env.SIM_LOGS_PER_SECOND ?? 0.5);
+const BACKEND = (process.env.SIM_BACKEND_ORIGIN ?? "http://127.0.0.1:8080").replace(/\/$/, "");
+const CONSOLE_URL = process.env.SIM_CONSOLE_URL ?? "http://localhost:3000/incidents";
 
 const SERVICE = "payments-api";
 const UPSTREAM = "ledger-service";
@@ -138,7 +141,7 @@ function recordFailure({ startedMs, endMs, attempts, final, payment }) {
   outbox.logs.push({
     timeUnixNano: nanos(endMs), observedTimeUnixNano: nanos(endMs), severityNumber: 13, severityText: "WARN",
     traceId, spanId: serverId, body: { stringValue: message },
-    attributes: [attr("response_flags", final.flag), attr("upstream_cluster", CLUSTER), attr("http.route", "/v1/payments/charge"), attr("merchant", payment.merchant)],
+    attributes: [attr("response_flags", final.flag), attr("upstream_cluster", CLUSTER), attr("http.route", "/v1/payments/charge"), attr("merchant", payment.merchant?.id ?? String(payment.merchant)), attr("payment.method", String(payment.method ?? "unknown"))],
   });
   outbox.spans.push({
     traceId, spanId: serverId, name: "POST /v1/payments/charge", kind: 2,
@@ -184,7 +187,7 @@ const bucketNow = () => {
   const t = Math.floor(Date.now() / 1000);
   let b = seconds[seconds.length - 1];
   if (!b || b.t !== t) {
-    b = { t, ok: 0, failed: 0, overflow: 0 };
+    b = { t, ok: 0, failed: 0, declined: 0, overflow: 0, ms: [] };
     seconds.push(b);
     if (seconds.length > 120) seconds.shift();
   }
@@ -203,12 +206,16 @@ async function charge(payment) {
     counters.set("retry", (counters.get("retry") ?? 0) + 1);
     await sleep(25 * attempt);
   }
-  const final = result.code !== 200 && attempt > 1 ? { ...result, flag: "URX" } : result;
+  let final = result.code !== 200 && attempt > 1 ? { ...result, flag: "URX" } : result;
+  const decline = final.code === 200 ? maybeDecline(payment) : null;
+  if (decline) final = { ...final, code: 402, decline };
   const ms = Date.now() - started + 3;
   inc("istio_requests_total", { reporter: "destination", destination_service: SERVICE, source_workload: "gateway-edge", response_code: final.code, response_flags: "-" });
   observe(ms);
   const b = bucketNow();
+  b.ms.push(ms);
   if (final.code === 200) b.ok += 1;
+  else if (final.code === 402) b.declined += 1;
   else {
     b.failed += 1;
     if (result.flag === "UO") b.overflow += 1;
@@ -216,6 +223,64 @@ async function charge(payment) {
   }
   return { final, attempts: attempt, ms };
 }
+
+const recent = []; // newest last, for the live stream on the control page
+const REASON = { UO: "upstream_overflow", URX: "retries_exhausted", "-": "upstream_error" };
+
+/** Run one payment end to end and describe the outcome the way the API answers it. */
+async function processPayment(input, source) {
+  const payment = { ...randomPayment(), ...input };
+  const at = Date.now();
+  const traceId = randomBytes(16).toString("hex");
+  const { final, attempts, ms } = await charge(payment);
+  const id = `pay_${randomBytes(8).toString("hex")}`;
+  const status = final.code === 200 ? "succeeded" : final.code === 402 ? "declined" : "failed";
+  const reason = status === "declined" ? final.decline : status === "failed" ? REASON[final.flag] ?? "upstream_error" : null;
+  const body = { payment_id: id, status, reason, http_status: final.code, attempts, latency_ms: ms, trace_id: traceId, request: payment };
+  recent.push({ at: iso(at), source, ...body });
+  if (recent.length > 60) recent.shift();
+  return body;
+}
+
+/* ---------------- Built-in traffic generator (control page) ---------------- */
+
+const generator = { running: false, rps: 100, sent: 0, startedAt: null, timer: null, next: 0 };
+function startGenerator(rps) {
+  generator.rps = Math.max(1, Math.min(400, Math.round(rps)));
+  if (generator.running) return;
+  generator.running = true;
+  generator.startedAt = Date.now();
+  generator.next = performance.now();
+  generator.timer = setInterval(() => {
+    const now = performance.now();
+    while (generator.next <= now) {
+      generator.sent += 1;
+      processPayment({}, "generator").catch(() => {});
+      generator.next += (-Math.log(1 - Math.random()) * 1000) / generator.rps;
+    }
+  }, 5);
+}
+function stopGenerator() {
+  clearInterval(generator.timer);
+  generator.running = false;
+  generator.timer = null;
+}
+
+/* ---------------- Backend link (read-only status, polled server-side) ---------------- */
+
+const backend = { origin: BACKEND, console: CONSOLE_URL, reachable: false, checked_at: null, instance: null, ports: null, error: null };
+async function pollBackend() {
+  try {
+    const r = await fetch(`${BACKEND}/status`, { signal: AbortSignal.timeout(2000) });
+    const body = await r.json().catch(() => ({}));
+    Object.assign(backend, { reachable: r.ok, instance: body.instance ?? null, ports: body.ports ?? null, error: r.ok ? null : `HTTP ${r.status}` });
+  } catch (e) {
+    Object.assign(backend, { reachable: false, instance: null, ports: null, error: e?.name === "TimeoutError" ? "timeout" : "unreachable" });
+  }
+  backend.checked_at = iso(Date.now());
+}
+pollBackend();
+setInterval(pollBackend, 5000).unref();
 
 /* ---------------- Change events (Git commit, then GitOps sync) ---------------- */
 
@@ -275,17 +340,28 @@ const readBody = (req) =>
     req.on("end", () => { try { ok(raw ? JSON.parse(raw) : {}); } catch { ok(null); } });
   });
 
+const p95 = (list) => { if (!list.length) return null; const s = list.slice().sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(s.length * 0.95))]; };
 function state() {
-  const recent = seconds.slice(-61, -1); // last 60 complete seconds
-  const ok = recent.reduce((n, b) => n + b.ok, 0);
-  const failed = recent.reduce((n, b) => n + b.failed, 0);
+  const window = seconds.slice(-61, -1); // last 60 complete seconds
+  const ok = window.reduce((n, b) => n + b.ok, 0);
+  const failed = window.reduce((n, b) => n + b.failed, 0);
+  const declined = window.reduce((n, b) => n + b.declined, 0);
+  const last5 = window.slice(-5);
+  const total = ok + failed + declined;
   return {
     service: SERVICE,
     config,
     pending: pendingChanges.map(({ id, knob, value, syncedAt }) => ({ id, knob, value, applies_at: iso(syncedAt) })),
     pool: { active: pool.active, queued: pool.queue.length },
-    last_60s: { ok, failed, total: ok + failed, failure_rate: ok + failed ? failed / (ok + failed) : null },
-    per_second: seconds.slice(-61, -1),
+    initial: Object.fromEntries(Object.entries(KNOBS).map(([k, v]) => [k, v.initial])),
+    last_60s: { ok, failed, declined, total, failure_rate: total ? failed / total : null, decline_rate: total ? declined / total : null },
+    throughput: last5.length ? last5.reduce((n, b) => n + b.ok + b.failed + b.declined, 0) / last5.length : 0,
+    p95_ms: p95(window.slice(-10).flatMap((b) => b.ms)),
+    per_second: window.map(({ t, ok, failed, declined, ms }) => ({ t, ok, failed, declined, p95: p95(ms) })),
+    recent: recent.slice(-40).reverse(),
+    generator: { running: generator.running, rps: generator.rps, sent: generator.sent },
+    backend,
+    sync_delay_ms: SYNC_DELAY_MS,
     changes: changeLog.slice().reverse(),
     telemetry: { otlp: OTLP || null, ...exportStats },
     change_dir: CHANGE_DIR,
@@ -306,12 +382,28 @@ const server = createServer(async (req, res) => {
   try {
     if (req.method === "POST" && path === "/v1/payments/charge") {
       const body = (await readBody(req)) ?? {};
-      const payment = { amount: Number(body.amount ?? 500), currency: body.currency ?? "BDT", merchant: String(body.merchant ?? "M-1001").slice(0, 32) };
-      const { final, attempts } = await charge(payment);
-      const id = `pay_${randomBytes(6).toString("hex")}`;
-      return final.code === 200
-        ? json(res, 200, { payment_id: id, status: "succeeded", ...payment, attempts })
-        : json(res, 503, { payment_id: id, status: "failed", reason: final.flag === "UO" ? "upstream_overflow" : final.flag === "URX" ? "retries_exhausted" : "upstream_error", attempts });
+      const out = await processPayment(body && typeof body === "object" && !Array.isArray(body) ? body : {}, "api");
+      return json(res, out.http_status, out);
+    }
+    if (req.method === "POST" && path === "/payments/random") {
+      const body = (await readBody(req)) ?? {};
+      const count = Math.max(1, Math.min(500, Number(body.count) || 1));
+      if (count === 1) return json(res, 200, await processPayment({}, "manual"));
+      const all = await Promise.all(Array.from({ length: count }, () => processPayment({}, "burst")));
+      const tally = all.reduce((t, p) => ({ ...t, [p.status]: (t[p.status] ?? 0) + 1 }), {});
+      return json(res, 200, { count, ...tally });
+    }
+    if (req.method === "POST" && path === "/traffic") {
+      const body = (await readBody(req)) ?? {};
+      if (body.running === false) stopGenerator();
+      else if (body.rps !== undefined || body.running === true) {
+        const rps = Number(body.rps ?? generator.rps);
+        if (!Number.isFinite(rps) || rps <= 0) return json(res, 400, { error: "invalid-rps" });
+        if (generator.running) generator.rps = Math.max(1, Math.min(400, Math.round(rps)));
+        else if (body.running === true) startGenerator(rps);
+        else generator.rps = Math.max(1, Math.min(400, Math.round(rps)));
+      }
+      return json(res, 200, { running: generator.running, rps: generator.rps, sent: generator.sent });
     }
     if (req.method === "GET" && path === "/metrics") {
       res.writeHead(200, { "content-type": "text/plain; version=0.0.4" });

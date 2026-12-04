@@ -1,12 +1,15 @@
-// Traffic generator: synthetic card payments against the simulated payments-api.
+// Traffic generator: synthetic payments against the simulated payments-api.
 //
 //   node simulator/traffic.mjs                     → 100 payments/second until Ctrl+C
 //   node simulator/traffic.mjs --rps 200 --duration 120 --target http://127.0.0.1:18080
 //
-// Arrivals are Poisson (random gaps, like real customers), amounts and merchants vary.
-// Prints one line per second: sent, succeeded, failed, failure rate, p95 latency.
+// Arrivals are Poisson (random gaps, like real customers). Every payment is drawn fresh from
+// random-payment.mjs: its own customer, merchant, amount, method, city and idempotency key.
+// Prints one line per second: sent, succeeded, declined (customer side), failed (platform), p95.
+// The control page has the same generator built in (Start traffic).
 
 import { Agent, request } from "node:http";
+import { randomPayment } from "./random-payment.mjs";
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -16,13 +19,13 @@ const RPS = Number(arg("rps", process.env.SIM_RPS ?? 100));
 const DURATION = Number(arg("duration", 0)); // seconds; 0 = until stopped
 const TARGET = new URL(arg("target", process.env.SIM_TARGET ?? "http://127.0.0.1:18080"));
 const agent = new Agent({ keepAlive: true, maxSockets: 1024 });
-const MERCHANTS = ["M-1001", "M-1002", "M-1007", "M-1010", "M-1024", "M-1033"];
 
-let second = { sent: 0, ok: 0, failed: 0, errors: 0, ms: [] };
-const total = { sent: 0, ok: 0, failed: 0, errors: 0 };
+const fresh = () => ({ sent: 0, ok: 0, declined: 0, failed: 0, errors: 0, ms: [] });
+let second = fresh();
+const total = fresh();
 
 function pay() {
-  const body = JSON.stringify({ amount: 50 + Math.round(Math.random() * 4950), currency: "BDT", merchant: MERCHANTS[Math.floor(Math.random() * MERCHANTS.length)] });
+  const body = JSON.stringify(randomPayment());
   const started = Date.now();
   const s = second;
   s.sent += 1;
@@ -33,7 +36,9 @@ function pay() {
       res.resume();
       res.on("end", () => {
         s.ms.push(Date.now() - started);
-        if (res.statusCode === 200) { s.ok += 1; total.ok += 1; } else { s.failed += 1; total.failed += 1; }
+        const key = res.statusCode === 200 ? "ok" : res.statusCode === 402 ? "declined" : "failed";
+        s[key] += 1;
+        total[key] += 1;
       });
     },
   );
@@ -48,24 +53,26 @@ let next = performance.now();
 const gap = () => (-Math.log(1 - Math.random()) * 1000) / RPS;
 const tick = setInterval(() => { const now = performance.now(); while (next <= now) { pay(); next += gap(); } }, 5);
 
+const pad = (n, w = 4) => String(n).padStart(w);
 const started = Date.now();
 const report = setInterval(() => {
   const s = second;
-  second = { sent: 0, ok: 0, failed: 0, errors: 0, ms: [] };
-  const done = s.ok + s.failed;
+  second = fresh();
+  const done = s.ok + s.declined + s.failed;
   const p95 = s.ms.length ? s.ms.sort((a, b) => a - b)[Math.floor(s.ms.length * 0.95)] : null;
   const rate = done ? ((s.failed / done) * 100).toFixed(1) : "-";
   const bar = done ? "█".repeat(Math.round((s.failed / done) * 30)).padEnd(30, "·") : "".padEnd(30, "·");
-  console.log(`${new Date().toISOString().slice(11, 19)}  sent ${String(s.sent).padStart(4)}  ok ${String(s.ok).padStart(4)}  failed ${String(s.failed).padStart(4)}  ${String(rate).padStart(5)}%  ${bar}  p95 ${p95 ?? "-"} ms${s.errors ? `  (${s.errors} connection errors: is the service running?)` : ""}`);
+  console.log(`${new Date().toISOString().slice(11, 19)}  sent ${pad(s.sent)}  ok ${pad(s.ok)}  declined ${pad(s.declined, 3)}  failed ${pad(s.failed)}  ${pad(rate, 5)}%  ${bar}  p95 ${p95 ?? "-"} ms${s.errors ? `  (${s.errors} connection errors: is the service running?)` : ""}`);
   if (DURATION && Date.now() - started >= DURATION * 1000) stop();
 }, 1000);
 
 function stop() {
   clearInterval(tick);
   clearInterval(report);
-  const done = total.ok + total.failed;
-  console.log(`\nTotal: ${total.sent} sent, ${total.ok} succeeded, ${total.failed} failed${done ? ` (${((total.failed / done) * 100).toFixed(2)}%)` : ""}${total.errors ? `, ${total.errors} connection errors` : ""}`);
+  const done = total.ok + total.declined + total.failed;
+  const share = done ? ` (${((total.failed / done) * 100).toFixed(2)}% failed)` : "";
+  console.log(`\nTotal: ${total.sent} sent, ${total.ok} succeeded, ${total.declined} declined, ${total.failed} failed${share}${total.errors ? `, ${total.errors} connection errors` : ""}`);
   setTimeout(() => process.exit(0), 200);
 }
 process.on("SIGINT", stop);
-console.log(`Sending ~${RPS} payments/s to ${TARGET.origin}${DURATION ? ` for ${DURATION}s` : " (Ctrl+C to stop)"}`);
+console.log(`Sending ~${RPS} random payments/s to ${TARGET.origin}${DURATION ? ` for ${DURATION}s` : " (Ctrl+C to stop)"}`);

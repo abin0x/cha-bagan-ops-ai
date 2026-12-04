@@ -16,15 +16,44 @@ Node 20 or later, no packages to install.
 
 ```bash
 node simulator/payments.mjs                 # service and control page: http://127.0.0.1:18080
-node simulator/traffic.mjs                  # 100 payments per second until Ctrl+C
+```
+
+Everything else can be done from the control page:
+
+| Part of the page | What it does |
+|---|---|
+| Traffic | Start or stop the built-in generator, set the rate (1–300/s), send one random payment (its receipt shows), or a burst of 50 |
+| KPIs | Throughput, success rate, platform failures (503, count against the SLO), declines (customer side, not an incident), p95 latency |
+| Request path | gateway-edge → payments-api → connection pool → ledger-service, live pool and queue gauges, and one sentence on what is happening and why |
+| Outcomes per second | Succeeded, declined and failed for the last 60 s; hover a bar for numbers |
+| Inject a fault | The faults below as buttons, each marked off, syncing or active; Restore everything |
+| Live payments | The last 40 payments, filterable by outcome; click one for its full request, response and trace id |
+| Change feed, Backend, Configuration | The change events the backend reads, whether the backend is reachable, and which values differ from the start |
+
+The same from a terminal:
+
+```bash
+node simulator/traffic.mjs                  # 100 random payments per second until Ctrl+C
 node simulator/fault.mjs pool-cap           # maxConnections 200 → 20: failures start
 node simulator/fault.mjs restore            # back to the starting values: failures stop
 ```
 
+## Random payments
+
+Every payment is drawn fresh ([random-payment.mjs](random-payment.mjs)) from a crypto random source, so no two share a payment id, idempotency key, customer, merchant id or trace id:
+
+- **Amount:** long-tailed, in BDT; most baskets are a few hundred taka, a few orders are large.
+- **Method:** card (network, last four digits), mobile wallet (bKash, Nagad, Rocket, Upay), bank transfer or QR.
+- **Context:** merchant and category, city, channel (app, web or POS) and a device that fits the channel.
+
+About 2–3% are declined (insufficient funds, risk blocked and so on; more for large amounts). A decline is HTTP 402: the platform worked and the customer was refused, so it is not an error and does not burn the error budget. Only platform failures (503) do.
+
+`POST /v1/payments/charge` accepts any of these fields and fills in the rest at random. `POST /payments/random` with `{"count": 1}` returns one complete random payment and its outcome; a larger count runs a burst and returns the tally. `POST /traffic` with `{"running": true, "rps": 100}` or `{"running": false}` drives the built-in generator.
+
 `traffic.mjs` prints one line per second:
 
 ```
-19:13:36  sent  108  ok   49  failed   28   36.4%  ███████████···················  p95 436 ms
+19:13:36  sent  108  ok   47  declined   2  failed   28   36.4%  ███████████···················  p95 436 ms
 ```
 
 Options:
@@ -92,3 +121,5 @@ Wait for the error budget to burn. The incident should then name the `maxConnect
 | `SIM_SYNC_DELAY_MS` | `5000` | delay between commit and GitOps sync |
 | `SIM_LOGS_PER_SECOND` | `0.5` | failed-payment logs exported per second |
 | `SIM_TARGET` | `http://127.0.0.1:18080` | used by `traffic.mjs` and `fault.mjs` |
+| `SIM_BACKEND_ORIGIN` | `http://127.0.0.1:8080` | backend whose `/status` the control page shows |
+| `SIM_CONSOLE_URL` | `http://localhost:3000/incidents` | where "Open incident console" goes |
