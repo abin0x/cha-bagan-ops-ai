@@ -3,9 +3,13 @@ import os
 import socket
 from pathlib import Path
 
+from config.env import load_env_file, required
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "local-development-only")
+load_env_file(Path(os.environ.get("ENV_FILE", BASE_DIR / ".env")))
+
+SECRET_KEY = required("DJANGO_SECRET_KEY")
 DEBUG = os.environ.get("DJANGO_DEBUG", "0") == "1"
 ALLOWED_HOSTS = ["*"]
 
@@ -32,9 +36,9 @@ DATABASES = {
         "ENGINE": "django.db.backends.postgresql",
         "HOST": os.environ.get("DB_HOST", "localhost"),
         "PORT": os.environ.get("DB_PORT", "55432"),
-        "NAME": os.environ.get("DB_NAME", "chabagan"),
-        "USER": os.environ.get("DB_USER", "chabagan"),
-        "PASSWORD": os.environ.get("DB_PASSWORD", "chabagan"),
+        "NAME": required("DB_NAME"),
+        "USER": required("DB_USER"),
+        "PASSWORD": required("DB_PASSWORD"),
         "CONN_MAX_AGE": 0,
         "OPTIONS": {"connect_timeout": 3},
     }

@@ -24,8 +24,11 @@ You need Git and Docker Desktop (or Docker Engine with the Compose plugin). Noth
    | Variable | Value |
    |---|---|
    | `DB_PASSWORD` | Any password; PostgreSQL is created with it on first start |
+   | `DB_NAME`, `DB_USER` | Keep the values from the example, or choose your own |
    | `DJANGO_SECRET_KEY` | Any long random string |
    | `OPENAI_API_KEY`, `OPENAI_MODEL` | Optional. Leave as `CHANGE_ME` to run without a hosted model |
+
+   There are no built-in defaults for the password or the secret key: if `DB_NAME`, `DB_USER`, `DB_PASSWORD` or `DJANGO_SECRET_KEY` is missing or still `CHANGE_ME`, the stack stops at start with a message naming the variable.
 
    `.env` is ignored by Git. Never commit it.
 
@@ -66,7 +69,7 @@ Inside the container, with the stack running:
 docker compose run --rm --no-deps api1 pytest -q
 ```
 
-From the host (Python 3.12), against the PostgreSQL started by compose. The settings default to database password `chabagan`; export `DB_PASSWORD` first if your `.env` uses another one.
+From the host (Python 3.12), against the PostgreSQL started by compose. The settings read the same `.env` file, so no extra variables are needed.
 
 ```bash
 python -m venv .venv
