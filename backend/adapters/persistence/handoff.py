@@ -21,6 +21,7 @@ from adapters.reasoning.fault import FaultReasoning
 from adapters.reasoning.workflow import ReasoningFailure, propose, validate_finding
 from config.container import container
 from core.domain.events import NewEvent
+from core.lifecycle import phases
 from core.reasoning.contract import ReasoningRequest, check_output
 
 
@@ -64,11 +65,35 @@ def _priority(impact):
     return "P2"
 
 
+def change_phase(incident, target, *, reason=""):
+    """The one place the running state of an incident is assigned.
+
+    The lifecycle table decides: a move it does not allow raises the wrong-status
+    conflict and leaves the incident as it was. An allowed move is kept on the incident
+    until `_record` stores it with the next event of the same transaction.
+    """
+    source = incident.state or None
+    if source == target:
+        return
+    try:
+        move = phases.decide(source, target)
+    except phases.PhaseMoveRefused as refused:
+        raise HandoffError("invalid-transition", 409, str(refused)) from None
+    reason = reason if isinstance(reason, str) else ""
+    if move.needs_reason and not reason.strip():
+        raise ValueError(f"the move from {source} to {target} needs a reason")
+    incident.state = target
+    incident.pending_moves = [*getattr(incident, "pending_moves", ()), phases.describe(move, reason)]
+
+
 def _record(incident, kind, actor, payload):
     stream = str(incident.pk)
     store = PostgresAuditStore()
     previous = store.stream_version(stream)
-    event = NewEvent(kind, actor, timezone.now(), payload)
+    lifecycle = phases.snapshot(incident.state)
+    if getattr(incident, "pending_moves", None):
+        lifecycle["moves"], incident.pending_moves = incident.pending_moves, []
+    event = NewEvent(kind, actor, timezone.now(), {**payload, "lifecycle": lifecycle})
     return store.append(stream, previous, [event])[0].version
 
 
@@ -102,6 +127,7 @@ def _summary(incident):
         "impact": incident.packet["impact"],
         "investigation_mode": "fault_replay" if incident.packet.get("mode") == "fault" else incident.packet.get("mode", "hosted"),
         "state": incident.state,
+        **phases.snapshot(incident.state),
         "priority": incident.priority,
         "finding_revision": incident.finding_revision,
     }
@@ -199,10 +225,12 @@ def start(dataset_id, *, as_of=None, actor, idempotency_key, reuse_prior_review=
             usage = {}
             if packet.get("learning_policy"):
                 usage["review_advice"] = review_advice(packet, reuse_prior_review)
-            incident = HandoffIncident.objects.create(
+            incident = HandoffIncident(
                 dataset_id=dataset_id, scope=packet["scope"], packet=packet, evidence_digest=_digest(packet),
-                state="INVESTIGATING", priority=priority, usage=usage,
+                priority=priority, usage=usage,
             )
+            change_phase(incident, "INVESTIGATING")
+            incident.save(force_insert=True)
             ReasoningJob.objects.create(incident=incident, task="fault_replay" if fault_run else "investigator",
                                         input_revision=0, priority=priority)
             receipt.incident = incident
@@ -283,14 +311,14 @@ def review(incident_id, *, actor, role, services, decision, finding_revision, ev
         if manual:
             incident.review["mode"] = "manual"
         if decision == "decline":
-            incident.state = "NEEDS_REVIEW"
+            change_phase(incident, "NEEDS_REVIEW", reason=rationale)
         elif rules or manual:
-            incident.state = "REVIEWED"
+            change_phase(incident, "REVIEWED", reason=rationale)
         else:
             ReasoningJob.objects.create(
                 incident=incident, task="planner", input_revision=incident.finding_revision, priority=incident.priority
             )
-            incident.state = "PLANNING"
+            change_phase(incident, "PLANNING", reason=rationale)
         incident.save(update_fields=["finding", "finding_revision", "review", "state", "priority", "proposal"])
         receipt.incident = incident
         review_event = {
@@ -468,7 +496,7 @@ def _process_fault_replay(claim):
                 terminal = "fault-replay-complete"
         replay.update(position=position, plans=counts)
         if terminal:
-            incident.state = "NEEDS_REVIEW"
+            change_phase(incident, "NEEDS_REVIEW", reason=terminal)
             job.status = "finished" if terminal in {"identical-plan-limit", "fault-replay-complete"} else "failed"
             job.error_code = terminal
             replay.update(stop_reason=terminal, skipped_vectors=max(0, policy["vector_count"] - position))
@@ -561,7 +589,7 @@ def process_one(*, provider=None, incident_id=None):
                 audit["retry_at"] = job.available_at.isoformat()
             else:
                 job.status = "failed"
-                incident.state = "DEGRADED"
+                change_phase(incident, "DEGRADED", reason=error)
                 if incident.packet.get("mode") != "rules":
                     audit["fallback"] = _manual_review(incident, job, error)
                 if retryable:
@@ -575,7 +603,7 @@ def process_one(*, provider=None, incident_id=None):
             if job.task == "investigator":
                 incident.finding_revision += 1
                 incident.finding = result
-                incident.state = FINDING_STATES[result["status"]]
+                change_phase(incident, FINDING_STATES[result["status"]], reason=result["status"])
                 if "review_advice" in incident.usage:
                     audit["review_advice"] = incident.usage["review_advice"]
             elif result["status"] == "proposal":
@@ -583,9 +611,9 @@ def process_one(*, provider=None, incident_id=None):
                     **result, "finding_revision": incident.finding_revision, "review": incident.review,
                     "evidence_digest": incident.evidence_digest,
                 }
-                incident.state = "PROPOSED"
+                change_phase(incident, "PROPOSED")
             else:
-                incident.state = "NEEDS_REVIEW"
+                change_phase(incident, "NEEDS_REVIEW", reason=result["status"])
         job.lease_token = None
         job.lease_until = None
         job.save(update_fields=["status", "lease_token", "lease_until", "error_code", "available_at"])

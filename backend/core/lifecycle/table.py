@@ -38,6 +38,7 @@ class Trigger(str, Enum):
     APPROVAL_TIMED_OUT = "approval_timed_out"
     COMPLETE_EXECUTION = "complete_execution"
     RECORD_RECOVERY = "record_recovery"
+    WITHDRAW_RECOVERY = "withdraw_recovery"  # a recorded recovery no longer holds; keep verifying
     VERIFICATION_FAILED = "verification_failed"
     CLOSE = "close"
     ESCALATE = "escalate"
@@ -74,6 +75,7 @@ TRANSITIONS: Tuple[Transition, ...] = (
     Transition(S.PLANNING, T.REQUEST_APPROVAL, S.AWAITING_APPROVAL),
     Transition(S.PLANNING, T.START_EXECUTION, S.EXECUTING),
     Transition(S.PLANNING, T.PLAN_NO_ACTION, S.VERIFYING),
+    Transition(S.PLANNING, T.REQUEST_REVIEW, S.NEEDS_REVIEW),   # planning ended without a plan
     Transition(S.PLANNING, T.ESCALATE, S.ESCALATED, needs_reason=True),
 
     Transition(S.AWAITING_APPROVAL, T.APPROVE, S.EXECUTING),
@@ -82,9 +84,11 @@ TRANSITIONS: Tuple[Transition, ...] = (
     Transition(S.AWAITING_APPROVAL, T.ESCALATE, S.ESCALATED, needs_reason=True),
 
     Transition(S.EXECUTING, T.COMPLETE_EXECUTION, S.VERIFYING),
+    Transition(S.EXECUTING, T.REQUEST_APPROVAL, S.AWAITING_APPROVAL),   # a step needs its own approval
     Transition(S.EXECUTING, T.ESCALATE, S.ESCALATED, needs_reason=True),
 
     Transition(S.VERIFYING, T.RECORD_RECOVERY, S.VERIFYING, effect="recovery_recorded"),
+    Transition(S.VERIFYING, T.WITHDRAW_RECOVERY, S.VERIFYING, effect="recovery_withdrawn"),
     Transition(S.VERIFYING, T.VERIFICATION_FAILED, S.PLANNING,
                condition="retries_left", effect="verification_failed", needs_reason=True),
     Transition(S.VERIFYING, T.VERIFICATION_FAILED, S.ESCALATED,

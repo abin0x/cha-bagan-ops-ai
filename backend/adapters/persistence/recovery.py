@@ -8,7 +8,9 @@ from django.db.models import Q
 from django.utils import timezone
 
 from adapters.persistence import automation
-from adapters.persistence.handoff import CONTROLLED_DATASET, HandoffError, _digest, _incident, _receipt, _record, _result
+from adapters.persistence.handoff import (
+    CONTROLLED_DATASET, HandoffError, _digest, _incident, _receipt, _record, _result, change_phase,
+)
 from adapters.persistence.models import ControlledRecovery
 from adapters.platform_tracing import span
 from adapters.remediation.local_git import LocalGitRecovery
@@ -62,9 +64,9 @@ def _event(receipt, incident, kind, actor, payload):
     receipt.save(update_fields=["incident", "event_seq"])
 
 
-def _set_state(incident, state):
+def _set_state(incident, state, reason=""):
     if incident.state != state:
-        incident.state = state
+        change_phase(incident, state, reason=reason)
         incident.save(update_fields=["state"])
 
 
@@ -368,7 +370,7 @@ def process_one(*, adapter=None, incident_id=None):
         if outcome:
             state, updates, event = outcome
             if state != incident.state or any(row.details.get(k) != v for k, v in updates.items()):
-                _set_state(current_incident, state)
+                _set_state(current_incident, state, updates.get("hold_reason") or "")
                 if updates.get("applied") and updates["applied"] != row.details.get("applied"):
                     _record(current_incident, "controlled_revision_observed", WORKER, updates["applied"])
                 row.details.update(updates)

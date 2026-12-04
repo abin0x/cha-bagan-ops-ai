@@ -16,6 +16,7 @@
       {% endif %}
       <div><dt>Window coverage</dt><dd>{% widthratio incident.impact.coverage 1 100 %}%</dd></div>
       <div><dt>Task priority</dt><dd>{{ incident.priority }}</dd></div>
+      <div><dt>Status</dt><dd>{{ incident.status|default:"none" }}</dd></div>
       <div><dt>State</dt><dd>{{ incident.state }}</dd></div>
     </dl>
     <p class="muted">Evidence cutoff <time>{{ incident.cutoff }}</time></p>
