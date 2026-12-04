@@ -26,14 +26,16 @@ The SLO page (`GET /api/datasets…`) and Platform health (`/healthz`, `/readyz`
 
 Open http://localhost:3000 and choose a demo role. The server creates the session, and you can switch roles from the header.
 
-| Demo role | Person | Can |
-|---|---|---|
-| On-call SRE | Nusrat Jahan | confirm/correct, take over, lower autonomy, stop agent, resume, close after verification |
-| Platform engineer | Tanvir Ahmed | edit plans, approve exact revision and merge diff, raise autonomy, kill switch |
-| Service owner | Farhana Akter | confirm/correct and reject within payments-api, checkout-api |
-| Engineering manager | Imran Chowdhury | read only |
+| Demo role | Can |
+|---|---|
+| On-call SRE | confirm/correct, take over, lower autonomy, stop agent, resume, close after verification |
+| Platform engineer | edit plans, approve exact revision and merge diff, raise autonomy, kill switch |
+| Service owner | confirm/correct and reject within the services their team owns in the dataset service directory |
+| Engineering manager | read only |
 
-**Demo path (≈3 min):** INC-2041 (B cohort split) → INC-2042 (A: open evidence, confirm as SRE, approve as platform, approve merge, watch hold, close as SRE) → INC-2043 (F held at guards 1–2) → Replays → *Healthy recovery vs persistent retries (M)*.
+Roles are shown by role only; no person names are used, so no persona can be mistaken for a commit author in the fixtures.
+
+**Demo path (≈3 min):** Incidents → open the connection-pool incident (open evidence, confirm as SRE, approve as platform, approve merge, watch the hold, close as SRE) → the incident held at the human-recency and emergency guards → Replays → compare a healthy recovery with persistent retries.
 
 ## Checks
 

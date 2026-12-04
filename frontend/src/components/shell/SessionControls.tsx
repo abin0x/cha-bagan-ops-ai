@@ -6,11 +6,11 @@ import { endSession, startDemoSession } from "@/lib/api/client";
 import type { RoleId, Session } from "@/lib/api/types";
 import styles from "./shell.module.css";
 
-export const DEMO_ROLES: { id: RoleId; label: string; who: string; can: string }[] = [
-  { id: "sre", label: "On-call SRE", who: "Nusrat Jahan", can: "Investigate, confirm/correct, take over, stop the agent, resume, close after verification." },
-  { id: "platform", label: "Platform engineer", who: "Tanvir Ahmed", can: "Edit plans, approve exact revisions and PR diffs, set autonomy, operate the kill switch." },
-  { id: "owner", label: "Service owner", who: "Farhana Akter", can: "Confirm or correct attribution for payments-api and checkout-api; review delegated plans." },
-  { id: "manager", label: "Engineering manager", who: "Imran Chowdhury", can: "Read incidents, budgets, decisions and outcomes. No commands." },
+export const DEMO_ROLES: { id: RoleId; label: string; can: string }[] = [
+  { id: "sre", label: "On-call SRE", can: "Investigate, confirm/correct, take over, stop the agent, resume, close after verification." },
+  { id: "platform", label: "Platform engineer", can: "Edit plans, approve exact revisions and PR diffs, set autonomy, operate the kill switch." },
+  { id: "owner", label: "Service owner", can: "Confirm or correct attribution for the services their team owns in the service directory; review delegated plans." },
+  { id: "manager", label: "Engineering manager", can: "Read incidents, budgets, decisions and outcomes. No commands." },
 ];
 
 export function SessionSwitcher({ session }: { session: Session }) {
@@ -92,7 +92,6 @@ export function SessionGate() {
               }
             >
               <strong>{r.label}</strong>
-              <span>{r.who}</span>
               <span className="small muted">{r.can}</span>
             </button>
           </li>

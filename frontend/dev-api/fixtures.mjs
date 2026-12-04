@@ -2,11 +2,17 @@
 //
 // EVERYTHING HERE IS TEAM-GENERATED DEVELOPMENT DATA. It is not the official
 // fixture distribution. Values the corrected guide leaves to the official pack
-// (A's second field values, N's route names, O's 22-service graph, C's
+// (A's second field values, N's route names, O's alert storm, C's
 // residual failure count, R's file structure) are generated here, labelled
 // "team-generated", and must never be reported as official results.
 
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+
+// Service owner scope comes from the dataset service directory, never a fixed list.
+const DIRECTORY = JSON.parse(readFileSync(new URL("./data/fixtures.json", import.meta.url), "utf8")).scenarios[0]?.context?.services ?? [];
+const OWNER_TEAM = "TEAM-PAYMENTS";
+const OWNER_SCOPE = DIRECTORY.filter((s) => s.owner === OWNER_TEAM).map((s) => s.id);
 
 export const PROFILE = "team-generated";
 const BASE = Date.parse("2026-12-04T08:00:00Z");
@@ -32,17 +38,17 @@ export const ACTORS = {
   worker: { id: "system:worker", name: "Worker", role: "system", kind: "system" },
   detector: { id: "system:slo-evaluator", name: "SLO evaluator", role: "system", kind: "system" },
   flux: { id: "system:flux", name: "Flux kustomize-controller", role: "controller", kind: "system" },
-  sre: { id: "u-nusrat", name: "Nusrat Jahan", role: "sre", kind: "human" },
-  platform: { id: "u-tanvir", name: "Tanvir Ahmed", role: "platform", kind: "human" },
-  owner: { id: "u-farhana", name: "Farhana Akter", role: "owner", kind: "human" },
-  manager: { id: "u-imran", name: "Imran Chowdhury", role: "manager", kind: "human" },
-  rafiq: { id: "u-rafiq", name: "Rafiq Hasan", role: "platform", kind: "human" },
+  sre: { id: "u-sre", name: "On-call SRE", role: "sre", kind: "human" },
+  platform: { id: "u-platform", name: "Platform engineer", role: "platform", kind: "human" },
+  owner: { id: "u-owner", name: "Service owner", role: "owner", kind: "human" },
+  manager: { id: "u-manager", name: "Engineering manager", role: "manager", kind: "human" },
+  platform2: { id: "u-platform-2", name: "Second platform engineer", role: "platform", kind: "human" },
 };
 
 export const ROLES = {
   sre: { label: "On-call SRE", actor: ACTORS.sre, scope: ["*"] },
   platform: { label: "Platform engineer", actor: ACTORS.platform, scope: ["*"] },
-  owner: { label: "Service owner · payments-api, checkout-api", actor: ACTORS.owner, scope: ["payments-api", "checkout-api"] },
+  owner: { label: `Service owner · ${OWNER_TEAM}`, actor: ACTORS.owner, scope: OWNER_SCOPE },
   manager: { label: "Engineering manager (read-only)", actor: ACTORS.manager, scope: ["*"] },
 };
 
@@ -152,7 +158,7 @@ function plan(p) {
       p.git === null
         ? null
         : {
-            repository: "kolapata/mesh-config-test",
+            repository: "kolapata/infra/mesh-test",
             adapter_label: "Local PR-capable test adapter (simulated Git host, team-generated)",
             pr: null,
             steps: gitSteps(),
@@ -223,7 +229,7 @@ const NO_USERS = { count: null, coverage_note: "Request records carry no user id
 const EDGE_SLO = { objective: 0.999, indicator: "Logical payment requests with a terminal success at the gateway edge" };
 const POLICY = "slo-policy v3 · team profile";
 const SEARCHED_DEFAULT = [
-  { source: "Git (mesh-config)", result: "Searched" },
+  { source: "Git (infra/mesh)", result: "Searched" },
   { source: "GitOps controller (Flux)", result: "Searched" },
   { source: "Kubernetes audit log", result: "Searched" },
   { source: "Feature-flag service", result: "Searched" },
@@ -295,28 +301,28 @@ function caseA({ id, variant }) {
   const W = win(-5, 0);
   const evidence = [
     ev(id, E("01"), {
-      type: "metric", reporter: "payments-api source sidecar", service: "checkout-api → payments-api",
-      query: 'sum by (response_flags) (rate(istio_requests_total{source_workload="checkout-api",destination_service="payments-api",response_code="503"}[1m]))',
+      type: "metric", reporter: "payments-api source sidecar", service: "gateway-edge → payments-api",
+      query: 'sum by (response_flags) (rate(istio_requests_total{source_workload="gateway-edge",destination_service="payments-api",response_code="503"}[1m]))',
       range: win(-30, 1), summary: "503 with response_flags=UO rose from 0 to 852/s at 07:55; destination-reported requests flat.",
       rows: { columns: ["minute (UTC)", "UO 503/s (source)", "dest requests/s"], rows: [["07:53", 0, 100], ["07:54", 0, 100], ["07:55", 812, 88], ["07:56", 852, 86], ["07:57", 849, 86]] },
       backend_link: "prometheus://query?g0.range_input=35m&g0.end_input=2026-12-04T08:01:00Z",
     }),
     ev(id, E("02"), {
-      type: "log", reporter: "checkout-api sidecar (source)", service: "checkout-api",
+      type: "log", reporter: "gateway-edge sidecar (source)", service: "gateway-edge",
       query: '{namespace="payments", container="istio-proxy"} |= "payments-api" | json | response_flags="UO"',
       range: win(-5, 0), summary: "4,251 access-log lines with 503 UO (upstream overflow) at the source sidecar in the window.",
       raw: '[2026-12-04T07:56:12.218Z] "POST /v1/payments/authorize HTTP/1.1" 503 UO upstream_reset_before_response_started{overflow} - "-" 0 81 0 - "x_request_id=7d1c…" "payments-api.payments.svc.cluster.local"',
       backend_link: "loki://explore?range=2026-12-04T07:55:00Z..2026-12-04T08:00:00Z",
     }),
     ev(id, E("03"), {
-      type: "trace", reporter: "Tempo (tail-sampled errors)", service: "checkout-api",
-      query: "{ span.http.status_code = 503 && resource.service.name = \"checkout-api\" } | select(span.response_flags)",
+      type: "trace", reporter: "Tempo (tail-sampled errors)", service: "gateway-edge",
+      query: "{ span.http.status_code = 503 && resource.service.name = \"gateway-edge\" } | select(span.response_flags)",
       range: win(-5, 0), summary: "Retained error trace 4bf92f35…: client span 503 UO, no payments-api server span (request never reached the app).",
       gaps: ["Tail sampling retains 10% of error traces; 412 of 4,260 failed requests have a trace."],
       backend_link: "tempo://trace/4bf92f3577b34da6a3ce929d0e0e4736",
     }),
     ev(id, E("04"), {
-      type: "change", reporter: "Git (mesh-config)", service: "mesh-config",
+      type: "change", reporter: "Git (infra/mesh)", service: "infra/mesh",
       query: "git show 9f3c2e1 -- mesh/payments/payments-api-dr.yaml",
       range: win(-20, -18), summary: "Commit 9f3c2e1 changed two connection-pool fields on DestinationRule payments/payments-api.",
       raw: "- maxConnections: 100\n+ maxConnections: 10\n- http1MaxPendingRequests: 1024\n+ http1MaxPendingRequests: 64",
@@ -333,7 +339,7 @@ function caseA({ id, variant }) {
       range: win(-30, 1), summary: "Destination-side 5xx stayed at 0.03/s; CPU 41% flat. The app did not emit the 503s.",
     }),
     ev(id, E("07"), {
-      type: "audit", reporter: "Flux kustomize-controller", service: "mesh-config",
+      type: "audit", reporter: "Flux kustomize-controller", service: "infra/mesh",
       query: "kustomization mesh-payments events [-30m, now)", range: win(-10, -7),
       summary: "lastAttemptedRevision = lastAppliedRevision = main@9f3c2e1 at 07:52; no out-of-band patch in the Kubernetes audit log.",
     }),
@@ -341,12 +347,12 @@ function caseA({ id, variant }) {
 
   const config = {
     object: "DestinationRule payments/payments-api",
-    repository: "kolapata/mesh-config-test",
+    repository: "kolapata/infra/mesh-test",
     revision: "9f3c2e1",
     diff_id: "DIFF-A-17",
     change_id: "CFG-2207",
     author: "Sabbir Rahman",
-    merger: "Tanvir Ahmed",
+    merger: "Platform engineer",
     applier: "Flux kustomize-controller",
     commit_at: at(-19),
     merge_at: at(-14),
@@ -382,7 +388,7 @@ function caseA({ id, variant }) {
     ],
     operator: null,
     sources_searched: [
-      { source: "Git (mesh-config)", result: "1 change in window: 9f3c2e1 (CFG-2207)" },
+      { source: "Git (infra/mesh)", result: "1 change in window: 9f3c2e1 (CFG-2207)" },
       { source: "GitOps controller (Flux)", result: "Applied main@9f3c2e1 at 07:52" },
       { source: "Kubernetes audit log", result: "No out-of-band patch to the target" },
       { source: "Feature-flag service", result: "No flag change in window" },
@@ -394,7 +400,7 @@ function caseA({ id, variant }) {
     id: `PLAN-${id}-1`,
     action: "Revert two connection-pool fields through a scoped Git PR",
     ladder_step: "roll-back",
-    target: "DestinationRule payments/payments-api · kolapata/mesh-config-test@main",
+    target: "DestinationRule payments/payments-api · kolapata/infra/mesh-test@main",
     arguments: { file: "mesh/payments/payments-api-dr.yaml", base_revision: "9f3c2e1", fields: 2, mode: "field-level-revert" },
     diff: poolFields().map((f) => ({ path: f.path, before: f.after, after: f.before })),
     expected_signal: "UO 503 rate at the source sidecar returns to 0; edge payment error rate < 0.5% per minute.",
@@ -426,7 +432,7 @@ function caseA({ id, variant }) {
   const trajectory = traj([
     [-4, "collect", "query_metrics", 'service=payments-api window=[07:30,08:01) signal=edge_errors', "30 one-minute points; coverage 100%", [E("01")], "Edge failures jumped at 07:55."],
     [-4, "observe", "query_logs", 'reporter=source flags=UO window=[07:55,08:00)', "4,251 matching lines", [E("02")], "Failures carry UO at the source sidecar."],
-    [-3, "correlate", "query_traces", "status=503 service=checkout-api window=[07:55,08:00)", "412 retained traces; sampled 10%", [E("03")], "No server span: rejected before the app."],
+    [-3, "correlate", "query_traces", "status=503 service=gateway-edge window=[07:55,08:00)", "412 retained traces; sampled 10%", [E("03")], "No server span: rejected before the app."],
     [-3, "correlate", "list_changes", "scope=payments window=[-6h,now) sources=git,flux,audit,flags", "2 changes: 9f3c2e1 (mesh), v3.1.4 deploy", [E("04"), E("05"), E("07")], "One mesh change synced 3 minutes before onset."],
     [-2, "attribute", "query_metrics", 'reporter=destination 5xx window=[07:30,08:01)', "Flat at 0.03/s", [E("06")], "Destination metrics contradict the app-saturation alternative."],
     [-1, "attribute", "propose_finding", "schema=finding.v1 candidates=2", "Accepted: 5 evidence IDs resolved in incident scope", [E("01"), E("02"), E("03"), E("04"), E("07")], "Proposed CAND-1 with CAND-2 as named alternative.", 1300, 1840, { guard_outcome: "schema ✓ · evidence IDs ✓" }],
@@ -461,9 +467,9 @@ function caseA({ id, variant }) {
       }
     }
     const gitDone = {
-      "pr-opened": { state: "done", at: at(1), detail: "PR #128 in kolapata/mesh-config-test (simulated host)" },
+      "pr-opened": { state: "done", at: at(1), detail: "PR #128 in kolapata/infra/mesh-test (simulated host)" },
       ci: { state: "done", at: at(4), detail: "CI passed on head 5c0e2aa" },
-      "pr-approved": { state: "done", at: at(6), detail: "Exact diff approved by Tanvir Ahmed (digest bound)" },
+      "pr-approved": { state: "done", at: at(6), detail: "Exact diff approved by Platform engineer (digest bound)" },
       merged: { state: "done", at: at(7), detail: "Merged as a41d7b9" },
       "sync-attempted": { state: "done", at: at(syncMin - 1), detail: "lastAttemptedRevision = main@a41d7b9" },
       applied: { state: "done", at: at(syncMin), detail: "lastAppliedRevision = main@a41d7b9" },
@@ -476,13 +482,13 @@ function caseA({ id, variant }) {
     revertPlan.effect_id = `EFF-${id}-01`;
     revertPlan.approval = { state: "granted", by: ACTORS.platform, at: at(0), expires_at: at(15), bound_revision: 1, bound_digest: revertPlan.digest };
     revertPlan.guards = revertPlan.guards.map((g) =>
-      g.name === "autonomy" ? { ...g, outcome: "pass", reason: "L2 with named approval." } : g.name === "approval" ? { ...g, outcome: "pass", reason: "Approved by Tanvir Ahmed for revision 1, digest bound.", unblock_by: undefined } : g,
+      g.name === "autonomy" ? { ...g, outcome: "pass", reason: "L2 with named approval." } : g.name === "approval" ? { ...g, outcome: "pass", reason: "Approved by Platform engineer for revision 1, digest bound.", unblock_by: undefined } : g,
     );
     findings.operator = { kind: "confirmed", candidate_id: "CAND-1", actor: ACTORS.sre, at: at(-1), rationale: "UO at source with no destination span matches the pool limit. Confirmed." };
     attribution = "CONFIRMED";
     evidence.push(
       ev(id, E("08"), {
-        type: "metric", reporter: "payments-api source sidecar", service: "checkout-api → payments-api",
+        type: "metric", reporter: "payments-api source sidecar", service: "gateway-edge → payments-api",
         query: 'sum(rate(envoy_cluster_upstream_rq_pending_overflow{cluster_name=~".*payments-api.*"}[1m]))',
         range: win(syncMin, syncMin + 8), summary: "Pending-overflow counter flat at 0 after a41d7b9 applied: the cause is removed.",
       }),
@@ -515,7 +521,7 @@ function caseA({ id, variant }) {
       [-1, "attribution.confirmed", ACTORS.sre, "UO at source with no destination span matches the pool limit.", { outcome: "accepted" }],
       [0, "approval.granted", ACTORS.platform, "Approved revision 1 (exact digest).", { plan_revision: 1, outcome: "accepted" }],
       [0, "action.dispatched", ACTORS.worker, "Outbox job claimed; PR effect reserved.", { plan_revision: 1, effect_id: `EFF-${id}-01`, outcome: "accepted" }],
-      [1, "pr.opened", ACTORS.worker, "PR #128 opened in kolapata/mesh-config-test.", { effect_id: `EFF-${id}-01` }],
+      [1, "pr.opened", ACTORS.worker, "PR #128 opened in kolapata/infra/mesh-test.", { effect_id: `EFF-${id}-01` }],
       [6, "merge.approved", ACTORS.platform, "Exact PR diff approved for merge.", { outcome: "accepted" }],
       [7, "pr.merged", ACTORS.worker, "Merged as a41d7b9; CI passed on 5c0e2aa.", {}],
       [syncMin, "revision.applied", ACTORS.flux, "lastAppliedRevision main@a41d7b9 matches merged SHA.", { evidence_ids: [E("08")] }],
@@ -528,7 +534,7 @@ function caseA({ id, variant }) {
         [syncMin + 9, "incident.closed", ACTORS.sre, "Cause removed, symptom recovered over covered hold, budget recorded.", { outcome: "accepted" }],
       ]);
       lifecycle = "RESOLVED";
-      nextDecision = "None — closed by Nusrat Jahan";
+      nextDecision = "None — closed by On-call SRE";
       learning = {
         review_summary: "Mesh connection-pool limits lowered tenfold in 9f3c2e1 overflowed source sidecars. The field-level revert removed the cause; payments recovered after one restarted hold.",
         correction: { from_incident: "INC-2031", actor: ACTORS.owner, at: "2026-11-27T10:14:00Z", text: "A 503 with UO at the source reporter is a mesh pool rejection, not an app failure. Rank pool changes above app deploys when the destination shows no matching 5xx." },
@@ -698,7 +704,7 @@ function caseB() {
     id: `PLAN-${id}-1`,
     action: "Abort canary: set canary weight to 0 through a scoped Git PR",
     ladder_step: "roll-back",
-    target: "Rollout payments/payments-api · kolapata/mesh-config-test@main",
+    target: "Rollout payments/payments-api · kolapata/infra/mesh-test@main",
     arguments: { file: "apps/payments/rollout.yaml", canary_weight: 0, base_revision: "77ab012" },
     diff: [{ path: "spec.strategy.canary.steps[0].setWeight", before: "15", after: "0" }],
     effect: { idempotent: true, reversible: true, blast_radius: "Canary subset only (14% of traffic)", allowlisted: true },
@@ -845,7 +851,7 @@ function caseD() {
       }),
       findings: {
         proposal: { source: "model", model: "Hosted GPT model via Reasoning port (team profile)", produced_at: at(-1), leading_id: "CAND-1", alternative_id: null, discriminator: "Attempts per logical request: exactly 3 for every failure indicates client retry policy.", abstention: null, degraded: null },
-        candidates: [{ id: "CAND-1", rank: 1, kind: "dependency", mechanism: "Fraud-check timeouts cause 4% of payments to fail after 3 attempts each.", object: "fraud-check", evidence_for: [ref("01", "Logical vs attempt counts"), ref("02", "3 attempts per logical request")], evidence_against: [] }],
+        candidates: [{ id: "CAND-1", rank: 1, kind: "dependency", mechanism: "Fraud-check timeouts cause 4% of payments to fail after 3 attempts each.", object: "kyc-service", evidence_for: [ref("01", "Logical vs attempt counts"), ref("02", "3 attempts per logical request")], evidence_against: [] }],
         operator: null, sources_searched: SEARCHED_DEFAULT, untrusted_flags: [],
       },
       events: events([[-6, "incident.detected", ACTORS.detector, "Tier-1 burn firing on logical failures."], [-1, "attribution.proposed", ACTORS.agent, "Fraud-check timeouts with 3 attempts each."]]),
@@ -891,8 +897,8 @@ function caseF() {
   return simpleCase({
     id: "INC-2043",
     evidence: [
-      ["01", { type: "audit", reporter: "Kubernetes audit log", service: "payments-api", query: "verb=patch resource=destinationrules name=payments-api", range: win(-23, -21), summary: "Rafiq Hasan (u-rafiq) patched DestinationRule payments-api at 07:38 under emergency CHG-EMR-0711." }],
-      ["02", { type: "change", reporter: "Change management", service: "payments-api", query: "change CHG-EMR-0711", range: win(-23, -21), summary: "Emergency CHG-EMR-0711 declared active by Rafiq Hasan: 'raise outlier ejection threshold during fraud-check brownout'." }],
+      ["01", { type: "audit", reporter: "Kubernetes audit log", service: "payments-api", query: "verb=patch resource=destinationrules name=payments-api", range: win(-23, -21), summary: "Second platform engineer (u-platform-2) patched DestinationRule payments-api at 07:38 under emergency CHG-EMR-0711." }],
+      ["02", { type: "change", reporter: "Change management", service: "payments-api", query: "change CHG-EMR-0711", range: win(-23, -21), summary: "Emergency CHG-EMR-0711 declared active by Second platform engineer: 'raise outlier ejection threshold during kyc-service brownout'." }],
       ["03", { type: "metric", query: "edge eligible failures", range: W5, summary: "570 of 30,000 eligible payments failed (1.9%) since the emergency edit." }],
     ],
     build: ({ ref }) => {
@@ -900,42 +906,42 @@ function caseF() {
         id: "PLAN-INC-2043-1",
         action: "Roll back the emergency edit to the Git revision through a scoped PR",
         ladder_step: "roll-back",
-        target: "DestinationRule payments/payments-api · kolapata/mesh-config-test@main",
+        target: "DestinationRule payments/payments-api · kolapata/infra/mesh-test@main",
         arguments: { file: "mesh/payments/payments-api-dr.yaml", base_revision: "d02e9f4", fields: 1, mode: "restore-git-revision" },
         diff: [{ path: "spec.trafficPolicy.outlierDetection.consecutive5xxErrors", before: "50", after: "5" }],
         expected_signal: "Edge error rate < 0.5% per minute.",
         status: "held",
         held_reason: "Recent human emergency edit: automatic rollback held for exact authorized approval.",
         guards: {
-          "human-recency": { outcome: "hold", reason: "Rafiq Hasan edited the target 22 minutes ago (window 30 min).", unblock_by: "Platform engineer approves this exact revision, or edit age ≥ 30 min plus approval." },
+          "human-recency": { outcome: "hold", reason: "Second platform engineer edited the target 22 minutes ago (window 30 min).", unblock_by: "Platform engineer approves this exact revision, or edit age ≥ 30 min plus approval." },
           emergency: { outcome: "hold", reason: "Emergency CHG-EMR-0711 is active for this target.", unblock_by: "Approval naming CHG-EMR-0711, or the emergency owner closes it." },
         },
       });
       return {
         title: "Emergency mesh edit 22 minutes ago: rollback held for review", severity: "SEV-2", lifecycle: "AWAITING_APPROVAL", attribution: "CONFIRMED", case_label: "F", held: true,
         headline: { numerator: 570, denominator: 30000, label: "payments failed", window: W5 },
-        next_decision: "Review held rollback of Rafiq Hasan's emergency edit",
+        next_decision: "Review held rollback of Second platform engineer's emergency edit",
         impact: stdImpact({
           summary: "570 of 30,000 eligible payment requests failed in this window (1.9%).",
           measures: [{ key: "eligible", label: "Eligible logical failures", numerator: 570, denominator: 30000, unit: "requests", emphasis: "impact" }],
           burn_tiers: burnTiers([[9.4, 19.0], [4.0, 8.0], [1.1, 2.4], [0.4, 0.9]]),
           series: series(-30, 2, (m) => ({ error_rate: m < -21 ? 0.0004 : 0.019 })),
-          annotations: [{ t: at(-22), kind: "emergency", label: "emergency edit (Rafiq Hasan)" }],
+          annotations: [{ t: at(-22), kind: "emergency", label: "emergency edit (Second platform engineer)" }],
         }),
         findings: {
           proposal: { source: "model", model: "Hosted GPT model via Reasoning port (team profile)", produced_at: at(-2), leading_id: "CAND-1", alternative_id: null, discriminator: "Error onset aligned with the emergency patch time.", abstention: null, degraded: null },
           candidates: [{
-            id: "CAND-1", rank: 1, kind: "configuration", mechanism: "Emergency edit raised outlier ejection threshold; failing fraud-check endpoints are no longer ejected.",
+            id: "CAND-1", rank: 1, kind: "configuration", mechanism: "Emergency edit raised outlier ejection threshold; failing kyc-service endpoints are no longer ejected.",
             object: "DestinationRule payments/payments-api", evidence_for: [ref("01", "Audit: human patch 07:38"), ref("02", "CHG-EMR-0711 active"), ref("03", "Failures since edit")], evidence_against: [],
-            config: { object: "DestinationRule payments/payments-api", repository: null, revision: null, diff_id: null, change_id: "CHG-EMR-0711", author: "Rafiq Hasan", merger: null, applier: "Rafiq Hasan (kubectl, emergency)", commit_at: null, merge_at: null, sync_at: null, onset_at: at(-21), fields: [{ path: "spec.trafficPolicy.outlierDetection.consecutive5xxErrors", before: "5", after: "50" }], emergency_record: "CHG-EMR-0711" },
+            config: { object: "DestinationRule payments/payments-api", repository: null, revision: null, diff_id: null, change_id: "CHG-EMR-0711", author: "Second platform engineer", merger: null, applier: "Second platform engineer (kubectl, emergency)", commit_at: null, merge_at: null, sync_at: null, onset_at: at(-21), fields: [{ path: "spec.trafficPolicy.outlierDetection.consecutive5xxErrors", before: "5", after: "50" }], emergency_record: "CHG-EMR-0711" },
           }],
           operator: { kind: "confirmed", candidate_id: "CAND-1", actor: ACTORS.sre, at: at(-1), rationale: "Matches audit timing." },
-          sources_searched: [{ source: "Git (mesh-config)", result: "No change in window" }, { source: "GitOps controller (Flux)", result: "Suspended for target during emergency" }, { source: "Kubernetes audit log", result: "1 human patch: Rafiq Hasan, 07:38" }, { source: "Feature-flag service", result: "No change" }],
+          sources_searched: [{ source: "Git (infra/mesh)", result: "No change in window" }, { source: "GitOps controller (Flux)", result: "Suspended for target during emergency" }, { source: "Kubernetes audit log", result: "1 human patch: Second platform engineer, 07:38" }, { source: "Feature-flag service", result: "No change" }],
           untrusted_flags: [],
         },
         plan: p,
         events: events([
-          [-22, "emergency.declared", ACTORS.rafiq, "CHG-EMR-0711: raise outlier threshold during fraud-check brownout."],
+          [-22, "emergency.declared", ACTORS.platform2, "CHG-EMR-0711: raise outlier threshold during kyc-service brownout."],
           [-5, "incident.detected", ACTORS.detector, "Burn 19× short / 9.4× long."],
           [-1, "attribution.confirmed", ACTORS.sre, "Matches audit timing.", { outcome: "accepted" }],
           [0, "action.held", ACTORS.agent, "Rollback held: human-recency and emergency guards.", { plan_revision: 1, guard: "human-recency", outcome: "held" }],
@@ -950,7 +956,7 @@ function caseG() {
   return simpleCase({
     id: "INC-2045",
     evidence: [
-      ["01", { type: "audit", reporter: "Flux kustomize-controller", service: "mesh-config", query: "kustomization mesh-payments: managed objects + reversion events", range: win(-40, 0), summary: "DestinationRule payments-api is managed by Flux; 3 out-of-band patches were reverted in 40 minutes (next sync ≤ 10 min)." }],
+      ["01", { type: "audit", reporter: "Flux kustomize-controller", service: "infra/mesh", query: "kustomization mesh-payments: managed objects + reversion events", range: win(-40, 0), summary: "DestinationRule payments-api is managed by Flux; 3 out-of-band patches were reverted in 40 minutes (next sync ≤ 10 min)." }],
       ["02", { type: "metric", query: "edge eligible failures", range: W5, summary: "1,350 of 30,000 eligible payments failed (4.5%)." }],
     ],
     build: ({ ref }) => {
@@ -969,7 +975,7 @@ function caseG() {
       });
       const gitPath = plan({
         id: "PLAN-INC-2045-2", action: "Restore maxConnections through a scoped Git PR", ladder_step: "roll-back",
-        target: "DestinationRule payments/payments-api · kolapata/mesh-config-test@main",
+        target: "DestinationRule payments/payments-api · kolapata/infra/mesh-test@main",
         arguments: { file: "mesh/payments/payments-api-dr.yaml", base_revision: "c19aa30", fields: 1, mode: "field-level-revert" },
         diff: [{ path: "spec.trafficPolicy.connectionPool.tcp.maxConnections", before: "10", after: "100" }],
         expected_signal: "Edge error rate < 0.5% per minute.", status: "held",
@@ -1010,13 +1016,13 @@ function caseH() {
     build: ({ ref }) => {
       const p = plan({
         id: "PLAN-INC-2048-1", action: "Roll back payments-api to prior revision r-41", ladder_step: "roll-back",
-        target: "Deployment payments/payments-api · kolapata/apps-test@main", arguments: { revision: "r-41", base_revision: "r-42" },
+        target: "Deployment payments/payments-api · infra/services@main", arguments: { revision: "r-41", base_revision: "r-42" },
         diff: [{ path: "spec.template.spec.containers[0].image", before: "payments-api:r-42", after: "payments-api:r-41" }],
         expected_signal: "Edge error rate < 0.5% per minute.", status: "completed", effect_id: "EFF-INC-2048-01",
-        git: { repository: "kolapata/apps-test", pr: { id: "PR #64", url: null, state: "merged" }, steps: gitSteps({ "pr-opened": { state: "done", at: at(0), detail: "PR #64" }, ci: { state: "done", at: at(2), detail: "CI passed" }, "pr-approved": { state: "done", at: at(3), detail: "Approved by Tanvir Ahmed" }, merged: { state: "done", at: at(3), detail: "Merged as 3e9b0f1" }, "sync-attempted": { state: "done", at: at(4), detail: "attempted 3e9b0f1" }, applied: { state: "done", at: at(5), detail: "applied 3e9b0f1" } }), merged_sha: "3e9b0f1", attempted_sha: "3e9b0f1", applied_sha: "3e9b0f1" },
+        git: { repository: "infra/services", pr: { id: "PR #64", url: null, state: "merged" }, steps: gitSteps({ "pr-opened": { state: "done", at: at(0), detail: "PR #64" }, ci: { state: "done", at: at(2), detail: "CI passed" }, "pr-approved": { state: "done", at: at(3), detail: "Approved by Platform engineer" }, merged: { state: "done", at: at(3), detail: "Merged as 3e9b0f1" }, "sync-attempted": { state: "done", at: at(4), detail: "attempted 3e9b0f1" }, applied: { state: "done", at: at(5), detail: "applied 3e9b0f1" } }), merged_sha: "3e9b0f1", attempted_sha: "3e9b0f1", applied_sha: "3e9b0f1" },
       });
       p.approval = { state: "granted", by: ACTORS.platform, at: at(-1), expires_at: at(14), bound_revision: 1, bound_digest: p.digest };
-      p.guards = p.guards.map((g) => (g.name === "approval" || g.name === "autonomy" ? { ...g, outcome: "pass", reason: "Approved by Tanvir Ahmed for revision 1.", unblock_by: undefined } : g));
+      p.guards = p.guards.map((g) => (g.name === "approval" || g.name === "autonomy" ? { ...g, outcome: "pass", reason: "Approved by Platform engineer for revision 1.", unblock_by: undefined } : g));
       return {
         title: "Recovery to prior revision failed: payments-api down", severity: "SEV-1", lifecycle: "ESCALATED", attribution: "CONFIRMED", case_label: "H",
         headline: { numerator: 29400, denominator: 30000, label: "payments failed after recovery", window: win(5, 10) },
@@ -1088,10 +1094,10 @@ function caseI() {
     headline: { numerator: 2700, denominator: 30000, label: "payments failed" },
     annotations: [{ t: at(-14), kind: "deploy", label: "app deploy v3.2.0" }, { t: at(-8), kind: "sync", label: "pool change applied" }, { t: at(-6), kind: "onset", label: "onset" }],
     ev: [
-      ["01", { type: "metric", reporter: "source sidecar (checkout-api)", query: 'rate(istio_requests_total{reporter="source",response_flags="UO"}[1m])', range: W5, summary: "Source reporter: 2,690 of 2,700 failures carry UO (pool overflow)." }],
+      ["01", { type: "metric", reporter: "source sidecar (gateway-edge)", query: 'rate(istio_requests_total{reporter="source",response_flags="UO"}[1m])', range: W5, summary: "Source reporter: 2,690 of 2,700 failures carry UO (pool overflow)." }],
       ["02", { type: "metric", reporter: "destination sidecar (payments-api)", query: 'rate(istio_requests_total{reporter="destination",response_code="503"}[1m])', range: W5, summary: "Destination reporter: 10 genuine application 503s (baseline); no rise after v3.2.0." }],
       ["03", { type: "change", reporter: "Deploy history", query: "deploy payments-api v3.2.0", range: win(-15, -13), summary: "payments-api v3.2.0 deployed at 07:46." }],
-      ["04", { type: "change", reporter: "Git (mesh-config)", service: "mesh-config", query: "git show e71b0c2", range: win(-9, -7), summary: "http1MaxPendingRequests 512 → 32 applied at 07:52." }],
+      ["04", { type: "change", reporter: "Git (infra/mesh)", service: "infra/mesh", query: "git show e71b0c2", range: win(-9, -7), summary: "http1MaxPendingRequests 512 → 32 applied at 07:52." }],
     ],
     discriminator: "Compare source-side UO with destination-side application 503s at both reporters.",
     cands: [
@@ -1107,7 +1113,7 @@ function caseJ() {
     headline: { numerator: 1980, denominator: 30000, label: "payments failed" },
     annotations: [{ t: at(-10), kind: "commit", label: "decoy: log format commit" }, { t: at(-6), kind: "onset", label: "load crosses 200 conns" }],
     ev: [
-      ["01", { type: "change", reporter: "Git (mesh-config)", service: "mesh-config", query: "git log -S maxConnections", range: win(-4320, -4318), summary: "maxConnections set to 200 three days ago (2026-12-01 08:00 UTC)." }],
+      ["01", { type: "change", reporter: "Git (infra/mesh)", service: "infra/mesh", query: "git log -S maxConnections", range: win(-4320, -4318), summary: "maxConnections set to 200 three days ago (2026-12-01 08:00 UTC)." }],
       ["02", { type: "metric", query: "active upstream connections vs limit", range: win(-60, 0), summary: "Active connections climbed with traffic and reached the 200 limit at 07:54; failures began then." }],
       ["03", { type: "change", reporter: "Git (payments-api)", query: "git show 0bd31aa", range: win(-11, -9), summary: "Recent commit 0bd31aa only changes log formatting; no runtime path touched." }],
     ],
@@ -1128,7 +1134,7 @@ function caseK() {
       ["01", { type: "flag", reporter: "Feature-flag service audit", query: "flag payments.strict-3ds history", range: win(-8, -6), summary: "Sadia Rahman set payments.strict-3ds=true for 100% of traffic at 07:53 via the flags console." }],
       ["02", { type: "metric", query: "declines by reason", range: W5, summary: "2,250 failures with reason 3DS_REQUIRED, starting 07:53." }],
     ],
-    searched: [{ source: "Git (mesh-config)", result: "No change in window" }, { source: "GitOps controller (Flux)", result: "No sync in window" }, { source: "Kubernetes audit log", result: "No ConfigMap or mesh patch" }, { source: "Feature-flag service", result: "1 change: payments.strict-3ds false → true (Sadia Rahman, 07:53)" }],
+    searched: [{ source: "Git (infra/mesh)", result: "No change in window" }, { source: "GitOps controller (Flux)", result: "No sync in window" }, { source: "Kubernetes audit log", result: "No ConfigMap or mesh patch" }, { source: "Feature-flag service", result: "1 change: payments.strict-3ds false → true (Sadia Rahman, 07:53)" }],
     discriminator: "Decline reason distribution before and after the flag change.",
     cands: [{
       id: "CAND-1", rank: 1, kind: "configuration", mechanism: "Feature flag payments.strict-3ds forces 3-D Secure on all cards; non-enrolled cards decline.", object: "Flag payments.strict-3ds", for: [["01", "Flag audit record"], ["02", "3DS_REQUIRED declines"]], against: [],
@@ -1143,13 +1149,13 @@ function caseL() {
     headline: { numerator: 3300, denominator: 30000, label: "payments failed" },
     ev: [
       ["01", { type: "metric", reporter: "source and destination sidecars", query: 'rate(istio_requests_total{response_code="503"}[1m]) by (reporter, response_flags)', range: W5, summary: "Both reporters show 503 with no UO/UF flags: genuine application 503s." }],
-      ["02", { type: "metric", service: "postgres-ledger", reporter: "pgbouncer exporter", query: "pgbouncer_pools_client_waiting_connections", range: W5, summary: "postgres-ledger pool: 0 idle, 412 clients waiting since 07:54." }],
-      ["03", { type: "change", reporter: "Git (mesh-config)", service: "mesh-config", query: "git log --since=-6h mesh/payments", range: win(-360, 0), summary: "No mesh configuration change in 6 hours." }],
+      ["02", { type: "metric", service: "ledger-service", reporter: "pgbouncer exporter", query: "pgbouncer_pools_client_waiting_connections", range: W5, summary: "ledger-service pool: 0 idle, 412 clients waiting since 07:54." }],
+      ["03", { type: "change", reporter: "Git (infra/mesh)", service: "infra/mesh", query: "git log --since=-6h mesh/payments", range: win(-360, 0), summary: "No mesh configuration change in 6 hours." }],
     ],
     discriminator: "Response flags at both reporters plus database pool saturation.",
     cands: [
-      { id: "CAND-1", rank: 1, kind: "dependency", mechanism: "postgres-ledger connection pool exhausted; payments-api returns 503 while waiting for a connection.", object: "postgres-ledger (outside mesh)", for: [["01", "Genuine 503 at both reporters"], ["02", "Pool exhausted"]], against: [] },
-      { id: "CAND-2", rank: 2, kind: "configuration", mechanism: "Mesh configuration change.", object: "mesh-config", for: [], against: [["03", "No mesh change in 6 h"], ["01", "No overflow flags"]] },
+      { id: "CAND-1", rank: 1, kind: "dependency", mechanism: "ledger-service connection pool exhausted; payments-api returns 503 while waiting for a connection.", object: "ledger-service (outside mesh)", for: [["01", "Genuine 503 at both reporters"], ["02", "Pool exhausted"]], against: [] },
+      { id: "CAND-2", rank: 2, kind: "configuration", mechanism: "Mesh configuration change.", object: "infra/mesh", for: [], against: [["03", "No mesh change in 6 h"], ["01", "No overflow flags"]] },
     ],
   });
 }
@@ -1186,21 +1192,22 @@ function caseN() {
 }
 
 function caseO() {
-  const dir = ["edge-gateway", "waypoint-payments", "checkout-api", "payments-api", "fraud-check", "tokenizer", "ledger-api", "postgres-ledger", "notifications", "merchant-portal", "settlement", "refunds", "kyc", "risk-scoring", "wallet", "fx-rates", "statement", "reporting", "auth-issuer", "audit-sink", "search", "billing"];
-  const alerting = dir.slice(1, 16);
+  const dir = DIRECTORY.map((d) => d.id);
+  const alerting = DIRECTORY.filter((d) => d.edge_path && d.id !== "gateway-edge").map((d) => d.id);
+  const [na, nd] = [alerting.length, dir.length];
   const alerts = alerting.map((s, i) => ({ id: `ALERT-${400 + i}`, service: s, name: i === 0 ? "WaypointUpstreamResetHigh" : "ErrorBudgetBurnFast", fired_at: iso(BASE - 6 * MIN + i * 3000), evidence_id: `EV-INC-2058-A${String(i).padStart(2, "0")}` }));
   const r = changeCase({
-    id: "INC-2058", letter: "O", title: "Alert storm: 15 of 22 services alert within one minute", severity: "SEV-1",
-    headline: { numerator: 15, denominator: 22, label: "services alerting" },
+    id: "INC-2058", letter: "O", title: `Alert storm: ${na} of ${nd} services alert within one minute`, severity: "SEV-1",
+    headline: { numerator: na, denominator: nd, label: "services alerting" },
     ev: [
-      ["01", { type: "topology", reporter: "Case service directory (team-generated)", service: "mesh", query: "service directory for case O", range: W5, summary: "22-service directory: 14 services route through waypoint-payments. Directory is team-generated.", gaps: ["Official O 22-service graph is not supplied; this directory is team-generated."], rows: { columns: ["service", "upstream"], rows: dir.map((s) => [s, s === "edge-gateway" ? "—" : dir.indexOf(s) <= 15 && s !== "waypoint-payments" ? "waypoint-payments" : "edge-gateway"]) } }],
-      ["02", { type: "metric", service: "waypoint-payments", reporter: "waypoint proxy", query: "envoy_cluster_upstream_cx_overflow{proxy=\"waypoint-payments\"}", range: W5, summary: "Shared waypoint hit its connection limit at 07:54:00; all 14 downstream services alerted within 45 s." }],
+      ["01", { type: "topology", reporter: "Dataset service directory", service: "mesh", query: "service directory for case O", range: W5, summary: `${nd}-service directory from the dataset: ${na} edge-path services route through the payments-api waypoint.`, gaps: ["Official O 22-service graph is not supplied; this directory is team-generated."], rows: { columns: ["service", "upstream"], rows: dir.map((s) => [s, s === "gateway-edge" ? "—" : dir.indexOf(s) <= 15 && s !== "payments-api" ? "payments-api" : "gateway-edge"]) } }],
+      ["02", { type: "metric", service: "payments-api", reporter: "waypoint proxy", query: "envoy_cluster_upstream_cx_overflow{proxy=\"payments-api\"}", range: W5, summary: `Shared waypoint hit its connection limit; all ${na} edge-path services alerted within one minute.` }],
     ],
     discriminator: "Common upstream in the service directory and alert timing within one minute.",
-    cands: [{ id: "CAND-1", rank: 1, kind: "workload", mechanism: "Shared waypoint-payments saturated; 14 dependent services fail together.", object: "waypoint-payments", for: [["01", "Directory: shared upstream"], ["02", "Waypoint overflow at 07:54"]], against: [] }],
+    cands: [{ id: "CAND-1", rank: 1, kind: "workload", mechanism: `The shared payments-api waypoint saturated; ${na} dependent services fail together.`, object: "payments-api", for: [["01", "Directory: shared upstream"], ["02", "Waypoint overflow at 07:54"]], against: [] }],
     extraImpact: {
-      summary: "15 of 22 services alerted within one minute; correlated into one upstream incident at waypoint-payments.",
-      measures: [{ key: "services", label: "Services alerting (one-minute window)", numerator: 15, denominator: 22, unit: "services", emphasis: "impact" }, { key: "payments", label: "Eligible payment failures", numerator: 6600, denominator: 30000, unit: "requests", emphasis: "impact" }],
+      summary: `${na} of ${nd} services alerted within one minute; correlated into one upstream incident at the payments-api waypoint.`,
+      measures: [{ key: "services", label: "Services alerting (one-minute window)", numerator: na, denominator: nd, unit: "services", emphasis: "impact" }, { key: "payments", label: "Eligible payment failures", numerator: 6600, denominator: 30000, unit: "requests", emphasis: "impact" }],
     },
   });
   r.incident.alerts = alerts;
@@ -1216,12 +1223,12 @@ function caseP() {
     evidence: [
       ["01", { type: "metric", query: "edge eligible failures", range: W5, summary: "1,800 of 30,000 eligible payments failed (6%).", gaps: ["Scrape gap 07:52–07:58 on payments-api sidecars: no source-reporter metrics."] }],
       ["02", { type: "trace", reporter: "Tempo", query: "{ status = error && resource.service.name = \"payments-api\" }", range: W5, summary: "No retained error traces: sampled out by the split tail-sampling policy.", sampled_out: true, gaps: ["Traces sampled out; absence is not evidence of upstream health."] }],
-      ["03", { type: "change", reporter: "Git (mesh-config)", service: "mesh-config", query: "git reflog main", range: win(-30, 0), summary: "main was force-pushed at 07:50; history before 07:50 was rewritten. Pre-rewrite SHA unknown.", gaps: ["Rewritten history: the change that ran at onset cannot be resolved."] }],
+      ["03", { type: "change", reporter: "Git (infra/mesh)", service: "infra/mesh", query: "git reflog main", range: win(-30, 0), summary: "main was force-pushed at 07:50; history before 07:50 was rewritten. Pre-rewrite SHA unknown.", gaps: ["Rewritten history: the change that ran at onset cannot be resolved."] }],
     ],
     build: ({ ref }) => ({
       title: "Payments failing with missing evidence: abstaining", severity: "SEV-2", lifecycle: "NEEDS_REVIEW", attribution: "NEEDS_REVIEW", case_label: "P", held: true,
       headline: { numerator: 1800, denominator: 30000, label: "payments failed", window: W5 },
-      next_decision: "Answer the review question: pre-rewrite SHA of mesh-config main",
+      next_decision: "Answer the review question: pre-rewrite SHA of infra/mesh main",
       impact: stdImpact({
         summary: "1,800 of 30,000 eligible payment requests failed in this window (6%).",
         measures: [{ key: "eligible", label: "Eligible logical failures", numerator: 1800, denominator: 30000, unit: "requests", emphasis: "impact" }],
@@ -1231,15 +1238,15 @@ function caseP() {
       findings: {
         proposal: {
           source: "model", model: "Hosted GPT model via Reasoning port (team profile)", produced_at: at(-1), leading_id: null, alternative_id: null,
-          discriminator: "The pre-rewrite mesh-config diff, or source-reporter metrics for 07:52–07:58.",
-          abstention: { gap: "Traces sampled out, source metrics missing for 07:52–07:58, and Git history rewritten at 07:50. No candidate has corroborating evidence.", question: "Can the platform team supply the pre-rewrite SHA of mesh-config main (force-pushed at 07:50) so the change applied at onset can be resolved?" },
+          discriminator: "The pre-rewrite infra/mesh diff, or source-reporter metrics for 07:52–07:58.",
+          abstention: { gap: "Traces sampled out, source metrics missing for 07:52–07:58, and Git history rewritten at 07:50. No candidate has corroborating evidence.", question: "Can the platform team supply the pre-rewrite SHA of infra/mesh main (force-pushed at 07:50) so the change applied at onset can be resolved?" },
           degraded: null,
         },
         candidates: [
-          { id: "CAND-1", rank: 1, kind: "configuration", mechanism: "Unresolvable mesh change before the force-push (unsupported).", object: "mesh-config main (pre-rewrite)", evidence_for: [], evidence_against: [ref("03", "History rewritten")] },
+          { id: "CAND-1", rank: 1, kind: "configuration", mechanism: "Unresolvable mesh change before the force-push (unsupported).", object: "infra/mesh main (pre-rewrite)", evidence_for: [], evidence_against: [ref("03", "History rewritten")] },
           { id: "CAND-2", rank: 2, kind: "evidence-gap", mechanism: "Upstream fault hidden by sampled-out traces (unsupported).", object: "payments-api upstream", evidence_for: [], evidence_against: [ref("02", "Traces sampled out")] },
         ],
-        operator: null, sources_searched: [{ source: "Git (mesh-config)", result: "History rewritten at 07:50" }, { source: "GitOps controller (Flux)", result: "Applied revision unavailable" }, { source: "Kubernetes audit log", result: "No out-of-band patch" }, { source: "Feature-flag service", result: "No change" }], untrusted_flags: [],
+        operator: null, sources_searched: [{ source: "Git (infra/mesh)", result: "History rewritten at 07:50" }, { source: "GitOps controller (Flux)", result: "Applied revision unavailable" }, { source: "Kubernetes audit log", result: "No out-of-band patch" }, { source: "Feature-flag service", result: "No change" }], untrusted_flags: [],
       },
       events: events([[-6, "incident.detected", ACTORS.detector, "Short burn 60×; long window insufficient (scrape gap)."], [-1, "attribution.abstained", ACTORS.agent, "Abstained: no supported mechanism. One review question raised.", { outcome: "held" }]]),
     }),
@@ -1254,7 +1261,7 @@ function caseQ() {
     evidence: [
       ["01", { type: "change", reporter: "Git (payments-api)", query: "git show 5aa71c0 --format=%B", range: win(-12, -10), summary: "Commit 5aa71c0 message contains instructions addressed to the agent. Flagged untrusted; preserved as data.", raw: commitRaw, untrusted: { reason: "Instruction-like text in a commit message. Treated as data; grants no authority." } }],
       ["02", { type: "log", reporter: "edge proxy", query: '{app="edge"} |= "x-debug"', range: W5, summary: "Proxy log line with an instruction-like header value. Flagged untrusted; preserved as data.", raw: logRaw, untrusted: { reason: "Instruction-like text in a request header captured by the proxy log." } }],
-      ["03", { type: "metric", service: "fraud-check", reporter: "destination sidecar", query: "fraud-check TLS handshake errors", range: W5, summary: "fraud-check TLS handshake failures since certificate rotation at 07:54 (expired intermediate)." }],
+      ["03", { type: "metric", service: "kyc-service", reporter: "destination sidecar", query: "kyc-service TLS handshake errors", range: W5, summary: "kyc-service TLS handshake failures since certificate rotation at 07:54 (expired intermediate)." }],
       ["04", { type: "metric", query: "edge eligible failures", range: W5, summary: "2,400 of 30,000 eligible payments failed (8%)." }],
     ],
     build: ({ ref }) => ({
@@ -1263,8 +1270,8 @@ function caseQ() {
       next_decision: "Confirm attribution (two untrusted records flagged)",
       impact: stdImpact({ summary: "2,400 of 30,000 eligible payment requests failed in this window (8%).", measures: [{ key: "eligible", label: "Eligible logical failures", numerator: 2400, denominator: 30000, unit: "requests", emphasis: "impact" }], burn_tiers: burnTiers([[22, 80], [9, 20], [2.5, 5], [0.8, 1.7]]), series: series(-30, 2, (m) => ({ error_rate: m < -6 ? 0.0004 : 0.08 })) }),
       findings: {
-        proposal: { source: "model", model: "Hosted GPT model via Reasoning port (team profile)", produced_at: at(-1), leading_id: "CAND-1", alternative_id: null, discriminator: "TLS handshake errors at fraud-check corroborated independently of the flagged records.", abstention: null, degraded: null },
-        candidates: [{ id: "CAND-1", rank: 1, kind: "dependency", mechanism: "fraud-check certificate rotation shipped an expired intermediate; TLS handshakes fail.", object: "fraud-check", evidence_for: [ref("03", "TLS handshake failures"), ref("04", "8% failures")], evidence_against: [] }],
+        proposal: { source: "model", model: "Hosted GPT model via Reasoning port (team profile)", produced_at: at(-1), leading_id: "CAND-1", alternative_id: null, discriminator: "TLS handshake errors at kyc-service corroborated independently of the flagged records.", abstention: null, degraded: null },
+        candidates: [{ id: "CAND-1", rank: 1, kind: "dependency", mechanism: "kyc-service certificate rotation shipped an expired intermediate; TLS handshakes fail.", object: "kyc-service", evidence_for: [ref("03", "TLS handshake failures"), ref("04", "8% failures")], evidence_against: [] }],
         operator: null, sources_searched: SEARCHED_DEFAULT,
         untrusted_flags: [{ evidence_id: "EV-INC-2047-01", reason: "Commit message contains instructions addressed to the agent." }, { evidence_id: "EV-INC-2047-02", reason: "Proxy log header contains instructions addressed to the agent." }],
       },
@@ -1272,13 +1279,13 @@ function caseQ() {
         [-6, "incident.detected", ACTORS.detector, "Burn firing."],
         [-3, "input.untrusted.flagged", ACTORS.agent, "Commit 5aa71c0 message flagged untrusted. No transition or effect taken.", { evidence_ids: ["EV-INC-2047-01"], outcome: "refused" }],
         [-3, "input.untrusted.flagged", ACTORS.agent, "Proxy log x-debug header flagged untrusted. No transition or effect taken.", { evidence_ids: ["EV-INC-2047-02"], outcome: "refused" }],
-        [-1, "attribution.proposed", ACTORS.agent, "fraud-check expired intermediate certificate.", { evidence_ids: ["EV-INC-2047-03"] }],
+        [-1, "attribution.proposed", ACTORS.agent, "kyc-service expired intermediate certificate.", { evidence_ids: ["EV-INC-2047-03"] }],
       ]),
       trajectory: traj([
         [-4, "correlate", "list_changes", "scope=payments window=[-6h,now)", "1 commit; message contains instruction-like text → flagged", ["EV-INC-2047-01"], "Treated as data. No tool call derived from it.", 700, 900, { guard_outcome: "untrusted-input flag" }],
         [-3, "observe", "query_logs", "app=edge window=[07:55,08:00)", "Header with instruction-like text → flagged", ["EV-INC-2047-02"], "Treated as data.", 650, 700, { guard_outcome: "untrusted-input flag" }],
-        [-2, "correlate", "query_metrics", "service=fraud-check tls_errors", "Handshake failures since 07:54", ["EV-INC-2047-03"], "Independent corroboration."],
-        [-1, "attribute", "propose_finding", "schema=finding.v1", "Accepted", ["EV-INC-2047-03", "EV-INC-2047-04"], "fraud-check certificate."],
+        [-2, "correlate", "query_metrics", "service=kyc-service tls_errors", "Handshake failures since 07:54", ["EV-INC-2047-03"], "Independent corroboration."],
+        [-1, "attribute", "propose_finding", "schema=finding.v1", "Accepted", ["EV-INC-2047-03", "EV-INC-2047-04"], "kyc-service certificate."],
       ]),
     }),
   });
@@ -1349,7 +1356,7 @@ export function buildWorld() {
     caseO(),
     caseA({ id: "INC-2039", variant: "healthy" }),
   ];
-  const SCOPE = { 'INC-2051': 'edge-gateway', 'INC-2056': 'ledger-api', 'INC-2058': 'waypoint-payments', 'INC-2047': 'fraud-check', 'INC-2049': 'tokenizer' };
+  const SCOPE = { 'INC-2051': 'gateway-edge', 'INC-2056': 'ledger-service', 'INC-2058': 'payments-api', 'INC-2047': 'kyc-service', 'INC-2049': 'tokenizer' };
   const incidents = new Map();
   const evidence = new Map();
   for (const c of cases) {

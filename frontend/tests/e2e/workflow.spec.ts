@@ -16,7 +16,7 @@ test("A end to end: confirm → approve → execute → merge approval → appli
   await p.getByTestId("confirm-attribution").locator("button").click();
   await p.getByLabel("Rationale (recorded with your name)").fill("UO at source with no destination span.");
   await p.getByTestId("confirm-attribution-submit").click();
-  await expect(p.getByTestId("operator-finding")).toContainText("Nusrat Jahan");
+  await expect(p.getByTestId("operator-finding")).toContainText("On-call SRE");
   await expect(p.getByTestId("incident-header").getByTestId("attribution")).toHaveText("Attribution confirmed");
 
   // SRE cannot approve: server capability says why
@@ -44,12 +44,12 @@ test("A end to end: confirm → approve → execute → merge approval → appli
   await p.getByTestId("record-verification").locator("button").click();
   await p.getByTestId("record-verification").getByLabel("Rationale (recorded with your name)").fill("Cause removed, revision applied, hold passed.");
   await p.getByTestId("record-verification-submit").click();
-  await expect(p.getByTestId("verify-recorded")).toContainText("Nusrat Jahan");
+  await expect(p.getByTestId("verify-recorded")).toContainText("On-call SRE");
   await p.getByTestId("close-incident").locator("button").click();
   await p.getByTestId("close-incident").getByLabel("Rationale (recorded with your name)").fill("Cause removed; 5 healthy covered minutes.");
   await p.getByTestId("close-incident-submit").click();
   await expect(p.getByTestId("incident-header").getByTestId("lifecycle")).toHaveText(/Resolved/);
-  await expect(p.getByTestId("verify-closure")).toContainText("Closed by Nusrat Jahan");
+  await expect(p.getByTestId("verify-closure")).toContainText("Closed by On-call SRE");
 
   const inc = await readIncident(p, "INC-2042");
   const dispatched = inc.events.filter((e: { type: string }) => e.type === "action.dispatched");
@@ -128,7 +128,7 @@ test("F holds at human-recency and emergency guards with the editor named", asyn
   await expect(chain.locator('li[data-guard="human-recency"]')).toContainText("22 minutes ago");
   await expect(chain.locator('li[data-guard="emergency"]')).toHaveAttribute("data-outcome", "hold");
   await expect(page.getByTestId("config-delta")).toContainText("CHG-EMR-0711");
-  await expect(page.getByTestId("config-delta")).toContainText("Rafiq Hasan");
+  await expect(page.getByTestId("config-delta")).toContainText("Second platform engineer");
 });
 
 test("G: refused direct write, escalation, named human resume before the Git path", async ({ page }) => {

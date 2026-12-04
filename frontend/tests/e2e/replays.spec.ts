@@ -10,7 +10,7 @@ test("healthy vs M comparison aligned at applied revision; only healthy is closu
   await page.goto("/replays");
   await page.getByTestId("compare-healthy-m").click();
   await expect(page.getByTestId("aligned-table")).toBeVisible();
-  await expect(page.getByTestId("verdict-left")).toContainText("Closed by Nusrat Jahan");
+  await expect(page.getByTestId("verdict-left")).toContainText("Closed by On-call SRE");
   await expect(page.getByTestId("verdict-right")).toContainText("Not eligible");
   await expect(page.getByTestId("verdict-right")).toContainText("Shed load");
   await expect(page.getByTestId("aligned-table")).toContainText("gap (no sample)");
