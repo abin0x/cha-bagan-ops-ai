@@ -115,8 +115,10 @@ async function requestJson(context, origin, path, expectedStatus, options = {}) 
   });
   try {
     const body = await response.text();
-    assert.equal(response.status(), expectedStatus, `${path} returned ${response.status()}: ${body.slice(0, 400)}`);
-    return { instance: response.headers()["x-instance"], body: JSON.parse(body) };
+    const status = response.status();
+    const allowed = Array.isArray(expectedStatus) ? expectedStatus : [expectedStatus];
+    assert.ok(allowed.includes(status), `${path} returned ${status}, expected ${allowed.join(" or ")}: ${body.slice(0, 400)}`);
+    return { instance: response.headers()["x-instance"], status, body: JSON.parse(body) };
   } finally {
     await response.dispose();
   }
@@ -199,15 +201,33 @@ try {
   });
 
   // Advanced L reaches a real rules-based H1 without hosted credentials or Git side effects.
-  const { body: opened } = await command(origin, "/incidents", 202, randomUUID(), { dataset_id: "advanced/scenario-L" });
-  const path = `/incidents/${opened.id}`;
-  const operatorPath = `/operator/${opened.id}`;
-  const pending = await until("the Case L finding", async () => {
-    const { body } = await requestJson(context, origin, path, 200);
-    return body.state === "AWAITING_REVIEW" && body;
-  });
-  const reviewKey = randomUUID();
-  const args = { decision: "confirm", finding_revision: pending.finding_revision, evidence_digest: pending.evidence_digest };
+  const fixture = "advanced/scenario-L";
+  const openReview = async () => {
+    const { body: opened } = await command(origin, "/incidents", 202, randomUUID(), { dataset_id: fixture });
+    const path = `/incidents/${opened.id}`;
+    const pending = await until("the Case L finding", async () => {
+      const { body } = await requestJson(context, origin, path, 200);
+      return body.state === "AWAITING_REVIEW" && body;
+    });
+    return {
+      id: opened.id,
+      path,
+      reviewKey: randomUUID(),
+      args: { decision: "confirm", finding_revision: pending.finding_revision, evidence_digest: pending.evidence_digest },
+    };
+  };
+  const assertSavedReview = (body, receipt) => {
+    assert.equal(body.state, "REVIEWED");
+    assert.equal(body.operator.actor, actor);
+    const events = body.history.filter((event) => event.type === "finding_reviewed");
+    assert.equal(events.length, 1);
+    assert.equal(events[0].actor, actor);
+    assert.equal(events[0].version, receipt.event_seq);
+    return events.length;
+  };
+
+  const { id: incident, path, reviewKey, args } = await openReview();
+  const operatorPath = `/operator/${incident}`;
   const first = await command(origin, `${path}/attribution`, 202, reviewKey, args);
   assert.ok(instances.includes(first.instance), `unexpected receipt server ${first.instance}`);
   assert.equal(first.body.state, "REVIEWED");
@@ -236,14 +256,9 @@ try {
   assert.deepEqual(retry.body.receipt, { ...first.body.receipt, replayed: true });
   const readReviewed = async () => {
     const { body, instance } = await requestJson(context, origin, path, 200);
-    assert.equal(body.operator.actor, actor);
-    assert.equal(body.id, opened.id);
-    assert.equal(body.state, "REVIEWED");
+    assert.equal(body.id, incident);
     assert.deepEqual(body.finding, first.body.finding);
-    const review = body.history.filter((event) => event.type === "finding_reviewed");
-    assert.equal(review.length, 1);
-    assert.equal(review[0].actor, actor);
-    assert.equal(review[0].version, first.body.receipt.event_seq);
+    assertSavedReview(body, first.body.receipt);
     return instance;
   };
   assert.equal(await readReviewed(), survivor);
@@ -270,12 +285,39 @@ try {
   await until("restarted API to reopen the original incident through HAProxy", async () =>
     (await readReviewed()) === first.instance,
   );
+
+  const concurrent = await openReview();
+  const reviewPath = `${concurrent.path}/attribution`;
+  // Address each replica explicitly so round-robin routing cannot put both requests on one API.
+  const duplicates = await Promise.all(instances.map((name) =>
+    command(loopback(apiPorts[name]), reviewPath, [200, 202], concurrent.reviewKey, concurrent.args),
+  ));
+  assert.deepEqual(duplicates.map(({ instance }) => instance), instances);
+  assert.deepEqual(duplicates.map(({ status }) => status).sort(), [200, 202]);
+  const accepted = duplicates.find(({ status }) => status === 202);
+  const replayed = duplicates.find(({ status }) => status === 200);
+  assert.equal(accepted.body.receipt.replayed, false);
+  assert.deepEqual(replayed.body.receipt, { ...accepted.body.receipt, replayed: true });
+  const conflict = await command(loopback(apiPorts[replayed.instance]), reviewPath, 409, concurrent.reviewKey, {
+    ...concurrent.args, rationale: "Changed arguments with the original review key",
+  });
+  assert.equal(conflict.body.error, "idempotency-conflict");
+  const { body: afterConflict } = await requestJson(context, origin, concurrent.path, 200);
+  assert.equal(afterConflict.id, concurrent.id);
+  const reviewEvents = assertSavedReview(afterConflict, accepted.body.receipt);
+  assert.deepEqual(afterConflict.review, accepted.body.review);
+
   const result = {
     verdict: "haproxy-failover-check-passed",
     revision: execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim(),
-    fixture: "advanced/scenario-L", incident: opened.id, receipt: first.body.receipt,
+    fixture, incident, receipt: first.body.receipt,
     first: first.instance, survivor, failoverMilliseconds, reviewEvents: 1,
     operatorSessionSurvived: true, readsDuringWorkerOutage, workerRecovered: true, haproxyRejoined: true,
+    r5: {
+      verdict: "concurrent-review-and-key-conflict-passed", incident: concurrent.id,
+      acceptedBy: accepted.instance, replayedBy: replayed.instance, receipt: accepted.body.receipt,
+      acceptedStatus: accepted.status, replayedStatus: replayed.status, conflictStatus: conflict.status, reviewEvents,
+    },
   };
   writeFileSync(join(run, "result.json"), `${JSON.stringify(result, null, 2)}\n`);
   console.log(JSON.stringify(result, null, 2));
