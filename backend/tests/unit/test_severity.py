@@ -33,10 +33,11 @@ def test_a_page_is_sev_1(diagnose_for):
     assert result.severity.level == "SEV-1"
 
 
-def test_the_same_data_at_99_percent_pages_on_tier_two(diagnose_for, policy):
+def test_the_same_data_at_99_percent_opens_a_ticket_and_is_sev_2(diagnose_for, policy):
     result = diagnose_for("corrected/scenario-A", using=policy.with_objective("0.99"))
-    assert result.report.alert.page_tiers == (2,)
-    assert result.severity.level == "SEV-1"
+    assert result.report.alert.route == "ticket"
+    assert result.report.alert.page_tiers == ()
+    assert result.severity.level == "SEV-2"
 
 
 def test_a_ticket_level_burn_is_sev_2(diagnose_for):

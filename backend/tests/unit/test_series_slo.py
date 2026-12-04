@@ -40,13 +40,13 @@ def test_a_missing_sample_is_no_data_and_the_next_sample_carries_the_increase():
     assert [s.value for s in steps] == [None, 10, None, None, 30]
 
 
-@pytest.mark.parametrize(("early_errors", "recent_errors", "page_tiers"), [
-    (6, 6, (2,)),
-    (5, 6, ()),
-    (7, 5, ()),
+@pytest.mark.parametrize(("early_errors", "recent_errors", "fires"), [
+    (6, 6, True),
+    (5, 6, False),
+    (7, 5, False),
 ])
-def test_tier_two_pages_only_when_both_covered_windows_reach_six(
-    policy, early_errors, recent_errors, page_tiers,
+def test_tier_two_fires_only_when_both_covered_windows_reach_six(
+    policy, early_errors, recent_errors, fires,
 ):
     failures = [early_errors] * 330 + [recent_errors] * 30
     ok = [0]
@@ -55,7 +55,8 @@ def test_tier_two_pages_only_when_both_covered_windows_reach_six(
         ok.append(ok[-1] + 1_000 - errors)
         bad.append(bad[-1] + errors)
     report = from_series(edge(ok, bad), policy, info(len(failures) + 1))
-    assert report.alert.page_tiers == page_tiers
+    assert (2 in report.alert.ticket_tiers) is fires
+    assert 2 not in report.alert.page_tiers     # tier 2 records a ticket; only tier 1 pages
 
 
 def test_a_scrape_gap_is_reported_as_no_data_and_never_as_zero_or_an_error(policy):
