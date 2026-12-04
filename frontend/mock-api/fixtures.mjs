@@ -597,7 +597,7 @@ function caseA({ id, variant }) {
             { key: "eligible", label: "Eligible logical failures", numerator: 4260, denominator: 30000, unit: "requests", emphasis: "impact", note: "No exclusion removed a request in this window." },
             { key: "attempts", label: "Attempts (incl. retries)", numerator: 4351, denominator: 30091, unit: "attempts", emphasis: "neutral" },
           ],
-    logical_vs_attempts: variant === "M" ? { logical_total: 23400, logical_failed: 2100, attempts_total: 43400, attempts_failed: 10530, retries: 20000, fleet_amplification: 1.85 } : undefined,
+    logical_vs_attempts: variant === "M" ? { logical_total: 23400, logical_failed: 2100, attempts_total: 43400, attempts_failed: 10530, retries: 20000, fleet_amplification: 1.85, attempts_per_failed_request: 5.0143 } : undefined,
     exclusions: [],
     burn_tiers:
       variant === "M"
@@ -841,7 +841,7 @@ function caseD() {
           { key: "logical", label: "Logical payment failures (charged)", numerator: 1200, denominator: 30000, unit: "requests", emphasis: "impact" },
           { key: "attempts", label: "Failed attempts (not charged)", numerator: 3600, denominator: 32400, unit: "attempts", emphasis: "neutral" },
         ],
-        logical_vs_attempts: { logical_total: 30000, logical_failed: 1200, attempts_total: 32400, attempts_failed: 3600, retries: 2400, fleet_amplification: 1.08 },
+        logical_vs_attempts: { logical_total: 30000, logical_failed: 1200, attempts_total: 32400, attempts_failed: 3600, retries: 2400, fleet_amplification: 1.08, attempts_per_failed_request: 3 },
         burn_tiers: burnTiers([[18.2, 40.0], [7.1, 12.3], [2.0, 4.1], [0.7, 1.4]]),
         series: series(-30, 2, (m) => ({ error_rate: m < -6 ? 0.0005 : 0.04, retry_rate: m < -6 ? 0.01 : 0.074 })),
         annotations: [{ t: at(-6), kind: "onset", label: "onset" }],

@@ -34,10 +34,12 @@
 .nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
 .nav a {
   position: relative; display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 8px; white-space: nowrap;
-  color: var(--sidebar-ink); text-decoration: none; font-weight: 500; font-size: 13px; transition: background 0.12s, color 0.12s;
+  color: var(--sidebar-ink); text-decoration: none; font-weight: 500; font-size: 13px; transition: background 0.22s var(--ease-out), color 0.22s var(--ease-out), padding 0.22s var(--ease-out);
 }
 .nav a svg { flex: none; }
 .nav a:hover { background: var(--sidebar-hover); color: var(--sidebar-ink-strong); }
+.nav a svg { transition: transform 0.3s var(--ease-spring); }
+.nav a:hover svg { transform: translateX(2px); }
 .nav a.active { background: var(--sidebar-active); color: var(--sidebar-active-ink); font-weight: 600; }
 .nav a:focus-visible { outline: 2px solid #4ade80; outline-offset: 1px; }
 

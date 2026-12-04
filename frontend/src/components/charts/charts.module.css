@@ -58,8 +58,11 @@
 /* Stat tiles */
 .tile {
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-card);
-  padding: 18px; display: flex; flex-direction: row; align-items: flex-start; gap: 14px; min-width: 0; position: relative;
+  padding: 18px; transition: transform 0.3s var(--ease-out), box-shadow 0.3s var(--ease-out), border-color 0.25s; display: flex; flex-direction: row; align-items: flex-start; gap: 14px; min-width: 0; position: relative;
 }
+.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-hover); border-color: var(--line-strong); }
+.tileIcon { transition: transform 0.35s var(--ease-spring); }
+.tile:hover .tileIcon { transform: scale(1.08) rotate(-4deg); }
 .tileBody { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .tileIcon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; flex: none; }
 .tone_red { background: var(--red-bg); color: var(--red-ink); }

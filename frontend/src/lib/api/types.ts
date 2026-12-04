@@ -176,6 +176,8 @@ export interface Impact {
     attempts_failed: number;
     retries: number;
     fleet_amplification: number;
+    /** From the server; null when nothing failed at first try. */
+    attempts_per_failed_request?: number | null;
   };
   exclusions: Exclusion[];
   burn_tiers: BurnTier[];

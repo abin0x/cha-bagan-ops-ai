@@ -8,6 +8,7 @@ import styles from "@/features/diagnosis/diagnosis.module.css";
 import { getBackendDiagnosis } from "@/lib/api/server";
 import { dateTimeDhaka, int } from "@/lib/format";
 import type { BackendDiagnosis, EvidenceRef, FieldDelta } from "@/lib/api/types";
+import { DetailCard } from "@/components/ui/DetailCard";
 
 export const metadata: Metadata = { title: "Diagnosis" };
 
@@ -30,19 +31,9 @@ export default async function DiagnosisPage({ searchParams }: { searchParams: Pr
   const r = choice.dataset ? await getBackendDiagnosis(choice.dataset) : null;
   return (
     <div className="stack" data-testid="diagnosis-page">
-      <PageHeader
-        title="Diagnosis"
-        description="How bad it is, and what likely caused it."
-        endpoints={["GET /api/datasets/{set}/{name}/diagnosis"]}
-      />
+      <PageHeader title="Diagnosis" description="How bad it is, and what likely caused it." endpoints={["GET /api/datasets/{set}/{name}/diagnosis"]} />
       <DatasetPicker action="/diagnosis" choice={choice} />
-      {!r ? (
-        <p className="small muted">The backend lists no dataset.</p>
-      ) : r.ok ? (
-        <DiagnosisBody d={r.data} />
-      ) : (
-        <ReadFailure result={r} what={`diagnosis for ${choice.dataset}`} />
-      )}
+      {!r ? <p className="small muted">The backend lists no dataset.</p> : r.ok ? <DiagnosisBody d={r.data} /> : <ReadFailure result={r} what={`diagnosis for ${choice.dataset}`} />}
     </div>
   );
 }
@@ -95,7 +86,9 @@ function Deltas({ items, testId }: { items: FieldDelta[]; testId?: string }) {
               <td style={{ whiteSpace: "nowrap" }}>
                 <Diff from={f.previous_value} to={f.current_value} />
               </td>
-              <td className="small" style={{ overflowWrap: "anywhere" }}>{f.author ?? "unknown"}</td>
+              <td className="small" style={{ overflowWrap: "anywhere" }}>
+                {f.author ?? "unknown"}
+              </td>
               <td className="small mono">{f.mechanism}</td>
             </tr>
           ))}
@@ -130,7 +123,9 @@ function DiagnosisBody({ d }: { d: BackendDiagnosis }) {
         </section>
         <section className={styles.panel}>
           <span className={styles.label}>Indicator</span>
-          <strong className={styles.value} data-testid="diag-error-rate">{d.indicator.error_rate_text}</strong>
+          <strong className={styles.value} data-testid="diag-error-rate">
+            {d.indicator.error_rate_text}
+          </strong>
           <span className="xs muted">
             burn {d.indicator.burn.text} · {int(d.indicator.errors)} of {int(d.indicator.valid)} failed
           </span>
@@ -146,21 +141,27 @@ function DiagnosisBody({ d }: { d: BackendDiagnosis }) {
         <div className={ui.grid3}>
           <div className={ui.metric}>
             <span className={ui.metricLabel}>Failed-attempt rate</span>
-            <span className={ui.metricValue} data-testid="amp-failed-rate">{amp.failed_attempt_rate_text}</span>
+            <span className={ui.metricValue} data-testid="amp-failed-rate">
+              {amp.failed_attempt_rate_text}
+            </span>
             <span className={ui.metricFoot}>
               {int(amp.counters.failed_attempts)} failed of {int(amp.counters.attempts)} attempts
             </span>
           </div>
           <div className={ui.metric}>
             <span className={ui.metricLabel}>Attempts per failed request</span>
-            <span className={ui.metricValue} data-testid="amp-per-failed">{amp.attempts_per_failed_request === null ? "undefined" : amp.attempts_per_failed_request}</span>
+            <span className={ui.metricValue} data-testid="amp-per-failed">
+              {amp.attempts_per_failed_request === null ? "undefined" : amp.attempts_per_failed_request}
+            </span>
             <span className={ui.metricFoot}>
               {int(amp.counters.failed_first_attempts)} failed first attempts · {int(amp.counters.retries)} retries
             </span>
           </div>
           <div className={ui.metric}>
             <span className={ui.metricLabel}>Load amplification</span>
-            <span className={ui.metricValue} data-testid="amp-load">{amp.load_amplification_text}</span>
+            <span className={ui.metricValue} data-testid="amp-load">
+              {amp.load_amplification_text}
+            </span>
             <span className={ui.metricFoot}>
               {int(amp.counters.attempts)} attempts for {int(amp.counters.first_attempts)} first attempts
             </span>
@@ -172,7 +173,9 @@ function DiagnosisBody({ d }: { d: BackendDiagnosis }) {
         title="Attribution"
         subtitle={
           <span className="row" style={{ gap: 8 }}>
-            <span className="tag tag-neutral" data-testid="attr-status">{STATUS[a.status] ?? a.status}</span>
+            <span className="tag tag-neutral" data-testid="attr-status">
+              {STATUS[a.status] ?? a.status}
+            </span>
             <span className={`tag ${conf.tag}`} data-testid="attr-confidence" title={conf.note}>
               confidence: {a.confidence}
             </span>
@@ -188,55 +191,12 @@ function DiagnosisBody({ d }: { d: BackendDiagnosis }) {
               <p className="xs muted">
                 {a.cause.kind} · <span className="mono">{a.cause.object}</span> · mechanism <span className="mono">{a.cause.mechanism}</span> · scope {a.cause.scope}
               </p>
-              {a.cause.fields.length ? <Deltas items={a.cause.fields} testId="attr-fields" /> : null}
             </div>
           ) : (
             <p className="small muted" data-testid="attr-no-cause">
               No cause is named.
             </p>
           )}
-
-          {a.mechanisms.length ? (
-            <div>
-              <h3 className={styles.h3}>Active mechanisms</h3>
-              <ul className={styles.list}>
-                {a.mechanisms.map((m) => (
-                  <li key={m.id}>
-                    <span className="mono small">{m.id}</span> <span className="tag tag-neutral">{m.role}</span> <span className="xs muted">{m.kind}</span>{" "}
-                    <Evidence refs={m.evidence} dataset={d.dataset_id} />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          {a.amplifiers.length ? (
-            <div>
-              <h3 className={styles.h3}>Amplifiers</h3>
-              <Deltas items={a.amplifiers} />
-            </div>
-          ) : null}
-
-          <div className={ui.grid2}>
-            <div>
-              <h3 className={styles.h3}>Ruled out</h3>
-              {a.ruled_out.length ? (
-                <ul className={styles.list} data-testid="attr-ruled-out">
-                  {a.ruled_out.map((x) => (
-                    <li key={x.change_id}>
-                      <span className="mono small">{x.change_id}</span> <span className="small muted">{x.reason}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="xs muted">none</p>
-              )}
-            </div>
-            <div>
-              <h3 className={styles.h3}>Evidence</h3>
-              <Evidence refs={a.evidence} dataset={d.dataset_id} />
-            </div>
-          </div>
 
           {a.gaps.length || a.question ? (
             <div className="callout callout-amber small" data-testid="attr-gaps">
@@ -258,40 +218,103 @@ function DiagnosisBody({ d }: { d: BackendDiagnosis }) {
             </div>
           ) : null}
 
-          <dl className={ui.kv}>
-            <dt>Blast radius</dt>
-            <dd>{a.blast_radius ? `${int(a.blast_radius.affected)} of ${int(a.blast_radius.total)} ${a.blast_radius.unit}` : "not established"}</dd>
-            <dt>Earlier remediation</dt>
-            <dd>
-              {a.prior_remediation ? (
-                <>
-                  {a.prior_remediation.action} on <span className="mono">{a.prior_remediation.target}</span>
-                  {a.prior_remediation.applied_value ? ` → ${a.prior_remediation.applied_value}` : ""} at {dateTimeDhaka(a.prior_remediation.at, true)}: {a.prior_remediation.outcome} (error rate{" "}
-                  {a.prior_remediation.error_rate_before_text} → {a.prior_remediation.error_rate_after_text})
-                </>
-              ) : (
-                "none recorded"
-              )}
-            </dd>
-            <dt>Rollback target</dt>
-            <dd>
-              {a.rollback_target ? (
-                a.rollback_target.valid ? (
-                  <span className="tag tag-green">valid</span>
-                ) : (
-                  <>
-                    <span className="tag tag-red">not valid</span> <span className="small">{a.rollback_target.reasons.join("; ")}</span>
-                  </>
-                )
-              ) : (
-                "not checked"
-              )}
-            </dd>
-            <dt>Repeat allowed</dt>
-            <dd>{a.repeat_allowed ? "yes" : "no: an earlier attempt did not recover the service"}</dd>
-            <dt>Sources searched</dt>
-            <dd>{a.sources_searched.length ? a.sources_searched.join(", ") : "none listed"}</dd>
-          </dl>
+          <div className="detail-cards">
+            {a.cause?.fields.length ? (
+              <DetailCard title="Changed fields" icon="git" value={String(a.cause.fields.length)} hint="before → after, with author" testId="attr-changes">
+                <Deltas items={a.cause.fields} testId="attr-fields" />
+              </DetailCard>
+            ) : null}
+            {a.mechanisms.length || a.amplifiers.length ? (
+              <DetailCard title="Mechanisms" icon="layers" value={String(a.mechanisms.length)} hint="what failed, and what amplified it" testId="attr-mechanisms">
+                {a.mechanisms.length ? (
+                  <div>
+                    <h3 className={styles.h3}>Active mechanisms</h3>
+                    <ul className={styles.list}>
+                      {a.mechanisms.map((m) => (
+                        <li key={m.id}>
+                          <span className="mono small">{m.id}</span> <span className="tag tag-neutral">{m.role}</span> <span className="xs muted">{m.kind}</span>{" "}
+                          <Evidence refs={m.evidence} dataset={d.dataset_id} />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+
+                {a.amplifiers.length ? (
+                  <div>
+                    <h3 className={styles.h3}>Amplifiers</h3>
+                    <Deltas items={a.amplifiers} />
+                  </div>
+                ) : null}
+              </DetailCard>
+            ) : null}
+
+            <DetailCard title="Ruled out & evidence" icon="search" value={String(a.ruled_out.length)} hint="changes ruled out" testId="attr-ruled">
+              <div className={ui.grid2}>
+                <div>
+                  <h3 className={styles.h3}>Ruled out</h3>
+                  {a.ruled_out.length ? (
+                    <ul className={styles.list} data-testid="attr-ruled-out">
+                      {a.ruled_out.map((x) => (
+                        <li key={x.change_id}>
+                          <span className="mono small">{x.change_id}</span> <span className="small muted">{x.reason}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="xs muted">none</p>
+                  )}
+                </div>
+                <div>
+                  <h3 className={styles.h3}>Evidence</h3>
+                  <Evidence refs={a.evidence} dataset={d.dataset_id} />
+                </div>
+              </div>
+            </DetailCard>
+
+            <DetailCard
+              title="Safety checks"
+              icon="shield"
+              value={a.rollback_target ? (a.rollback_target.valid ? "rollback valid" : "rollback not valid") : "not checked"}
+              hint="blast radius, earlier fixes, repeats"
+              testId="attr-checks"
+            >
+              <dl className={ui.kv}>
+                <dt>Blast radius</dt>
+                <dd>{a.blast_radius ? `${int(a.blast_radius.affected)} of ${int(a.blast_radius.total)} ${a.blast_radius.unit}` : "not established"}</dd>
+                <dt>Earlier remediation</dt>
+                <dd>
+                  {a.prior_remediation ? (
+                    <>
+                      {a.prior_remediation.action} on <span className="mono">{a.prior_remediation.target}</span>
+                      {a.prior_remediation.applied_value ? ` → ${a.prior_remediation.applied_value}` : ""} at {dateTimeDhaka(a.prior_remediation.at, true)}: {a.prior_remediation.outcome} (error rate{" "}
+                      {a.prior_remediation.error_rate_before_text} → {a.prior_remediation.error_rate_after_text})
+                    </>
+                  ) : (
+                    "none recorded"
+                  )}
+                </dd>
+                <dt>Rollback target</dt>
+                <dd>
+                  {a.rollback_target ? (
+                    a.rollback_target.valid ? (
+                      <span className="tag tag-green">valid</span>
+                    ) : (
+                      <>
+                        <span className="tag tag-red">not valid</span> <span className="small">{a.rollback_target.reasons.join("; ")}</span>
+                      </>
+                    )
+                  ) : (
+                    "not checked"
+                  )}
+                </dd>
+                <dt>Repeat allowed</dt>
+                <dd>{a.repeat_allowed ? "yes" : "no: an earlier attempt did not recover the service"}</dd>
+                <dt>Sources searched</dt>
+                <dd>{a.sources_searched.length ? a.sources_searched.join(", ") : "none listed"}</dd>
+              </dl>
+            </DetailCard>
+          </div>
         </div>
       </Card>
 
@@ -325,29 +348,48 @@ function DiagnosisBody({ d }: { d: BackendDiagnosis }) {
               </ul>
             ) : null}
             {d.proposal.plan ? (
-              <dl className={ui.kv} data-testid="proposal-plan">
-                <dt>Ladder level</dt>
-                <dd>{d.proposal.plan.ladder_level}</dd>
-                <dt>Action</dt>
-                <dd className="mono">{d.proposal.plan.action}</dd>
-                <dt>Target</dt>
-                <dd className="mono">{d.proposal.plan.target}</dd>
+              <p className="small">
+                <strong>{d.proposal.plan.action}</strong> on <span className="mono">{d.proposal.plan.target}</span>
                 {d.proposal.plan.field ? (
                   <>
-                    <dt>Field</dt>
-                    <dd className="mono">
+                    {" "}
+                    ·{" "}
+                    <span className="mono">
                       {d.proposal.plan.field}
                       {d.proposal.plan.to_value ? ` → ${d.proposal.plan.to_value}` : ""}
-                    </dd>
+                    </span>
                   </>
                 ) : null}
-                <dt>Evidence</dt>
-                <dd className="mono small">{d.proposal.plan.evidence.join(", ") || "none"}</dd>
-                <dt>Rationale</dt>
-                <dd>{d.proposal.plan.rationale}</dd>
-                <dt>Idempotency key</dt>
-                <dd className="mono xs">{d.proposal.plan.idempotency_key}</dd>
-              </dl>
+              </p>
+            ) : null}
+            {d.proposal.plan ? (
+              <div className="detail-cards">
+                <DetailCard title="Full plan" icon="list" value={d.proposal.plan.ladder_level} hint="rationale, evidence, key" testId="proposal">
+                  <dl className={ui.kv} data-testid="proposal-plan">
+                    <dt>Ladder level</dt>
+                    <dd>{d.proposal.plan.ladder_level}</dd>
+                    <dt>Action</dt>
+                    <dd className="mono">{d.proposal.plan.action}</dd>
+                    <dt>Target</dt>
+                    <dd className="mono">{d.proposal.plan.target}</dd>
+                    {d.proposal.plan.field ? (
+                      <>
+                        <dt>Field</dt>
+                        <dd className="mono">
+                          {d.proposal.plan.field}
+                          {d.proposal.plan.to_value ? ` → ${d.proposal.plan.to_value}` : ""}
+                        </dd>
+                      </>
+                    ) : null}
+                    <dt>Evidence</dt>
+                    <dd className="mono small">{d.proposal.plan.evidence.join(", ") || "none"}</dd>
+                    <dt>Rationale</dt>
+                    <dd>{d.proposal.plan.rationale}</dd>
+                    <dt>Idempotency key</dt>
+                    <dd className="mono xs">{d.proposal.plan.idempotency_key}</dd>
+                  </dl>
+                </DetailCard>
+              </div>
             ) : null}
             <p className="xs muted">{d.proposal.note}</p>
           </div>

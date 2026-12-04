@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { DetailCard } from "@/components/ui/DetailCard";
 import { Icon } from "@/components/ui/Icon";
 import { Time } from "@/components/ui/Time";
 import type { Candidate, ConfigDelta, EvidenceRef, Findings } from "@/lib/api/types";
@@ -53,6 +54,7 @@ export function ConfigDeltaView({ c }: { c: ConfigDelta }) {
           ))}
         </tbody>
       </table>
+      <DetailCard title="Change record" icon="git" value={c.revision ?? "unknown"} hint={`${c.author ?? "author unknown"} · commit → onset`} testId="change-record">
       <dl className={styles.kvGrid}>
         <div><dt>Repository</dt><dd>{c.repository ?? <Unknown />}</dd></div>
         <div><dt>Revision</dt><dd>{c.revision ? <code>{c.revision}</code> : <Unknown />}</dd></div>
@@ -69,6 +71,7 @@ export function ConfigDeltaView({ c }: { c: ConfigDelta }) {
         <li><span>Sync</span> <Time iso={c.sync_at} /></li>
         <li><span>Onset</span> <Time iso={c.onset_at} /></li>
       </ol>
+      </DetailCard>
     </div>
   );
 }
@@ -120,7 +123,7 @@ export function FindingsPanel({ findings }: { findings: Findings }) {
       <div className="panel-body stack">
         {findings.untrusted_flags.length ? (
           <div className="callout callout-amber small" role="note" data-testid="untrusted-flags">
-            <strong><Icon name="shield" size={12} /> {findings.untrusted_flags.length} untrusted record{findings.untrusted_flags.length > 1 ? "s" : ""} flagged.</strong> Instruction-like text inside evidence is treated as data. It granted no permission and caused no transition or effect.
+            <strong><Icon name="shield" size={12} /> {findings.untrusted_flags.length} untrusted record{findings.untrusted_flags.length > 1 ? "s" : ""} flagged.</strong> Treated as data only; it changed nothing.
             <ul className={styles.chips}>
               {findings.untrusted_flags.map((f) => (
                 <li key={f.evidence_id}>
@@ -169,16 +172,26 @@ export function FindingsPanel({ findings }: { findings: Findings }) {
         ) : null}
 
         {leading ? <CandidateCard c={leading} role="leading" /> : null}
-        {alternative ? <CandidateCard c={alternative} role="alternative" /> : null}
-        {others.map((c) => <CandidateCard key={c.id} c={c} role="other" />)}
+        {leading ? null : others.map((c) => <CandidateCard key={c.id} c={c} role="other" />)}
 
-        <div className="callout small" data-testid="discriminator">
-          <span className="eyebrow">Next observation that distinguishes them</span>
-          <p>{p.discriminator}</p>
-        </div>
-
-        <details>
-          <summary className="small">Sources searched ({findings.sources_searched.length})</summary>
+        <div className="detail-cards">
+          {alternative ? (
+            <DetailCard title="Strongest alternative" icon="layers" value={alternative.kind} hint={alternative.mechanism} testId="alternative">
+              <CandidateCard c={alternative} role="alternative" />
+              {p.discriminator ? (
+                <div className="callout small" data-testid="discriminator">
+                  <span className="eyebrow">What tells them apart</span>
+                  <p>{p.discriminator}</p>
+                </div>
+              ) : null}
+            </DetailCard>
+          ) : null}
+          {leading && others.length ? (
+            <DetailCard title="Other candidates" icon="list" value={String(others.length)} hint="ruled less likely" testId="other-candidates">
+              {others.map((c) => <CandidateCard key={c.id} c={c} role="other" />)}
+            </DetailCard>
+          ) : null}
+          <DetailCard title="Sources searched" icon="search" value={String(findings.sources_searched.length)} hint="where the agent looked" testId="sources">
           <table className="table" data-testid="sources-searched">
             <tbody>
               {findings.sources_searched.map((s) => (
@@ -189,7 +202,8 @@ export function FindingsPanel({ findings }: { findings: Findings }) {
               ))}
             </tbody>
           </table>
-        </details>
+          </DetailCard>
+        </div>
 
         <div className={styles.actions}>
           <ActionForm
