@@ -1,0 +1,39 @@
+import type { NextConfig } from "next";
+
+/**
+ * Ingress note. In the full topology HAProxy is the single browser origin:
+ * pages and /_next/* go to this Next.js server, /api and /api/* go to a
+ * FastAPI replica. When the console runs without HAProxy (local development,
+ * the Playwright fixture profile), CHABAGAN_DEV_INGRESS=1 maps the same
+ * /api prefix to CHABAGAN_API_ORIGIN once, here. Rewrites are resolved at
+ * build time, so set both variables before `next build`.
+ */
+const devIngress = process.env.CHABAGAN_DEV_INGRESS !== "0";
+const apiOrigin = process.env.CHABAGAN_API_ORIGIN ?? "http://127.0.0.1:8000";
+
+const nextConfig: NextConfig = {
+  reactStrictMode: true,
+  poweredByHeader: false,
+  output: "standalone",
+  async rewrites() {
+    if (!devIngress) return [];
+    return [
+      { source: "/api", destination: `${apiOrigin}/` },
+      { source: "/api/:path*", destination: `${apiOrigin}/:path*` },
+    ];
+  },
+  async headers() {
+    return [
+      {
+        source: "/:path((?!_next/static).*)",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "same-origin" },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
+      },
+    ];
+  },
+};
+
+export default nextConfig;
