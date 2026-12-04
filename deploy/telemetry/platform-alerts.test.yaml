@@ -1,0 +1,108 @@
+rule_files: [platform-alerts.yaml]
+evaluation_interval: 2s
+
+tests:
+  - interval: 2s
+    input_series:
+      - series: 'up{job="cha-bagan-api",instance="api1"}'
+        values: '1x1 0x7 1x10'
+      - series: 'up{job="cha-bagan-api",instance="api2"}'
+        values: '1x4 0x14'
+    alert_rule_test:
+      - eval_time: 8s
+        alertname: ChaBaganCommanderUnavailable
+        exp_alerts: []
+      - eval_time: 16s
+        alertname: ChaBaganCommanderUnavailable
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: Neither commander replica can serve durable history.}
+      - eval_time: 20s
+        alertname: ChaBaganCommanderUnavailable
+        exp_alerts: []
+
+  - interval: 2s
+    input_series:
+      - series: 'cha_bagan_worker_heartbeat_timestamp_seconds{instance="api1"}'
+        values: '0x10 22+2x8'
+      - series: 'cha_bagan_worker_heartbeat_timestamp_seconds{instance="api2"}'
+        values: '0x10 22+2x8'
+      - series: 'cha_bagan_worker_stale_after_seconds{instance="api1"}'
+        values: '10x20'
+      - series: 'cha_bagan_database_ready{instance="api1"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 8s
+        alertname: ChaBaganWorkerStalled
+        exp_alerts: []
+      - eval_time: 18s
+        alertname: ChaBaganWorkerStalled
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: No fresh worker heartbeat reached the shared database.}
+      - eval_time: 24s
+        alertname: ChaBaganWorkerStalled
+        exp_alerts: []
+
+  - interval: 2s
+    input_series:
+      - series: 'cha_bagan_worker_queued_jobs{instance="api1"}'
+        values: '1x18 0x8'
+      - series: 'cha_bagan_worker_oldest_queued_timestamp_seconds{instance="api1"}'
+        values: '0x26'
+    alert_rule_test:
+      - eval_time: 28s
+        alertname: ChaBaganWorkerBacklog
+        exp_alerts: []
+      - eval_time: 36s
+        alertname: ChaBaganWorkerBacklog
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: The oldest queued job has waited more than 30 seconds.}
+      - eval_time: 42s
+        alertname: ChaBaganWorkerBacklog
+        exp_alerts: []
+
+  - interval: 2s
+    input_series:
+      - series: 'cha_bagan_controller_revisions{instance="api1",state="mismatched"}'
+        values: '0x1 1x13 0x8'
+      - series: 'cha_bagan_controller_revisions{instance="api2",state="mismatched"}'
+        values: '0x1 1x13 0x8'
+      - series: 'cha_bagan_controller_revisions{instance="api2",state="unobserved"}'
+        values: '1x24'
+    alert_rule_test:
+      - eval_time: 20s
+        alertname: ChaBaganControllerDrift
+        exp_alerts: []
+      - eval_time: 26s
+        alertname: ChaBaganControllerDrift
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: The observed controller revision still differs from the approved merge.}
+      - eval_time: 32s
+        alertname: ChaBaganControllerDrift
+        exp_alerts: []
+
+  - interval: 2s
+    input_series:
+      - series: 'cha_bagan_slo_window_breaching{instance="api1",service="payments-api",tier="1",action="page",window="short"}'
+        values: '1x15'
+      - series: 'cha_bagan_slo_window_breaching{instance="api1",service="payments-api",tier="1",action="page",window="long"}'
+        values: '0x5 1x5 stale'
+      - series: 'cha_bagan_slo_window_breaching{instance="api2",service="payments-api",tier="1",action="page",window="short"}'
+        values: '0x15'
+      - series: 'cha_bagan_slo_window_breaching{instance="api2",service="payments-api",tier="1",action="page",window="long"}'
+        values: '1x15'
+    alert_rule_test:
+      - eval_time: 10s
+        alertname: ChaBaganPairedSloBurn
+        exp_alerts: []
+      - eval_time: 20s
+        alertname: ChaBaganPairedSloBurn
+        exp_alerts:
+          - exp_labels: {service: payments-api, tier: '1', action: page}
+            exp_annotations: {summary: payments-api has breached both burn windows at tier 1.}
+      - eval_time: 28s
+        alertname: ChaBaganPairedSloBurn
+        exp_alerts: []

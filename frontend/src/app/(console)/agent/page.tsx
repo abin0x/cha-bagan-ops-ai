@@ -15,6 +15,7 @@ export default async function AgentPage() {
         description="Reasoning adapter, autonomy per action, tool allowlist and budgets. Each guard layer is proven by fault replay."
         endpoints={["GET /agent", "PUT /agent", "POST /agent/fault-replay"]}
       />
+      <a href="/operator" className="btn">Open Investigator findings and recovery proposals</a>
       {r.ok ? <AgentConsole a={r.data} /> : <ReadFailure result={r} what="agent configuration" />}
     </div>
   );

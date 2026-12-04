@@ -1,0 +1,52 @@
+extensions:
+  health_check:
+    endpoint: "${env:TELEMETRY_BIND:-127.0.0.1}:13133"
+
+receivers:
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: telemetry-probe
+          scrape_interval: 2s
+          scrape_timeout: 1s
+          static_configs:
+            - targets: ["${env:TELEMETRY_SCRAPE_TARGET:-127.0.0.1:18080}"]
+  otlp:
+    protocols:
+      http:
+        endpoint: "${env:TELEMETRY_BIND:-127.0.0.1}:4318"
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 192
+    spike_limit_mib: 48
+  batch:
+    timeout: 250ms
+
+exporters:
+  prometheus:
+    endpoint: "${env:TELEMETRY_BIND:-127.0.0.1}:8889"
+    metric_expiration: 15s
+    const_labels:
+      telemetry_path: collector
+  otlphttp/loki:
+    endpoint: "${env:TELEMETRY_LOKI_URL:-http://127.0.0.1:3100/otlp}"
+  otlphttp/tempo:
+    endpoint: "${env:TELEMETRY_TEMPO_URL:-http://127.0.0.1:4328}"
+
+service:
+  extensions: [health_check]
+  pipelines:
+    metrics:
+      receivers: [prometheus]
+      processors: [memory_limiter, batch]
+      exporters: [prometheus]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/loki]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/tempo]

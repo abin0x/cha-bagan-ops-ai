@@ -1,0 +1,44 @@
+groups:
+  - name: cha-bagan-platform
+    rules:
+      - alert: ChaBaganCommanderUnavailable
+        expr: max(up{job="cha-bagan-api"}) == 0 or max(cha_bagan_database_ready) == 0
+        for: 4s
+        labels:
+          severity: critical
+        annotations:
+          summary: Neither commander replica can serve durable history.
+      - alert: ChaBaganWorkerStalled
+        expr: |
+          (time() - max(cha_bagan_worker_heartbeat_timestamp_seconds) > max(cha_bagan_worker_stale_after_seconds))
+            and (max(cha_bagan_database_ready) == 1)
+        for: 4s
+        labels:
+          severity: warning
+        annotations:
+          summary: No fresh worker heartbeat reached the shared database.
+      - alert: ChaBaganWorkerBacklog
+        expr: |
+          (max(cha_bagan_worker_queued_jobs) > 0)
+            and (time() - max(cha_bagan_worker_oldest_queued_timestamp_seconds) > 30)
+        for: 4s
+        labels:
+          severity: warning
+        annotations:
+          summary: The oldest queued job has waited more than 30 seconds.
+      - alert: ChaBaganControllerDrift
+        expr: max(cha_bagan_controller_revisions{state="mismatched"}) > 0
+        for: 20s
+        labels:
+          severity: warning
+        annotations:
+          summary: The observed controller revision still differs from the approved merge.
+      - alert: ChaBaganPairedSloBurn
+        expr: |
+          max by (service, tier, action) (
+            (cha_bagan_slo_window_breaching{window="long"} == 1)
+              and ignoring(window) (cha_bagan_slo_window_breaching{window="short"} == 1)
+          )
+        for: 4s
+        annotations:
+          summary: '{{ $labels.service }} has breached both burn windows at tier {{ $labels.tier }}.'

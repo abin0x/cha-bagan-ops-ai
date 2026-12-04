@@ -64,9 +64,9 @@ class Part1Fixtures:
         return found
 
     def _path(self, dataset_id: str) -> Path:
-        group, _, stem = dataset_id.partition("/")
-        if not stem or "/" in stem or ".." in dataset_id or "\\" in dataset_id:
+        if dataset_id not in self.dataset_ids():
             raise UnknownDataset(dataset_id)
+        group, _, stem = dataset_id.partition("/")
         folder = self.root if group == "original" else self.root / group
         path = folder / f"{stem}{SUFFIX}"
         if not path.is_file():
@@ -130,10 +130,12 @@ class Part1Fixtures:
         ]
 
     def all_series(self, dataset_id: str, window: TimeWindow) -> Sequence[MetricSeries]:
-        """These files hold one total per series for the whole window."""
+        """A compact total becomes observable when its entire interval has closed."""
         found = []
         for raw in self._document(dataset_id).get("metric_series") or []:
             end = parse_time(raw["window_end"])
+            if parse_time(raw["window_start"]) < window.start or end > window.end:
+                continue
             found.append(
                 MetricSeries(
                     dataset_id, raw["id"], raw["name"], raw.get("labels") or {}, "window_total",
@@ -175,7 +177,10 @@ class Part1Fixtures:
         return found
 
     def spans(self, dataset_id: str, window: TimeWindow, trace_id: Optional[str] = None) -> Sequence[Span]:
-        """These files give spans no start time, so every span of the dataset is in its window."""
+        """Undated compact spans can only be attributed to the full fixture window."""
+        interval = self.info(dataset_id).window
+        if window.start > interval.start or window.end < interval.end:
+            return []
         found = []
         for raw in self._document(dataset_id).get("trace_spans") or []:
             if trace_id is not None and raw.get("trace_id") != trace_id:
@@ -194,9 +199,9 @@ class Part1Fixtures:
     def changes(self, dataset_id: str, window: TimeWindow) -> Sequence[ChangeEvent]:
         """Git revisions, and any action the platform itself is recorded as having taken.
         Oldest first. A revision is placed at its commit time, or at its sync time when
-        only that is recorded; merge and sync times are carried as attributes. A record
-        with no usable time is kept whatever the window, placed last and marked
-        `time_known: False`: it is evidence that a change exists, not of when."""
+        only that is recorded. The event range is half-open. Merge and sync attributes
+        become visible at their recorded times, including at the cutoff. Changes with
+        no usable timeline position are marked `time_known: False` and shown last."""
         timed: List[ChangeEvent] = []
         untimed: List[ChangeEvent] = []
 
@@ -209,11 +214,13 @@ class Part1Fixtures:
 
         for raw in self._document(dataset_id).get("config_revisions") or []:
             attributes = {k: v for k, v in raw.items() if k != "id" and k not in TIME_FIELDS}
-            for key in TIME_FIELDS:
-                moment = time_or_none(raw.get(key))
-                if moment is not None:
-                    attributes[key] = moment
-            place(raw["id"], "git", attributes.get("committed_at") or attributes.get("synced_at"), attributes)
+            times = {key: time_or_none(raw.get(key)) for key in TIME_FIELDS}
+            at = times["committed_at"] or times["synced_at"]
+            merged_at = times["merged_at"]
+            if at is None and merged_at is not None and merged_at > window.end:
+                continue
+            attributes.update({key: moment for key, moment in times.items() if moment is not None and moment <= window.end})
+            place(raw["id"], "git", at, attributes)
         attempt = self.raw_context(dataset_id).get("remediation_attempt")
         if attempt:
             attributes = {k: v for k, v in attempt.items() if k in ATTEMPT_FIELDS}

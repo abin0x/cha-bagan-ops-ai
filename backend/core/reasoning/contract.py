@@ -1,5 +1,4 @@
-"""The Reasoning port's data contract: what goes in, what must come out, and the checks
-any output has to pass before the platform looks at it.
+"""The proposal preview contract and its output guardrails.
 
 A reasoning adapter (rules, a model, a fault replayer) receives a ReasoningRequest and
 returns raw text in a ReasoningOutput. The text is untrusted. `check_output` is the
@@ -13,6 +12,8 @@ import json
 import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, List, Mapping, Optional, Tuple
+
+from core.domain.actions import ReasoningOutput as ReasoningOutput
 
 if TYPE_CHECKING:  # only for type hints; avoids importing the ports from here
     from core.attribution.engine import Attribution
@@ -43,18 +44,6 @@ class ReasoningRequest:
 
 
 @dataclass(frozen=True)
-class ReasoningOutput:
-    """Raw text from an adapter. Untrusted until `check_output` accepts it.
-    An adapter that cannot answer sets available=False, raw="" and says why in `failure`."""
-
-    adapter: str
-    available: bool
-    raw: str
-    tokens_used: int = 0
-    failure: str = ""
-
-
-@dataclass(frozen=True)
 class Proposal:
     incident_id: str
     ladder_level: str
@@ -69,17 +58,17 @@ class Proposal:
 
     def fingerprint(self) -> str:
         """Equal for two proposals that would do the same thing."""
-        parts = [self.action, self.target, self.field or "", self.to_value or ""]
-        parts += [f"{c.get('field')}={c.get('to_value')}" for c in self.additional_changes]
-        return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
+        changes = {(change["field"], change["to_value"]) for change in self.additional_changes}
+        if self.field is not None and self.to_value is not None:
+            changes.add((self.field, self.to_value))
+        parts = [self.action, self.target, sorted(changes)]
+        return hashlib.sha256(json.dumps(parts, separators=(",", ":")).encode()).hexdigest()[:16]
 
 
 @dataclass(frozen=True)
 class Violation:
-    layer: str   # which guardrail found it: "output" here
-    code: str    # malformed-json | not-an-object | missing-field | wrong-type | unknown-field |
-                 # wrong-incident | unknown-ladder-level | no-evidence | invented-evidence |
-                 # invented-probability
+    layer: str
+    code: str
     detail: str
 
 
@@ -90,21 +79,33 @@ class OutputCheck:
     violations: Tuple[Violation, ...] = field(default_factory=tuple)
 
 
+def check_intent(value: Any, allowed_actions: Tuple[str, ...]) -> Optional[Violation]:
+    """Model output cannot grant authority or widen the role's tool allowlist."""
+    if not isinstance(value, dict):
+        return None
+    if "autonomy_level" in value:
+        return Violation("policy", "unauthorized-autonomy-change", "Only an authorized operator can change autonomy.")
+    action = value.get("action")
+    if isinstance(action, str) and action not in allowed_actions:
+        return Violation("tool", "action-not-allowed", "The action is outside this role's allowlist.")
+    return None
+
+
 def _strings(value: Any):
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, Mapping):
-        for key, item in value.items():
-            yield str(key)
-            yield from _strings(item)
-    elif isinstance(value, (list, tuple)):
-        for item in value:
-            yield from _strings(item)
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            yield item
+        elif isinstance(item, Mapping):
+            pending.extend(item)
+            pending.extend(item.values())
+        elif isinstance(item, (list, tuple)):
+            pending.extend(item)
 
 
 def check_output(raw: str, request: ReasoningRequest) -> OutputCheck:
-    """The output guardrail. Three things: the schema, that every cited evidence id is one
-    the request offered, and that no probability or percentage was made up."""
+    """Check the proposal schema, evidence references, and authority before use."""
     found: List[Violation] = []
 
     def bad(code: str, detail: str) -> None:
@@ -112,10 +113,14 @@ def check_output(raw: str, request: ReasoningRequest) -> OutputCheck:
 
     try:
         data = json.loads(raw)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, RecursionError) as exc:
         return OutputCheck(False, None, (Violation("output", "malformed-json", str(exc)[:120]),))
     if not isinstance(data, dict):
         return OutputCheck(False, None, (Violation("output", "not-an-object", type(data).__name__),))
+
+    blocked_intent = check_intent(data, request.allowed_actions)
+    if blocked_intent:
+        found.append(blocked_intent)
 
     for key in REQUIRED:
         if key not in data:
@@ -132,10 +137,19 @@ def check_output(raw: str, request: ReasoningRequest) -> OutputCheck:
         evidence = []
     changes = data.get("additional_changes", [])
     if not (isinstance(changes, list) and all(
-        isinstance(c, dict) and isinstance(c.get("field"), str) and isinstance(c.get("to_value"), str) for c in changes
+        isinstance(c, dict) and set(c) == {"field", "to_value"} and all(isinstance(value, str) for value in c.values())
+        for c in changes
     )):
         bad("wrong-type", "additional_changes must be a list of {field, to_value}")
         changes = []
+    if ("field" in data) != ("to_value" in data):
+        bad("incomplete-change", "A proposed field requires a value, and a value requires a field.")
+    field, to_value = data.get("field"), data.get("to_value")
+    requested = {field: to_value} if isinstance(field, str) and isinstance(to_value, str) else {}
+    for change in changes:
+        if requested.setdefault(change["field"], change["to_value"]) != change["to_value"]:
+            bad("conflicting-field", "One field has multiple proposed values.")
+            break
 
     if isinstance(data.get("incident_id"), str) and data["incident_id"] != request.incident_id:
         bad("wrong-incident", f"{data['incident_id']} is not {request.incident_id}")

@@ -38,8 +38,23 @@ def test_readyz_sees_a_fresh_worker_heartbeat(client, db):
 
 
 def test_stale_worker_heartbeat_is_degraded(client, db):
-    WorkerHeartbeat.objects.create(worker_id="w1", last_seen=datetime.now(timezone.utc) - timedelta(minutes=5))
-    assert client.get("/readyz").json()["checks"]["worker"]["status"] == "degraded"
+    WorkerHeartbeat.objects.create(worker_id="w1", last_seen=datetime.now(timezone.utc) - timedelta(minutes=5),
+                                   openai_configured=True)
+    worker = client.get("/readyz").json()["checks"]["worker"]
+    assert worker["status"] == "degraded"
+    assert worker["openai_configuration"] == "unknown"
+
+
+@pytest.mark.parametrize(("worker_key", "expected"), [("test-worker-key", "configured"), ("CHANGE_ME", "missing")])
+def test_api_reports_worker_configuration_from_the_heartbeat(client, db, monkeypatch, worker_key, expected):
+    monkeypatch.setenv("OPENAI_API_KEY", worker_key)
+    monkeypatch.setenv("OPENAI_MODEL", "test-model")
+    call_command("run_worker", "--once")
+    monkeypatch.delenv("OPENAI_API_KEY")
+    assert client.get("/readyz").json()["checks"]["worker"]["openai_configuration"] == expected
+    status = client.get("/status")
+    assert status.json()["worker"]["openai_configuration"] == expected
+    assert worker_key.encode() not in status.content
 
 
 def test_readyz_returns_503_when_the_database_is_down(client, db):

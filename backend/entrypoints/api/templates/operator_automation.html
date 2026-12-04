@@ -1,0 +1,17 @@
+{% extends "operator_base.html" %}
+{% block content %}
+<h1>{% if incident_id %}Incident takeover{% else %}Platform kill switch{% endif %}</h1>
+<p>Automation is {% if control.active %}stopped{% else %}available{% endif %} for this control.</p>
+{% if incident_id and control.effective_stop and not control.active %}
+<p>The platform-wide stop also applies to this incident.</p>
+{% endif %}
+<form method="post">
+  {% csrf_token %}
+  <input type="hidden" name="version" value="{{ control.version }}">
+  <input type="hidden" name="active" value="{% if control.active %}false{% else %}true{% endif %}">
+  <label for="rationale">Reason</label>
+  <textarea id="rationale" name="rationale" required maxlength="2000"></textarea>
+  <button>{% if control.active %}Resume automation{% else %}Stop automation{% endif %}</button>
+</form>
+{% if incident_id %}<a href="{% url 'operator-incident' incident_id %}">Return to incident</a>{% endif %}
+{% endblock %}

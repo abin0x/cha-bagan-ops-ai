@@ -21,7 +21,7 @@
       "long": "6h",
       "short": "30m",
       "factor": 6,
-      "action": "ticket"
+      "action": "page"
     },
     {
       "tier": 3,

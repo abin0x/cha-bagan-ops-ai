@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Protocol, TypeVar
 
-from core.reasoning.contract import ReasoningOutput, ReasoningRequest
+from core.domain.actions import ReasoningOutput
+
+RequestT = TypeVar("RequestT", contravariant=True)
 
 
-class Reasoning(Protocol):
+class Reasoning(Protocol[RequestT]):
     """Produces a proposal as raw text. The caller validates it; nothing here is trusted.
 
     An adapter that cannot answer returns `available=False` with a reason instead of raising,
@@ -14,5 +16,5 @@ class Reasoning(Protocol):
 
     name: str
 
-    def propose(self, request: ReasoningRequest) -> ReasoningOutput:
+    def propose(self, request: RequestT) -> ReasoningOutput:
         ...

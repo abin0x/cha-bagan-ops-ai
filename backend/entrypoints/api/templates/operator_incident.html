@@ -1,0 +1,225 @@
+{% extends "operator_base.html" %}
+{% block title %}{{ incident.scope }} incident{% endblock %}
+{% block head %}{% if pending %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
+{% block content %}
+  <h1>{{ incident.scope }} incident</h1>
+  {% if incident.operator.can_takeover %}<p><a href="{% url 'operator-takeover' incident.id %}">Incident takeover</a></p>{% endif %}
+  <p class="muted">{{ incident.dataset_id }} · <code>{{ incident.id }}</code>{% if incident.investigation_mode == 'rules' %} · Rules-based fixture replay{% elif incident.investigation_mode == 'fault_replay' %} · Model fault simulation{% endif %}</p>
+  <section class="panel" aria-label="Incident impact">
+    <dl class="metrics">
+      {% if incident.impact.basis == 'series' %}
+        <div><dt>Failed requests</dt><dd>{{ incident.impact.failed }}</dd></div>
+        <div><dt>Measured requests</dt><dd>{{ incident.impact.eligible }}</dd></div>
+      {% else %}
+        <div><dt>Failed payments</dt><dd>{{ incident.impact.failed }}</dd></div>
+        <div><dt>Eligible payments</dt><dd>{{ incident.impact.eligible }}</dd></div>
+      {% endif %}
+      <div><dt>Window coverage</dt><dd>{% widthratio incident.impact.coverage 1 100 %}%</dd></div>
+      <div><dt>Task priority</dt><dd>{{ incident.priority }}</dd></div>
+      <div><dt>State</dt><dd>{{ incident.state }}</dd></div>
+    </dl>
+    <p class="muted">Evidence cutoff <time>{{ incident.cutoff }}</time></p>
+    {% if pending %}
+      <p role="status">
+        {% if incident.state == 'INVESTIGATING' %}{% if incident.investigation_mode == 'rules' %}Waiting for the rules-based diagnosis.{% elif incident.investigation_mode == 'fault_replay' %}Checking recorded model responses.{% else %}Waiting for the Investigator.{% endif %}
+        {% elif incident.state == 'PLANNING' %}Waiting for the Recovery Planner.
+        {% else %}Waiting for the recovery worker.
+        {% endif %} This view refreshes every 10 seconds.
+      </p>
+    {% endif %}
+  </section>
+
+  {% if incident.investigation_mode == 'fault_replay' %}
+    <section class="panel">
+      <h2>Model fault trajectory</h2>
+      <ul>
+        {% for event in incident.history %}
+          {% if event.type == 'fault_output_checked' %}
+            <li><code>{{ event.payload.vector }}</code> · {{ event.payload.decision }}{% for guard in event.payload.guards %} · {{ guard.layer }} <code>{{ guard.code }}</code>{% endfor %}</li>
+          {% elif event.type == 'fault_replay_escalated' %}
+            <li>Escalated to manual review · <code>{{ event.payload.reason }}</code> · {{ event.payload.checked_vectors }} checked, {{ event.payload.skipped_vectors }} after the stop, {{ event.payload.effects }} effects.</li>
+          {% endif %}
+        {% endfor %}
+      </ul>
+    </section>
+  {% elif incident.state == 'DEGRADED' %}
+    {% for event in incident.history %}{% if event.type == 'reasoning_failed' and event.payload.fallback %}
+      <section class="panel">
+        <h2>Manual review requested</h2>
+        <p>The {{ event.actor }} stopped with <code>{{ event.payload.error_code }}</code>. The saved evidence is available below.</p>
+      </section>
+    {% endif %}{% endfor %}
+  {% endif %}
+
+  {% if incident.diagnosis %}
+    {% with diagnosis=incident.diagnosis attribution=incident.diagnosis.attribution %}
+      <section class="panel">
+        <h2>Saved diagnosis</h2>
+        <dl>
+          <dt>Attribution status</dt><dd>{{ attribution.status }}</dd>
+          {% if diagnosis.severity.level %}<dt>Severity</dt><dd>{{ diagnosis.severity.level }}</dd>{% endif %}
+          <dt>Confidence</dt><dd>{{ attribution.confidence }}</dd>
+          {% if attribution.cause %}<dt>Suspected cause</dt><dd>{{ attribution.cause.object }} · {{ attribution.cause.kind }}</dd>{% endif %}
+          <dt>Availability alert</dt><dd>{{ diagnosis.alert.text }}</dd>
+          {% if diagnosis.latency %}
+            <dt>Latency alert</dt><dd>{{ diagnosis.latency.alert.text }}{% if diagnosis.latency.measured_on %} · {{ diagnosis.latency.measured_on|join:", " }}{% endif %}</dd>
+          {% endif %}
+        </dl>
+        {% if attribution.outcome_note %}<p>{{ attribution.outcome_note }}</p>{% endif %}
+        {% if attribution.candidates %}
+          <h3>Candidate changes</h3>
+          <ul>{% for change in attribution.candidates %}<li><code>{{ change.change_id }}</code> · {{ change.source }} · {{ change.summary }}</li>{% endfor %}</ul>
+        {% endif %}
+        {% if attribution.untrusted_instructions %}
+          <h3>Flagged instructions in evidence</h3>
+          <ul>{% for flag in attribution.untrusted_instructions %}<li>{{ flag.where }} · <code>{{ flag.ref.id }}</code></li>{% endfor %}</ul>
+        {% endif %}
+      </section>
+    {% endwith %}
+  {% endif %}
+
+  {% if incident.finding %}
+    <section class="panel">
+      <h2>{% if incident.investigation_mode == 'rules' %}Replay assessment{% else %}Investigator finding{% endif %} · revision {{ incident.finding_revision }}</h2>
+      <p>{{ incident.finding.summary }}</p>
+      <dl>
+        {% if incident.finding.owner %}<dt>Proposed owner</dt><dd>{{ incident.finding.owner }}</dd>{% endif %}
+        {% if incident.finding.alternative %}<dt>Alternative explanation</dt><dd>{{ incident.finding.alternative }}</dd>{% endif %}
+        {% if incident.finding.missing_evidence %}<dt>Evidence requested</dt><dd>{{ incident.finding.missing_evidence }}</dd>{% endif %}
+        <dt>Cited evidence</dt><dd>
+          {% for id in incident.finding.evidence_ids %}<a href="#evidence-{{ id }}"><code>{{ id }}</code></a> {% empty %}None cited{% endfor %}
+        </dd>
+      </dl>
+    </section>
+  {% endif %}
+
+  {% if incident.review %}
+    <section class="panel">
+      <h2>Recorded H1 review</h2>
+      <p>{{ incident.review.actor }} ({{ incident.review.role }}) submitted <strong>{{ incident.review.decision }}</strong>
+        for revision {{ incident.review.finding_revision }} at <time>{{ incident.review.reviewed_at }}</time>.</p>
+      {% if incident.review.rationale %}<p>{{ incident.review.rationale }}</p>{% endif %}
+    </section>
+  {% endif %}
+
+  {% if incident.review_advice %}
+    <section class="panel">
+      <h2>Review advice</h2>
+      {% with suggestion=incident.review_advice.suggestion %}
+        {% if suggestion %}
+          <p>Inspect the <a href="{% url 'operator-incident' incident_id=suggestion.source_incident_id %}">correction reviewed by {{ suggestion.reviewed_by }}</a> at revision {{ suggestion.source_finding_revision }} for {{ suggestion.entity }}. This replay independently shows {{ suggestion.mechanism }}.</p>
+          <p>Current evidence {% for id in suggestion.current_evidence_ids %}<a href="#evidence-{{ id }}"><code>{{ id }}</code></a> {% endfor %}</p>
+        {% else %}
+          <p>Review the current evidence.{% if not incident.review_advice.enabled %} Correction reuse was disabled for this run.{% endif %}</p>
+        {% endif %}
+      {% endwith %}
+    </section>
+  {% endif %}
+
+  {% if incident.post_incident_review %}
+    {% with draft=incident.post_incident_review %}
+      <details class="panel">
+        <summary>Post-incident review draft</summary>
+        {% if draft.finding %}<p>{{ draft.finding }}</p>{% endif %}
+        <p>{{ draft.impact.failed }} failures in {{ draft.impact.eligible }} measured requests. {{ draft.reviewed_by }} recorded the {{ draft.human_decision }} decision.</p>
+        {% if draft.unknowns %}
+          <h3>Open questions and evidence gaps</h3>
+          <ul>{% for gap in draft.unknowns %}<li>{{ gap }}</li>{% endfor %}</ul>
+        {% endif %}
+      </details>
+    {% endwith %}
+  {% endif %}
+
+  {% if incident.operator.can_review %}
+    <section class="panel">
+      <h2>H1 · Review attribution</h2>
+      {% for event in incident.history %}{% if event.actor == 'planner' and event.payload.result.status == 'needs_evidence' %}
+        <p><strong>Recovery Planner requested evidence.</strong> {{ event.payload.result.missing_evidence }}</p>
+      {% endif %}{% endfor %}
+      {% if incident.investigation_mode == 'rules' %}
+        <p>Review the cited records below. The signed review stays with this fixture replay.</p>
+      {% else %}
+        <p>Review the cited records below. Confirming or correcting this finding sends the accepted revision to the Recovery Planner.</p>
+      {% endif %}
+      <form class="stack" method="post" action="{% url 'operator-review' incident_id=incident.id %}">
+        {% csrf_token %}
+        <input type="hidden" name="idempotency_key" value="{{ key }}">
+        <input type="hidden" name="finding_revision" value="{{ incident.finding_revision }}">
+        <input type="hidden" name="evidence_digest" value="{{ incident.evidence_digest }}">
+        <label for="rationale">Review rationale</label>
+        <textarea name="rationale" id="rationale" rows="2" maxlength="2000" aria-describedby="rationale-help"></textarea>
+        <small id="rationale-help">A correction or decline requires a reason. For a decline, identify the missing evidence.</small>
+        <div class="row">
+          {% if incident.finding.status == 'finding' and not incident.review %}<button name="decision" value="confirm" type="submit">Confirm finding</button>{% endif %}
+          <button class="secondary" name="decision" value="decline" type="submit">Decline finding</button>
+        </div>
+        <details>
+          <summary>Correct the finding</summary>
+          <label for="correction">Replacement finding (JSON)</label>
+          <p class="muted">Include the owner, alternative explanation and supporting evidence IDs from this snapshot.</p>
+          <textarea class="code" id="correction" name="correction" rows="12" spellcheck="false">{{ finding_json }}</textarea>
+          <button name="decision" value="correct" type="submit">{% if incident.investigation_mode == 'rules' %}Save corrected finding{% else %}Save corrected finding and send to Planner{% endif %}</button>
+        </details>
+      </form>
+    </section>
+  {% endif %}
+
+  {% if incident.proposal %}
+    <section class="panel">
+      <h2>Saved Recovery Planner proposal</h2>
+      <p>{{ incident.proposal.summary }}</p>
+      <dl>
+        <dt>Based on finding</dt><dd>Revision {{ incident.proposal.finding_revision }}, reviewed by {{ incident.proposal.review.actor }}</dd>
+        <dt>Target</dt><dd><code>{{ incident.proposal.target }}</code></dd>
+        <dt>Expected signal</dt><dd>{{ incident.proposal.expected_signal }}</dd>
+        <dt>Recovery check</dt><dd>{{ incident.proposal.verification }}</dd>
+        <dt>Rollback</dt><dd>{{ incident.proposal.rollback }}</dd>
+        <dt>Cited evidence</dt><dd>
+          {% for id in incident.proposal.evidence_ids %}<a href="#evidence-{{ id }}"><code>{{ id }}</code></a> {% endfor %}
+        </dd>
+      </dl>
+      <h3>Proposed patch</h3>
+      <div class="scroll"><table>
+        <thead><tr><th>Repository / path</th><th>Base revision</th><th>Field</th><th>Observed</th><th>Proposed</th><th>Evidence</th></tr></thead>
+        <tbody>{% for change in incident.proposal.patch %}<tr>
+          <td><code>{{ change.repository }}/{{ change.path }}</code></td><td><code>{{ change.base_revision }}</code></td>
+          <td><code>{{ change.field }}</code></td><td><code>{{ change.from_value }}</code></td><td><code>{{ change.to_value }}</code></td>
+          <td><a href="#evidence-{{ change.change_id }}">{{ change.change_id }}</a></td>
+        </tr>{% endfor %}</tbody>
+      </table></div>
+    </section>
+  {% endif %}
+
+  {% include "operator_recovery.html" with recovery=incident.recovery operator=incident.operator %}
+
+  <section class="panel">
+    <h2>Evidence at the cutoff</h2>
+    <p class="muted">Snapshot digest <code>{{ incident.evidence_digest }}</code></p>
+    {% if incident.gaps %}
+      <h3>Evidence limits</h3>
+      <ul>{% for gap in incident.gaps %}<li>{{ gap }}</li>{% endfor %}</ul>
+    {% endif %}
+    {% for record in incident.evidence %}
+      <details class="evidence-row" id="evidence-{{ record.id }}">
+        <summary><code>{{ record.id }}</code> · {{ record.kind }}{% if record.name %} · {{ record.name }}{% elif record.field %} · {{ record.field }}{% elif record.service %} · {{ record.service }}{% endif %}</summary>
+        <dl>{% for field, value in record.items %}
+          {% if field != 'id' and field != 'kind' %}<dt>{{ field }}</dt><dd>
+            {% if field == 'labels' %}{% for label, val in value.items %}<code>{{ label }}={{ val }}</code> {% endfor %}
+            {% else %}<code>{{ value|default_if_none:"—" }}</code>{% endif %}
+          </dd>{% endif %}
+        {% endfor %}</dl>
+      </details>
+    {% endfor %}
+  </section>
+
+  <section class="panel">
+    <h2>Task history</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Agent</th><th>Input revision</th><th>Priority</th><th>Status</th><th>Attempts</th></tr></thead>
+      <tbody>{% for job in incident.jobs %}<tr>
+        <td>{% if job.task == 'planner' %}Recovery Planner{% elif job.task == 'fault_replay' %}Model fault replay{% else %}Investigator{% endif %}</td><td>{{ job.input_revision }}</td>
+        <td>{{ job.priority }}</td><td>{{ job.status }}{% if job.error_code %} · <code>{{ job.error_code }}</code>{% endif %}</td><td>{{ job.attempts }}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+{% endblock %}

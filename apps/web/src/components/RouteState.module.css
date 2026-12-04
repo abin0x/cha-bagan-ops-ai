@@ -1,0 +1,5 @@
+.panel { max-width: 740px; padding: 32px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.panel h1 { margin: 14px 0 8px; font-size: clamp(23px, 4vw, 30px); letter-spacing: -.035em; }
+.panel p { color: var(--muted); line-height: 1.5; margin: 0 0 7px; }
+.icon { display: grid; width: 42px; height: 42px; place-items: center; border-radius: 8px; color: var(--accent); background: var(--accent-soft); }
+.panel a { display: inline-block; margin-top: 14px; font-weight: 650; font-size: .9rem; text-underline-offset: 3px; }

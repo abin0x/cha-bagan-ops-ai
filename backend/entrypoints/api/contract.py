@@ -14,13 +14,16 @@ from datetime import timedelta
 from django.http import JsonResponse
 
 from adapters.fixtures.part1 import UnknownDataset
+from adapters.live_telemetry import TRACE_ID, TelemetryUnavailable
+from adapters.platform_tracing import span
 from config.container import container
 from core.decision.time_base import DecisionRefused
 from core.domain.telemetry import TimeWindow
 from core.slo.policy import PolicyError
-from entrypoints.api import presenters
+from adapters import presenters
 
 LOOK_BACK = timedelta(days=30)
+LIVE_METRIC_STALE_AFTER = timedelta(seconds=30)
 
 
 def _error(status, code, message, field):
@@ -39,7 +42,7 @@ def _dataset(request):
 
 
 def _iso(value):
-    return value.isoformat() if value is not None else None
+    return value.isoformat() if hasattr(value, "isoformat") else value
 
 
 def services(request):
@@ -67,10 +70,16 @@ def revisions(request):
         return problem
     box = container()
     info = box.metrics.describe(dataset_id)
-    window = TimeWindow(info.window.start - LOOK_BACK, info.decision_time + timedelta(seconds=1))
+    window = info.window if dataset_id.startswith("live/") else TimeWindow(
+        info.window.start - LOOK_BACK, info.decision_time + timedelta(seconds=1),
+    )
     wanted = (request.GET.get("object") or "").strip()
     items = []
-    for change in box.changes.changes(dataset_id, window):
+    try:
+        changes = box.changes.changes(dataset_id, window)
+    except TelemetryUnavailable as exc:
+        return _error(503, "telemetry-unavailable", str(exc), exc.source)
+    for change in changes:
         if change.source != "git":
             continue
         a = change.attributes
@@ -146,29 +155,70 @@ def slo(request):
             return JsonResponse(
                 {"error": "time-bases-differ", "message": str(exc), "automatic_action_allowed": False}, status=409
             )
+        except TelemetryUnavailable as exc:
+            return _error(503, "telemetry-unavailable", str(exc), exc.source)
     return JsonResponse(body)
 
 
+@span("stage.correlate")
+def _query_observations(box, dataset_id, window, trace_id):
+    failures = {}
+
+    def read(signal, query):
+        try:
+            return query()
+        except TelemetryUnavailable as exc:
+            failures[signal] = {"state": "unavailable", "source": exc.source, "message": str(exc)}
+            return ()
+
+    metrics = read("metrics", lambda: box.metrics.all_series(dataset_id, window))
+    logs = read("logs", lambda: box.logs.logs(dataset_id, window, trace_id=trace_id))
+    spans = read("traces", lambda: box.traces.spans(dataset_id, window, trace_id=trace_id))
+    return metrics, logs, spans, failures
+
+
+@span("stage.observe")
 def observations(request):
     dataset_id, problem = _dataset(request)
     if problem:
         return problem
     box = container()
     info = box.metrics.describe(dataset_id)
+    trace_id = request.GET.get("trace_id")
+    if trace_id is not None and not TRACE_ID.fullmatch(trace_id):
+        return _error(400, "invalid-field", "trace_id must be 32 lowercase hex digits", "trace_id")
+    live = dataset_id.startswith("live/")
+    window = info.window if not live else TimeWindow(
+        info.window.end - timedelta(minutes=5), info.window.end,
+    )
+    metrics, logs, spans, failures = _query_observations(box, dataset_id, window, trace_id)
     groups = Counter()
     retries, canary, shed = Counter(), Counter(), Counter()
-    rows = box.metrics.requests(dataset_id, info.window)
+    rows = box.metrics.requests(dataset_id, window)
     for row in rows:
         key = (row.route, row.service, row.outcome)
         groups[key] += 1
         retries[key] += row.attempt_number > 1
         canary[key] += row.is_canary
         shed[key] += row.mesh_rejected
+    coverage = {}
+    if live:
+        last = max((at for series in metrics for at, value in series.points if value is not None), default=None)
+        age = (window.end - last) if last is not None else None
+        metric_status = "missing" if age is None else "stale" if age > LIVE_METRIC_STALE_AFTER else "fresh"
+        coverage = {"coverage": {
+            "metrics": {"state": metric_status, "latest_sample_at": _iso(last),
+                        "age_seconds": round(age.total_seconds(), 3) if age is not None else None},
+            "logs": {"state": "observed" if logs else "unobserved"},
+            "traces": {"state": "observed" if spans else "unobserved"},
+            **failures,
+        }}
     return JsonResponse(
         {
             "dataset_id": dataset_id,
-            "window": {"start": info.window.start.isoformat(), "end": info.window.end.isoformat()},
+            "window": {"start": window.start.isoformat(), "end": window.end.isoformat()},
             "decision_time": info.decision_time.isoformat(),
+            **coverage,
             "request_rows": len(rows),
             "requests": [
                 {
@@ -182,17 +232,18 @@ def observations(request):
             "metrics": [
                 {"id": s.id, "name": s.name, "labels": dict(s.labels), "kind": s.kind,
                  "value": s.points[-1][1] if s.points else None}
-                for s in box.metrics.all_series(dataset_id, info.window)
+                for s in metrics
             ],
             "logs": [
-                {"id": l.id, "timestamp": l.timestamp.isoformat(), "service": l.service, "level": l.level,
-                 "message": l.message, "trace_id": l.trace_id, **dict(l.attributes)}
-                for l in box.logs.logs(dataset_id, info.window)
+                {**dict(l.attributes), "id": l.id, "timestamp": l.timestamp.isoformat(), "service": l.service,
+                 "level": l.level, "message": l.message, "trace_id": l.trace_id}
+                for l in logs
             ],
             "spans": [
                 {"id": s.id, "trace_id": s.trace_id, "span_id": s.span_id, "parent_span_id": s.parent_span_id,
                  "service": s.service, "span_kind": s.kind, "status_code": s.status, "attributes": dict(s.attributes)}
-                for s in box.traces.spans(dataset_id, info.window)
+                for s in spans
             ],
-        }
+        },
+        status=503 if len(failures) == 3 else 200,
     )

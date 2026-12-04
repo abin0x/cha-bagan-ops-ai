@@ -6,11 +6,11 @@ import { defineConfig, devices } from "@playwright/test";
  * request interception cannot fake them: the stub is a real HTTP process.
  * Tests share one stub and reset it, so they run serially.
  */
-const API_PORT = 8000; // must match CHABAGAN_API_ORIGIN used at build time
+const API_PORT = Number(process.env.CHABAGAN_E2E_API_PORT ?? 8000); // must match CHABAGAN_API_ORIGIN used at build time
 const WEB_PORT = Number(process.env.WEB_PORT ?? 3000);
 // Judge setup: the console against only what the Django backend serves today (no stub fallback).
 // Server-side reads follow CHABAGAN_API_ORIGIN at run time, so the same build serves both.
-const BACKEND_ONLY_API_PORT = 8001;
+const BACKEND_ONLY_API_PORT = Number(process.env.CHABAGAN_E2E_BACKEND_ONLY_API_PORT ?? 8001);
 const BACKEND_ONLY_WEB_PORT = Number(process.env.BACKEND_ONLY_WEB_PORT ?? 3001);
 
 export default defineConfig({

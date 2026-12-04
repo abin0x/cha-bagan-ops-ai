@@ -1,0 +1,28 @@
+services:
+  prometheus:
+    volumes:
+      - ./deploy/telemetry/prometheus-monitoring.yaml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/telemetry/platform-alerts.yaml:/etc/prometheus/platform-alerts.yaml:ro
+    depends_on:
+      - alertmanager
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address=
+    volumes:
+      - ./deploy/telemetry/alertmanager.yaml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    depends_on:
+      - alert-receiver
+
+  alert-receiver:
+    image: python:3.12.10-slim
+    command: ["python", "-u", "/app/receive_alerts.py"]
+    volumes:
+      - ./tools/telemetry/receive_alerts.py:/app/receive_alerts.py:ro
+
+volumes:
+  alertmanager-data:

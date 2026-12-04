@@ -277,28 +277,29 @@ def with_actions(policy, actions):
     return replace(policy, tiers=tuple(replace(t, action=actions.get(t.tier, t.action)) for t in policy.tiers))
 
 
-def test_shipped_policy_pages_on_the_fast_tier_only(policy):
-    assert {t.tier: t.action for t in policy.tiers} == {1: "page", 2: "ticket", 3: "ticket", 4: "ticket"}
+def test_shipped_policy_pages_on_the_two_fastest_tiers(policy):
+    assert {t.tier: t.action for t in policy.tiers} == {1: "page", 2: "page", 3: "ticket", 4: "ticket"}
 
 
 def test_fast_tier_firing_is_a_page(report_for):
     alert = report_for("original/scenario-A").alert
     assert alert.route == "page"
-    assert alert.page_tiers == (1,)
-    assert alert.ticket_tiers == (2, 3, 4)
+    assert alert.page_tiers == (1, 2)
+    assert alert.ticket_tiers == (3, 4)
 
 
-def test_at_99_the_same_data_moves_from_page_to_ticket(report_for, policy):
+def test_at_99_the_same_data_pages_only_on_tier_two(report_for, policy):
     alert = report_for("original/scenario-A", using=policy.with_objective("0.99")).alert
-    assert alert.route == "ticket"
-    assert alert.page_tiers == ()
-    assert alert.ticket_tiers == (2, 3, 4)
+    assert alert.route == "page"
+    assert alert.page_tiers == (2,)
+    assert alert.ticket_tiers == (3, 4)
 
 
-def test_b_original_is_below_the_page_threshold_but_still_recorded(report_for):
+def test_b_original_pages_on_tier_two_under_the_observed_history_policy(report_for):
     alert = report_for("original/scenario-B").alert
-    assert alert.route == "ticket"
-    assert alert.ticket_tiers == (2, 3, 4)
+    assert alert.route == "page"
+    assert alert.page_tiers == (2,)
+    assert alert.ticket_tiers == (3, 4)
 
 
 def test_b_corrected_raises_nothing(report_for):
@@ -308,10 +309,8 @@ def test_b_corrected_raises_nothing(report_for):
 
 
 def test_the_action_of_a_tier_is_configuration(report_for, policy):
-    paging = with_actions(policy, {2: "page"})
-    assert report_for("original/scenario-B", using=paging).alert.route == "page"
-    silent = with_actions(policy, {1: "ticket"})
-    assert report_for("original/scenario-A", using=silent).alert.route == "ticket"
+    ticket_only = with_actions(policy, {1: "ticket", 2: "ticket"})
+    assert report_for("original/scenario-A", using=ticket_only).alert.route == "ticket"
 
 
 def test_unknown_tier_action_is_rejected():

@@ -16,12 +16,17 @@ replace a clear error message with an empty one from the load balancer.
 from datetime import datetime, timedelta, timezone
 
 from django.conf import settings
-from django.db import connection
-from django.http import JsonResponse
+from django.db import DatabaseError, connection
+from django.http import HttpResponse, JsonResponse
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET
 
-from adapters.persistence.models import EventRecord, WorkerHeartbeat
 from adapters.config.store import ConfigUnavailable
+from adapters.live_telemetry import TelemetryUnavailable
+from adapters.persistence.models import EventRecord, WorkerHeartbeat
 from config.container import configuration, container
+from core.decision.time_base import TimeBasesDiffer
+from entrypoints.api import monitoring
 
 
 def _database_check():
@@ -37,15 +42,18 @@ def _database_check():
 
 def _worker_check():
     cutoff = datetime.now(timezone.utc) - timedelta(seconds=settings.WORKER_STALE_AFTER_SECONDS)
-    beats = list(WorkerHeartbeat.objects.order_by("-last_seen")[:5])
-    if not beats:
-        return {"status": "degraded", "detail": "no worker has reported in"}
-    newest = beats[0]
+    newest = WorkerHeartbeat.objects.order_by("-last_seen").first()
+    if newest is None:
+        return {"status": "degraded", "detail": "no worker has reported in", "openai_configuration": "unknown"}
     age = (datetime.now(timezone.utc) - newest.last_seen).total_seconds()
+    configuration = "unknown"
+    if newest.last_seen >= cutoff and newest.openai_configured is not None:
+        configuration = "configured" if newest.openai_configured else "missing"
     return {
         "status": "ok" if newest.last_seen >= cutoff else "degraded",
         "worker_id": newest.worker_id,
         "last_seen_seconds_ago": round(age, 1),
+        "openai_configuration": configuration,
     }
 
 
@@ -76,6 +84,31 @@ def readyz(request):
         "checks": checks,
     }
     return JsonResponse(body, status=200 if ready else 503)
+
+
+def _metrics_response(lines):
+    return HttpResponse("\n".join(lines) + "\n", content_type="text/plain; version=0.0.4; charset=utf-8")
+
+
+@never_cache
+@require_GET
+def metrics(request):
+    if _database_check()["status"] == "ok":
+        try:
+            return _metrics_response(monitoring.platform_metrics())
+        except DatabaseError:
+            connection.close()
+    return _metrics_response([monitoring.metric("database_ready", 0)])
+
+
+@never_cache
+@require_GET
+def slo_metrics(request):
+    box = container()
+    try:
+        return _metrics_response(monitoring.live_slo_metrics(box))
+    except (TelemetryUnavailable, TimeBasesDiffer):
+        return _metrics_response([monitoring.metric("slo_source_available", 0, service=box.ports.live.service)])
 
 
 def status(request):

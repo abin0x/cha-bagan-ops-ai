@@ -1,21 +1,19 @@
-# Backend API: what exists, what is planned, where the console differs
+# Backend API
 
-The backend follows the suggested API in the challenge statement (Section 11) and its error rules (Section 12). The console in `frontend/` follows the same list; its view of the contract is `frontend/docs/API_MAPPING.md` and `frontend/src/lib/api/types.ts`.
+The Django backend implements the dataset reads and the incident workflows below. The [main console mapping](../frontend/docs/API_MAPPING.md) describes its browser API. Use the [Django operator workspace](http://localhost:8080/operator) to exercise signed-in commands. The optional [fixture console](../apps/web/README.md) has its own acceptance adapter.
 
-Base: `http://localhost:8080` (HAProxy in front of two API instances). Times are ISO 8601 with an offset. Every figure is computed on the server.
+The local base URL is `http://localhost:8080`, where HAProxy balances two API instances. Timestamps use ISO 8601 with offsets. The server computes the figures.
 
 ## Paths
 
-Two groups of paths, both served by the same backend:
-
-- **Dataset paths, `/api/datasets/…`.** These exist now and stay as they are. The console's SLO page already reads them.
-- **Contract paths, `/services`, `/slo`, `/incidents/…` and the rest of Section 11.** These are added phase by phase, at the root, with no `/api` prefix. The existing SLO endpoints are kept, not moved; `GET /slo` is added beside them and returns the same figures.
+- **Dataset paths** use `/api/datasets/…`. These paths are available directly on the Django origin.
+- **Contract paths** such as `/services`, `/slo` and `/incidents` live at the backend root. In local Next.js ingress, `/api/:path*` strips one prefix at build-time configuration. The main console's dataset reads use their Django paths directly.
 
 ## Exists now
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/api/datasets` | `{datasets: [id], clock}`. Ids are `original/<name>` and `corrected/<name>`, found by listing the fixture directory |
+| GET | `/api/datasets` | Catalog and clock. Compact datasets use `original/<name>` and `corrected/<name>`. Time-series datasets use `advanced/<name>` and `variants/<name>`. The configured live profile adds a `live/<service>` entry. |
 | GET | `/api/datasets/<set>/<name>/slo` | Indicator, exclusions (removed count and the rate without each rule), four-tier ladder with both long-window readings, alert route (`page`, `ticket`, `none`), per-minute timeline, time base. `?objective=0.99` and `?as_of=<time>` re-evaluate the stored telemetry |
 | GET | `/api/datasets/<set>/<name>/services` | One entry per service in the dataset directory: `basis` (`edge_requests`, `no_edge_observations`, `internal_metrics_only`), its SLO report or `null`, and the internal metric series that name it |
 | GET | `/api/datasets/<set>/<name>/diagnosis` | Severity with reasons, alert route, attribution (cause, mechanisms, amplifiers, ruled-out changes, evidence ids, gaps, question, blast radius, prior remediation, rollback-target check), the three amplification numbers, and the Reasoning adapter's proposal with the output check. Nothing is executed |
@@ -23,75 +21,48 @@ Two groups of paths, both served by the same backend:
 | GET | `/revisions?dataset=<id>&object=<Kind/name>` | Contract path: configuration revisions with author, message, commit, merge and sync times. Errors: 400 `invalid-field`, 404 `not-found` |
 | GET | `/slo` | Contract path: objective, window, exclusion rules, ladder with the action per tier, `page_threshold`. With `?dataset=<id>` the evaluation is included; `?objective=` evaluates under another objective |
 | GET | `/observations?dataset=<id>` | Contract path: request counts by route, service and outcome (with retry, canary and shed counts), metric series, log lines, spans |
-| GET | `/` | The SLO report as a plain page. Fallback only; the console is the operator UI |
-| GET | `/healthz`, `/readyz`, `/status` | Liveness; readiness (503 only when the database is unreachable, other problems under `degraded`); adapters in use |
+| GET | `/` | Server-rendered indicator and SLO report. |
+| GET | `/healthz`, `/readyz`, `/status` | Process liveness, database readiness, degraded checks, active adapters, worker state and configuration status. |
+| GET | `/metrics`, `/metrics/slo` | Prometheus metrics for the platform and configured live SLO source. |
+| GET/POST | `/incidents` | List incidents visible to this operator, or start an investigation as an SRE with `dataset_id` and optional timezone-qualified `as_of`. Compact datasets use the hosted Investigator. Advanced and variant datasets use a rules diagnosis frozen at the selected cutoff. Select `agentic/scenario-R` to replay model guardrails against corrected Case A evidence. |
+| GET | `/incidents/{uuid}` | Snapshot, impact, priority, evidence IDs, gaps, finding, review, proposal and proposal digest, controlled recovery, jobs and event history. `investigation_mode` identifies the source. The advanced `diagnosis` appears after the worker publishes its validated result. |
+| POST | `/incidents/{uuid}/attribution` | Named H1 review. Supply `decision` (confirm, correct, decline), `finding_revision` and `evidence_digest`. Decline requires a rationale. Correct requires a rationale and a complete, supported replacement in `correction`. |
+| POST | `/incidents/{uuid}/actions` | Platform engineer releases a reviewed corrected Case A proposal to the opt-in controlled target with `plan_revision` and `plan_digest`. Queues one pull request. |
+| POST | `/incidents/{uuid}/approvals` | Platform engineer approves H2 with `decision=approve`, `stage=merge`, `pr_id`, `repository`, `target`, `plan_revision`, `base_sha`, `head_sha` and `diff_digest`. The worker requires matching CI and conditionally merges the actual Git refs. |
+| POST | `/incidents/{uuid}/verification` | On-call SRE acknowledges the independently measured verification using the displayed `verification_digest`. |
+| POST | `/incidents/{uuid}/closure` | On-call SRE closes at H3 using the acknowledged `verification_digest`. The server rechecks the applied revision, hold and budget evidence. |
+| GET | `/commands/{key}` | The original accepted command event, visible to its author while the session retains incident access. Returns `key`, `incident_id`, `command`, `event_seq`, `event_type`, `accepted_at` and an `effect_id` if the event assigned one. |
+| GET/POST | `/operator` | Signed-in Django workspace for incident creation, H1 review, controlled Git recovery and measured closure forms. Sign in at `/operator/login`. |
+| GET/POST | `/control/kill-switch` | Named SRE reads or changes the shared stop. Submit `active`, the observed `version` and a rationale. |
+| GET/POST | `/incidents/{uuid}/takeover` | Same versioned control for a single incident. |
+| POST | `/agent/fault-replay` | Starts the same audited Case R job as the incident picker, using a named SRE and idempotency key. |
 
-Errors on these paths today:
+The incident routes authenticate a named Django session (`cb_operator_session`). Send `X-CSRFToken` from the `cb_operator_csrf` cookie on JSON writes. Incident commands take an `Idempotency-Key` of up to 128 characters. First acceptance returns 202 and a receipt. An exact replay returns 200. A stale revision or conflicting key returns 409. Stop and takeover instead use the control's observed version. Access follows the server-side `sre`, `owner:<service>` and `platform` groups. The Django forms handle these values automatically.
+
+Read a receipt on either replica after a lost response. If the same operator reused the key across routes or incidents, pass `incident_id` and `command` to disambiguate. Command filters are `start`, `review`, `release`, `h2`, `acknowledgment` and `closure`. The console can use `incident` and `route` with the command's HTTP route suffix. An ambiguous lookup returns 409 `ambiguous-receipt`. A key without a visible accepted event returns 404. Add `include_attempts=1` to inspect the duplicate and conflicting attempts recorded against the accepted event.
+
+For rules investigations, the worker records `AWAITING_REVIEW` for a supported finding, `NEEDS_REVIEW` for an unresolved result, and `NO_INCIDENT` for a measured result within the objective. H1 confirmation or a supported correction records `REVIEWED` and completes the advanced workflow. The saved diagnosis retains the original rules result alongside the named decision and evidence digest.
+
+Advanced and variant runs accept the optional Boolean `reuse_prior_review` on `POST /incidents`, enabled by default. Once the Investigator finishes, `review_advice` records the operator’s review recommendation and any compatible source correction. The current citations resolve inside the current incident. Changing this setting leaves the evidence digest and underlying finding intact. Reviewed incidents expose a `post_incident_review` draft with measured impact, the human decision, known recovery observations, and open questions. [Correction replay and evaluation](learning.md)
+
+Case R saves the bounded fault vectors and the digest from `reasoning.faults_file` with the incident. Worker restarts use those saved inputs. Each committed step records the vector ID, guard decisions and cursor. The first two equivalent proposals remain held in the simulation. The third triggers the repeat limit and escalates to `NEEDS_REVIEW`, with the remaining vector count recorded. The replay produces zero remediation effects.
+
+For hosted roles, the worker admits up to three attempts within a 120-second retry window. It observes a valid `Retry-After` when the next attempt fits inside that window. Terminal failures enter `DEGRADED` with the classified failure, saved evidence, and a manual-review outcome in history. An investigator outage leaves an evidence-backed abstention open for a named operator's correction. Correcting a manual-review incident records a human decision without dispatching another model job.
+
+The controlled `recovery` projection includes the stable `effect_id`, actual Git `pr` and `diff`, H2 `grant`, `ci`, `merge`, `applied` revision, and the measured `verification`, `acknowledgment` and `closure`. Recovery is enabled for corrected Case A when configured. Historical impact comes from the fixture and post-apply measurements come from the isolated synthetic workload.
+
+## Response errors
 
 | Status | `error` | When |
 |---|---|---|
-| 400 | `bad_request` | `objective` not in (0, 1], or `as_of` not a time inside the window |
-| 404 | `unknown_dataset` | No such dataset. An unknown id is never replaced by a valid one |
-| 409 | `time_bases_differ` | The platform clock and the telemetry are more than the allowed skew apart. Body carries `automatic_action_allowed: false` |
+| 400 / 422 | `bad_request`, `invalid-field` | Invalid read input or command payload. |
+| 401 / 403 | `authentication-required`, `forbidden` | Missing named session, insufficient role or CSRF rejection. Django's CSRF middleware may return an HTML response. |
+| 404 | `unknown_dataset`, `unknown-dataset`, `not-found` | Missing dataset or a resource outside the operator's scope. |
+| 409 | `time_bases_differ`, `stale-revision`, `idempotency-conflict`, `invalid-transition`, `verification-missing`, `automation-paused` | Time, state, revision, receipt, recovery or control conflict. |
+| 503 | `configuration-unavailable`, `telemetry-unavailable` | A required configuration or signal is unavailable. |
 
-## Planned
+The `time_bases_differ` response from a dataset SLO endpoint reports `automatic_action_allowed: false`. With a last valid configuration available, the backend continues to serve it after rejecting a change. See `/status` for file-level detail and `/readyz` for degraded configuration status.
 
-| Phase | Method and path | Notes |
-|---|---|---|
-| 4 | `GET /incidents`, `GET /incidents/{id}` | From the event store: indicator, attribution, evidence, blast radius, history |
-| 4 | `POST /incidents/{id}/attribution`, `PATCH /incidents/{id}` | Confirm, correct, decline; severity change; back to review |
-| 4 | `GET /history`, `GET /history/{entity_id}` | The append-only event stream |
-| 5 | `POST /incidents/{id}/plans`, `POST /incidents/{id}/approvals` | Plan from the recovery ladder; guard results; approve, reject, escalate |
-| 6 | `POST /incidents/{id}/actions`, `/verification`, `/closure` | Idempotent execution; two verification records; closure |
-| 6 | `GET /commands/{key}` | Outcome of an earlier command, for a lost response |
-| 7 | `GET /session`, `POST /session/demo`, `POST /control/kill-switch`, `GET /overview`, `GET /platform-health` | Role switch, kill switch, console landing data |
-| 8 | `GET/PUT /agent`, `POST /agent/fault-replay` | Built by the agent work stream on top of the Reasoning port |
-| 9 | `PUT /slo`, `GET /replays…` | Recorded SLO change; replay runs |
+## Main console integration
 
-Until a contract path exists it returns 404. The console must show that as unavailable, never fall back to its own stub data.
-
-## Errors on the contract paths
-
-Body: `{"error": "<code>", "message": "…", "detail": "…", …context}`. Validation order: field presence and type, identifier resolution, idempotency, authorisation and approval, state.
-
-The backend uses the console's codes. The statement's table has **four** different 409 rows, each with its own code:
-
-| Status | `error` | Context fields |
-|---|---|---|
-| 400 / 422 | `invalid-json`, `invalid-field` | `field` |
-| 404 | `not-found` | `field` |
-| 403 | `forbidden` | `required` |
-| 409 | `approval-missing` | `approver_role`, `prior_state` |
-| 409 | `invalid-transition` | `current_status` |
-| 409 | `human-change-recent` | `human_change` (principal, time, age), `prior_state` |
-| 409 | `verification-missing` | `current_status` |
-| 409 | `controller-conflict`, `kill-switch`, `stale-revision`, `idempotency-conflict`, `time-bases-differ` | per code |
-| 200 | (replay of an applied action) | `replayed: true`, the original `effect_id` |
-| 503 | `source-unavailable` | which source; the input is preserved |
-
-A request refused for more than one reason carries every reason in `reasons: [{error, …}]`; `error` is the first by validation order. A refused request is not stored under its idempotency key, so the same key succeeds once the reason is gone.
-
-## Where the console's contract differs from what the backend returns
-
-| # | Console | Backend | Who changes |
-|---|---|---|---|
-| 1 | README says "the three distinct 409s" | Four named 409 cases, as in the console's own `API_MAPPING.md` table | Console README wording |
-| 2 | Files and stub speak of FastAPI | The backend is Django with Django REST Framework | Console wording |
-| 3 | Browser calls `/api/<route>` and expects the prefix stripped once | Contract paths live at the root; dataset paths keep their own `/api/datasets` prefix | Routing is settled when HAProxy gets the console (Phase 7) |
-| 4 | `?scenario=A` and `ScenarioRef {id, title, reading}`; `SloView.scenario.corrections` | Datasets are addressed by id (`corrected/scenario-A`). Scenario letter, title, reading and correction notes are answer hints and are dropped where a fixture is read; the backend will not return them | Console: use `dataset_id`; drop those fields |
-| 5 | `SourceProfile`: `official-corrected`, `legacy`, `team-generated`, `live` | Datasets come in sets named after their folder (`original`, `corrected`); a field `source` will say `fixture` or `live` | Console maps the set name |
-| 6 | `BurnTier.disposition`: `firing`, `clear`, `short-only`, `low-traffic`, `insufficient-history` | Tier `state`: `firing`, `quiet`, `no_data`, `undefined`, with both window burns and the coverage, so `short-only` can be derived from the two numbers | Console maps |
-| 7 | `BurnTier.comparator` fixed to `">="` | `comparison` comes from configuration and may be `">"` | Console type |
-| 8 | `BurnTier.route`: `page` or `ticket` per tier | Tier `action` (`page`, `ticket`) plus one `alert.route` for the whole ladder (`page`, `ticket`, `none`) | None; both present |
-| 9 | `Exclusion.rate_without {numerator, denominator}` | `without {valid, errors, error_rate, burn}` | Console maps |
-| 10 | `SloView.amplification {attempts, attempt_errors, user_requests, factor, internal_error_rate}`: one factor | Three separate numbers: failed-attempt rate, attempts per failed request, load amplification, each with the counters it came from | Console shows three |
-| 11 | `Impact.distinct_users.count` | Always `null`: the telemetry has no user identifier. Request counts are given instead | None |
-| 12 | `Impact.budget.remaining_fraction`, `SloView.budget` over 30 days | Not returned from five minutes of data; the coverage and the assumption are returned instead | Console shows unknown |
-| 13 | `Findings.proposal.source`: `model`, `rules`, `none` | The Reasoning adapter name: `rules`, `fault`, later `llm`, plus `degraded` text when a model is configured but not available | Console maps `llm` to `model` |
-| 14 | No probability field (good) | None is returned. Confidence is a class (`established`, `probable`, `possible`, `unknown`) with the evidence behind it | Console may show the class |
-| 15 | `Revision.scenarios` | Not returned (answer hint). `dataset_id` is | Console |
-| 16 | Demo actors with fixed names | Roles only; see the note to the console owner | Console |
-
-## Not part of this stack
-
-`frontend/dev-api` is a stand-in the console uses when no backend is running. Nothing in `docker-compose.yml`, the backend or its tests reads from it or calls it.
+The local mock API serves the full Next.js UI walkthrough from sample state. When configured for Django, the main console can read SLOs, diagnoses, observations, services, revisions and platform probes. Use the Django workspace for the authenticated incident workflow and its effective permissions. The mock API also supplies demo session, overview, aggregate history, agent settings and replay screens whose Django contracts are still incomplete. Missing Django paths surface as unavailable in the console. See the [main console README](../frontend/README.md) for both modes and the [architecture notes](architecture/README.md) for design proposals.

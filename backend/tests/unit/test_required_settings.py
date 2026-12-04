@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from config.env import MissingSetting, load_env_file, required
+from config.env import MissingSetting, load_env_file, required, worker_openai_settings
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPLETE = {"DJANGO_SECRET_KEY": "k", "DB_NAME": "n", "DB_USER": "u", "DB_PASSWORD": "p"}
@@ -67,3 +67,31 @@ def test_no_fallback_secret_is_written_in_settings_or_compose():
         assert "local-development-only" not in text
         assert ":-chabagan" not in text
         assert '"chabagan"' not in text
+
+
+def test_only_worker_reads_openai_file_settings(tmp_path, monkeypatch):
+    path = tmp_path / ".env"
+    path.write_text('OPENAI_API_KEY="test-file-key"\nOPENAI_MODEL=test-file-model\nOPENAI_SERVICE_TIER=fast\n',
+                    encoding="utf-8-sig")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
+    monkeypatch.delenv("OPENAI_SERVICE_TIER", raising=False)
+    load_env_file(path)
+    assert worker_openai_settings(path) == ("test-file-key", "test-file-model", "fast")
+    assert "OPENAI_SERVICE_TIER" not in os.environ
+    assert "OPENAI_API_KEY" not in os.environ and "OPENAI_MODEL" not in os.environ
+    monkeypatch.setenv("OPENAI_API_KEY", "test-env-key")
+    monkeypatch.setenv("OPENAI_SERVICE_TIER", "default")
+    assert worker_openai_settings(path) == ("test-env-key", "test-file-model", "default")
+    monkeypatch.setenv("OPENAI_API_KEY", "")
+    monkeypatch.setenv("OPENAI_SERVICE_TIER", "")
+    assert worker_openai_settings(path) == ("", "test-file-model", "")
+
+
+def test_legacy_worker_env_inherits_project_service_tier(tmp_path, monkeypatch):
+    path = tmp_path / ".env"
+    path.write_text("OPENAI_MODEL=test-file-model\n", encoding="utf-8")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-env-key")
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
+    monkeypatch.delenv("OPENAI_SERVICE_TIER", raising=False)
+    assert worker_openai_settings(path) == ("test-env-key", "test-file-model", "")

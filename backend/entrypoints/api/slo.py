@@ -13,12 +13,13 @@ from datetime import datetime
 from django.http import JsonResponse
 from django.shortcuts import render
 
+from adapters import presenters
 from adapters.fixtures.part1 import UnknownDataset
+from adapters.live_telemetry import TelemetryUnavailable
 from config.container import container
 from core.decision.time_base import DecisionRefused
 from core.reasoning.contract import build_request, check_output
 from core.slo.policy import PolicyError
-from entrypoints.api import presenters
 
 
 class BadRequest(ValueError):
@@ -57,6 +58,10 @@ def _refusal(exc):
     }
 
 
+def _unavailable(exc):
+    return JsonResponse({"error": "telemetry-unavailable", "message": str(exc), "source": exc.source}, status=503)
+
+
 def datasets(request):
     box = container()
     return JsonResponse({"datasets": list(box.metrics.datasets()), "clock": box.ports.clock})
@@ -71,6 +76,8 @@ def dataset_slo(request, group, name):
         return JsonResponse({"error": "bad_request", "message": str(exc)}, status=400)
     except DecisionRefused as exc:
         return JsonResponse(_refusal(exc), status=409)
+    except TelemetryUnavailable as exc:
+        return _unavailable(exc)
     return JsonResponse(presenters.evaluation(result))
 
 
@@ -100,6 +107,8 @@ def page(request):
             context["problem"], status = str(exc), 400
         except DecisionRefused as exc:
             context["refusal"], status = _refusal(exc), 409
+        except TelemetryUnavailable as exc:
+            context["problem"], status = str(exc), 503
     return render(request, "indicator.html", context, status=status)
 
 
@@ -110,6 +119,8 @@ def dataset_services(request, group, name):
         return JsonResponse({"error": "unknown_dataset", "message": f"no dataset {group}/{name}"}, status=404)
     except DecisionRefused as exc:
         return JsonResponse(_refusal(exc), status=409)
+    except TelemetryUnavailable as exc:
+        return _unavailable(exc)
     return JsonResponse({"dataset_id": f"{group}/{name}", "services": [presenters.service_slo(i) for i in result]})
 
 
@@ -117,14 +128,16 @@ def dataset_diagnosis(request, group, name):
     dataset_id = f"{group}/{name}"
     box = container()
     try:
-        result = box.diagnose(dataset_id)
+        bundle, result = box.diagnosis_snapshot(dataset_id)
     except UnknownDataset:
         return JsonResponse({"error": "unknown_dataset", "message": f"no dataset {dataset_id}"}, status=404)
     except DecisionRefused as exc:
         return JsonResponse(_refusal(exc), status=409)
+    except TelemetryUnavailable as exc:
+        return _unavailable(exc)
     proposal = None
     if result.attribution.status != "NO_FAILURE" and result.attribution.evidence:
-        untrusted = tuple(line.message for line in box.logs.logs(dataset_id, box.metrics.describe(dataset_id).window))
+        untrusted = tuple(line.message for line in bundle.logs)
         ask = build_request(f"DIAG:{dataset_id}", result.attribution, box.ports.allowed_actions, untrusted)
         output = box.reasoning.propose(ask)
         check = check_output(output.raw, ask) if output.available else None

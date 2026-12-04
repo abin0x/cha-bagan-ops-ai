@@ -1,7 +1,7 @@
 """Composition root: the one place that knows which adapter serves which port."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -17,12 +17,16 @@ from adapters.config.store import ConfigStore
 from adapters.fixtures.catalog import FixtureCatalog
 from adapters.fixtures.part1 import Part1Fixtures
 from adapters.fixtures.part2 import Part2Fixtures
+from adapters.live_telemetry import LiveTelemetry
+from adapters.persistence.event_store import MemoryAuditStore, PostgresAuditStore
+from adapters.platform_tracing import span
 from adapters.reasoning.fault import FaultReasoning
 from adapters.reasoning.rules import RulesReasoning
-from adapters.persistence.event_store import MemoryAuditStore, PostgresAuditStore
+from core.attribution.evidence import Bundle
 from core.ports import AuditStore, ChangeEventSource, Clock, LogQuery, MetricsQuery, Reasoning, TraceQuery
+from core.reasoning.contract import ReasoningRequest
 from core.slo.policy import SloPolicy
-from core.usecases.diagnose import Diagnosis, diagnose
+from core.usecases.diagnose import Diagnosis, diagnosis_snapshot
 from core.usecases.slo import SloEvaluation, evaluate_dataset, evaluate_services
 
 
@@ -39,11 +43,12 @@ class Container:
     ports: PortsConfig
     clock: Clock
     audit_store: AuditStore
+    compact_fixtures: Part1Fixtures
     metrics: MetricsQuery
     changes: ChangeEventSource
     logs: LogQuery
     traces: TraceQuery
-    reasoning: Reasoning
+    reasoning: Reasoning[ReasoningRequest]
 
     def slo_policy(self) -> SloPolicy:
         """Read on every call, so an edited policy file applies to the next evaluation.
@@ -53,34 +58,51 @@ class Container:
     def mechanisms(self):
         return configuration.get("mechanisms")
 
+    def decision_clock(self, at: datetime, dataset_id: str = "") -> Clock:
+        """The cached container can serve overlapping replays at different cutoffs."""
+        if self.ports.live and dataset_id == f"live/{self.ports.live.service}":
+            return SystemClock()
+        return FixtureClock(at) if isinstance(self.clock, FixtureClock) else self.clock
+
+    def decision_policy(self, dataset_id: str, policy: SloPolicy | None = None) -> SloPolicy:
+        policy = policy or self.slo_policy()
+        if self.ports.live and dataset_id == f"live/{self.ports.live.service}":
+            return replace(policy, long_window_history="covered_v1")
+        return policy
+
     def evaluate_slo(
         self, dataset_id: str, policy: Optional[SloPolicy] = None, as_of: Optional[datetime] = None
     ) -> SloEvaluation:
         dataset = self.metrics.describe(dataset_id)
         if as_of is not None and not (dataset.window.start <= as_of <= dataset.decision_time):
             raise ValueError("as_of must lie inside the telemetry window")
-        if isinstance(self.clock, FixtureClock):
-            # A replay clock stands at the position of the telemetry being replayed.
-            self.clock.set(as_of or dataset.decision_time)
         return evaluate_dataset(
-            self.metrics, self.clock, policy or self.slo_policy(), dataset_id, self.ports.max_clock_skew, as_of
+            self.metrics, self.decision_clock(as_of or dataset.decision_time, dataset_id),
+            self.decision_policy(dataset_id, policy),
+            dataset_id, self.ports.max_clock_skew, as_of
         )
 
-    def diagnose(self, dataset_id: str, policy: Optional[SloPolicy] = None) -> Diagnosis:
+    def diagnose(
+        self, dataset_id: str, policy: Optional[SloPolicy] = None, *, as_of: Optional[datetime] = None,
+    ) -> Diagnosis:
+        return self.diagnosis_snapshot(dataset_id, policy, as_of=as_of)[1]
+
+    @span("stage.attribute")
+    def diagnosis_snapshot(
+        self, dataset_id: str, policy: Optional[SloPolicy] = None, *, as_of: Optional[datetime] = None,
+    ) -> tuple[Bundle, Diagnosis]:
         dataset = self.metrics.describe(dataset_id)
-        if isinstance(self.clock, FixtureClock):
-            self.clock.set(dataset.decision_time)
-        return diagnose(
-            self.metrics, self.logs, self.traces, self.changes, self.clock, policy or self.slo_policy(),
-            self.mechanisms(), dataset_id, self.ports.max_clock_skew,
+        clock = self.decision_clock(as_of or dataset.decision_time, dataset_id)
+        return diagnosis_snapshot(
+            self.metrics, self.logs, self.traces, self.changes, clock, self.decision_policy(dataset_id, policy),
+            self.mechanisms(), dataset_id, self.ports.max_clock_skew, as_of=as_of,
         )
 
     def evaluate_service_slos(self, dataset_id: str):
         dataset = self.metrics.describe(dataset_id)
-        if isinstance(self.clock, FixtureClock):
-            self.clock.set(dataset.decision_time)
         return evaluate_services(
-            self.metrics, self.clock, configuration.get("slo").source, dataset_id, self.ports.max_clock_skew
+            self.metrics, self.decision_clock(dataset.decision_time, dataset_id), configuration.get("slo").source,
+            dataset_id, self.ports.max_clock_skew,
         )
 
 
@@ -89,15 +111,19 @@ def build(ports: PortsConfig) -> Container:
     audit_store = MemoryAuditStore() if ports.audit_store == "memory" else PostgresAuditStore()
     root = Path(ports.fixtures_root)
     root = root if root.is_absolute() else settings.BASE_DIR / root
-    metrics = FixtureCatalog([Part1Fixtures(root), Part2Fixtures(root)])
+    compact_fixtures = Part1Fixtures(root)
+    readers = [compact_fixtures, Part2Fixtures(root)]
+    if ports.live:
+        readers.append(LiveTelemetry(ports.live, SystemClock()))
+    metrics = FixtureCatalog(readers)
     faults = Path(ports.faults_file)
     reasoning = (
         FaultReasoning(faults if faults.is_absolute() else settings.BASE_DIR / faults)
         if ports.reasoning == "fault" else RulesReasoning()
     )
     return Container(
-        ports=ports, clock=clock, audit_store=audit_store, metrics=metrics, changes=metrics, logs=metrics,
-        traces=metrics, reasoning=reasoning,
+        ports=ports, clock=clock, audit_store=audit_store, compact_fixtures=compact_fixtures, metrics=metrics,
+        changes=metrics, logs=metrics, traces=metrics, reasoning=reasoning,
     )
 
 

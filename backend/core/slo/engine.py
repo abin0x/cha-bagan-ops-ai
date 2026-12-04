@@ -156,19 +156,29 @@ Sample = Tuple[datetime, int, int]
 def _window(
     samples: Sequence[Sample], length: timedelta, decision: datetime,
     data_start: datetime, data_end: datetime, budget: Fraction, history: str,
+    min_requests: int, sample_step: Optional[timedelta],
 ) -> WindowBurn:
     start = decision - length
     valid = errors = 0
+    occupied = set()
     for moment, good_and_bad, bad in samples:
         if start <= moment < decision:
             valid += good_and_bad
             errors += bad
+            if sample_step:
+                occupied.add((moment - start) // sample_step)
     covered = max(min(decision, data_end) - max(start, data_start), timedelta(0))
+    if history == "covered_v1" and sample_step:
+        covered = min(covered, len(occupied) * sample_step)
     coverage = Fraction(covered // timedelta(microseconds=1), length // timedelta(microseconds=1))
     observed = burn_of(errors, valid, budget)
     clean = observed.value * coverage if observed.defined else None
     if history == "clean_prior" and observed.defined:
         decisive = Burn(clean, "ok")
+    elif history == "covered_v1" and coverage < 1:
+        decisive = Burn(None, "insufficient_coverage")
+    elif history == "covered_v1" and valid < min_requests:
+        decisive = Burn(None, "low_traffic")
     else:
         decisive = observed
     return WindowBurn(length, covered, coverage, valid, errors, observed.value, clean, decisive)
@@ -177,13 +187,14 @@ def _window(
 def ladder(
     samples: Sequence[Sample], tiers: Sequence[Tier], decision: datetime, data_start: datetime,
     data_end: datetime, budget: Fraction, history: str, comparison: str,
+    *, min_requests: int = 20, sample_step: Optional[timedelta] = None,
 ) -> Tuple[TierResult, ...]:
     """Each tier is judged on its own two windows."""
     return tuple(
         _tier(
             tier,
-            _window(samples, tier.long, decision, data_start, data_end, budget, history),
-            _window(samples, tier.short, decision, data_start, data_end, budget, history),
+            _window(samples, tier.long, decision, data_start, data_end, budget, history, min_requests, sample_step),
+            _window(samples, tier.short, decision, data_start, data_end, budget, history, min_requests, sample_step),
             comparison,
         )
         for tier in tiers
@@ -196,7 +207,7 @@ def _compare(value: Fraction, factor: Fraction, comparison: str) -> bool:
 
 def _tier(tier: Tier, long: WindowBurn, short: WindowBurn, comparison: str) -> TierResult:
     statuses = {long.decisive.status, short.decisive.status}
-    if "no_requests" in statuses:
+    if statuses & {"no_requests", "insufficient_coverage", "low_traffic"}:
         state = "no_data"
     elif "no_budget" in statuses:
         state = "undefined"
@@ -285,7 +296,7 @@ def evaluate(
     samples = [(moment, counts[0], counts[1]) for moment, counts in kept.items()]
     tiers = ladder(
         samples, policy.tiers, decision, data_start, data_end, policy.budget, policy.long_window_history,
-        policy.comparison,
+        policy.comparison, min_requests=policy.min_window_requests,
     )
 
     timeline = tuple(

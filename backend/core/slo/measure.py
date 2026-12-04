@@ -15,7 +15,7 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from core.domain.dataset import DatasetInfo
 from core.domain.events import require_aware
-from core.domain.telemetry import MetricSeries
+from core.domain.telemetry import MetricSeries, RequestObservation
 from core.ports import MetricsQuery
 from core.slo.engine import (
     Alert, Bucket, ExclusionCount, Sample, SloReport, TierResult, alert_of, burn_of, evaluate, ladder, rate_of,
@@ -109,6 +109,8 @@ def from_series(
     tiers = ladder(
         samples, policy.tiers, decision, dataset.window.start, dataset.window.end, policy.budget,
         policy.long_window_history, policy.comparison,
+        min_requests=policy.min_window_requests,
+        sample_step=policy.timeline_bucket if policy.long_window_history == "covered_v1" else None,
     )
     shown_from = decision - policy.timeline_span
     timeline = tuple(
@@ -130,10 +132,15 @@ def measure(
     metrics: MetricsQuery, policy: SloPolicy, dataset: DatasetInfo, as_of: Optional[datetime] = None
 ) -> SloReport:
     rows = metrics.requests(dataset.dataset_id, dataset.window)
-    if rows:
-        return evaluate(rows, policy, dataset, as_of=as_of)
-    series = metrics.all_series(dataset.dataset_id, dataset.window)
-    if any(item.kind == "counter" for item in series):
+    series = () if rows else metrics.all_series(dataset.dataset_id, dataset.window)
+    return measure_observations(rows, series, policy, dataset, as_of)
+
+
+def measure_observations(
+    rows: Sequence[RequestObservation], series: Sequence[MetricSeries], policy: SloPolicy,
+    dataset: DatasetInfo, as_of: Optional[datetime] = None,
+) -> SloReport:
+    if not rows and any(item.kind == "counter" for item in series):
         return from_series(series, policy, dataset, as_of)
     return evaluate(rows, policy, dataset, as_of=as_of)
 
@@ -199,6 +206,8 @@ def latency_from_series(
     results = ladder(
         samples, tiers, decision, dataset.window.start, dataset.window.end, spec.budget,
         policy.long_window_history, policy.comparison,
+        min_requests=policy.min_window_requests,
+        sample_step=policy.timeline_bucket if policy.long_window_history == "covered_v1" else None,
     )
     longest = max((t.long for t in tiers), default=None)
     recent = [s for s in samples if longest is None or s[0] >= decision - longest]

@@ -757,7 +757,7 @@ export interface BackendDatasets {
 
 export interface BackendBurn {
   value: number | null;
-  status: "ok" | "no_requests" | "no_budget";
+  status: "ok" | "no_requests" | "no_budget" | "insufficient_coverage" | "low_traffic";
   text: string;
 }
 
@@ -800,7 +800,7 @@ export interface BackendSlo {
   }[];
   ladder: {
     comparison: string;
-    long_window_history: "observed" | "clean_prior";
+    long_window_history: "observed" | "clean_prior" | "covered_v1";
     long_window_history_text: string;
     firing: number[];
     /** Added by the backend in “Page on tier 1 only”; optional for older backends. */

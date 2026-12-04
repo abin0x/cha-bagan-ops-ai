@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
  * backend does not serve yet must say so; nothing may be filled in from elsewhere.
  */
 const WEB = `http://localhost:${process.env.BACKEND_ONLY_WEB_PORT ?? 3001}`;
-const API = "http://127.0.0.1:8001";
+const API = `http://127.0.0.1:${process.env.CHABAGAN_E2E_BACKEND_ONLY_API_PORT ?? 8001}`;
 
 test("without a session endpoint the console runs read-only and lands on a served page", async ({ page }) => {
   await page.goto(`${WEB}/`);

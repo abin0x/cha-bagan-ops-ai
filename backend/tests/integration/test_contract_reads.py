@@ -48,8 +48,8 @@ def test_unknown_dataset_is_a_404(client):
 def test_slo_returns_the_policy_and_the_page_threshold(client):
     body = client.get("/slo").json()
     assert body["objective"] == 0.999
-    assert [t["action"] for t in body["ladder"]] == ["page", "ticket", "ticket", "ticket"]
-    assert body["page_threshold"] == 14.4
+    assert [t["action"] for t in body["ladder"]] == ["page", "page", "ticket", "ticket"]
+    assert body["page_threshold"] == 6
     assert {r["id"] for r in body["exclusions"]} == {"canary-route", "mesh-local-rate-limit", "retried-attempt"}
     assert body["evaluation"] is None
 

@@ -1,5 +1,6 @@
 """The indicator from counters: resets, missing scrapes, and what cannot be applied."""
 from datetime import datetime, timedelta
+from dataclasses import replace
 
 import pytest
 
@@ -39,6 +40,24 @@ def test_a_missing_sample_is_no_data_and_the_next_sample_carries_the_increase():
     assert [s.value for s in steps] == [None, 10, None, None, 30]
 
 
+@pytest.mark.parametrize(("early_errors", "recent_errors", "page_tiers"), [
+    (6, 6, (2,)),
+    (5, 6, ()),
+    (7, 5, ()),
+])
+def test_tier_two_pages_only_when_both_covered_windows_reach_six(
+    policy, early_errors, recent_errors, page_tiers,
+):
+    failures = [early_errors] * 330 + [recent_errors] * 30
+    ok = [0]
+    bad = [0]
+    for errors in failures:
+        ok.append(ok[-1] + 1_000 - errors)
+        bad.append(bad[-1] + errors)
+    report = from_series(edge(ok, bad), policy, info(len(failures) + 1))
+    assert report.alert.page_tiers == page_tiers
+
+
 def test_a_scrape_gap_is_reported_as_no_data_and_never_as_zero_or_an_error(policy):
     ok = [0, 100, 200, None, None, 500, 600]
     bad = [0, 1, 2, None, None, 5, 6]
@@ -47,6 +66,25 @@ def test_a_scrape_gap_is_reported_as_no_data_and_never_as_zero_or_an_error(polic
     assert report.no_data_steps == 2
     assert report.valid == 606 and report.errors == 6
     assert any("no sample" in note and "never as zero" in note for note in report.notes)
+
+
+def test_the_covered_policy_requires_samples_and_traffic_in_each_window(policy):
+    strict = replace(policy, long_window_history="covered_v1")
+    ok = [0] + [999 * step for step in range(1, 361)]
+    bad = list(range(361))
+    complete = from_series(edge(ok, bad), strict, info(361))
+    assert complete.tiers[1].state == "quiet"
+    assert complete.tiers[1].long.coverage == complete.tiers[1].short.coverage == 1
+
+    ok[350] = bad[350] = None
+    missing = from_series(edge(ok, bad), strict, info(361))
+    assert missing.tiers[1].state == "no_data"
+    assert missing.tiers[1].long.decisive.status == "insufficient_coverage"
+    assert missing.tiers[1].short.decisive.status == "insufficient_coverage"
+
+    sparse = from_series(edge([0] * 360 + [1], [0] * 361), strict, info(361))
+    assert sparse.tiers[1].state == "no_data"
+    assert sparse.tiers[1].short.decisive.status == "low_traffic"
 
 
 def test_a_reset_in_the_indicator_series_does_not_lose_or_invent_requests(policy):

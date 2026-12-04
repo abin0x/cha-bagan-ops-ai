@@ -32,7 +32,7 @@ exclusions:                   # each rule's removed count, and the indicator wit
 #         ticket  a recorded, visible decision; nobody is paged
 burn_rate_ladder:
   - { tier: 1, long: 1h,  short: 5m,  factor: 14.4, action: page }
-  - { tier: 2, long: 6h,  short: 30m, factor: 6,    action: ticket }
+  - { tier: 2, long: 6h,  short: 30m, factor: 6,    action: page }
   - { tier: 3, long: 1d,  short: 2h,  factor: 3,    action: ticket }
   - { tier: 4, long: 3d,  short: 6h,  factor: 1,    action: ticket }
 
@@ -43,7 +43,9 @@ tier_comparison: ">="
 # this picks the one a tier is decided on.
 #   observed     the rate of the data that exists stands for the whole window
 #   clean_prior  the part with no data is taken as error-free at the same traffic
+#   covered_v1   require complete coverage and minimum traffic for each window
 long_window_history: observed
+min_window_requests: 20        # applies to covered_v1
 
 timeline_bucket: 1m
 # A source with days of samples shows only this much of them as a timeline.

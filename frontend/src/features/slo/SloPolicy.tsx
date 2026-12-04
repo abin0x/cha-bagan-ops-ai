@@ -4,6 +4,7 @@ import type { ContractSlo } from "@/lib/api/types";
 const HISTORY: Record<string, string> = {
   observed: "observed: the rate of the telemetry that exists stands for the whole window",
   clean_prior: "clean prior: the part of a window with no telemetry is taken as error-free",
+  covered_v1: "requires full coverage and minimum eligible traffic in each window",
 };
 
 /** GET /slo: the policy as configured on the backend, read on every request. */

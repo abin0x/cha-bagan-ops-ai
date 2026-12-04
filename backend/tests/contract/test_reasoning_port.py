@@ -166,6 +166,20 @@ def test_a_valid_proposal_is_accepted():
     assert check.accepted and check.proposal.to_value == "200"
 
 
+def test_reordering_changes_does_not_reset_the_loop_fingerprint():
+    first = {**GOOD, "additional_changes": [{"field": "a.c", "to_value": "300"}]}
+    second = {**GOOD, "field": "a.c", "to_value": "300",
+              "additional_changes": [{"field": "a.b", "to_value": "200"}]}
+    assert check_output(json.dumps(first), REQUEST).proposal.fingerprint() == (
+        check_output(json.dumps(second), REQUEST).proposal.fingerprint()
+    )
+
+
+def test_conflicting_values_for_the_same_field_are_rejected():
+    raw = json.dumps({**GOOD, "additional_changes": [{"field": "a.b", "to_value": "300"}]})
+    assert codes(raw) == {"conflicting-field"}
+
+
 @pytest.mark.parametrize(
     "change, code",
     [

@@ -1,12 +1,15 @@
-from django.urls import path
+from django.urls import include, path
 
 from entrypoints.api import contract, health, slo
 
 urlpatterns = [
+    path("", include("entrypoints.api.handoff_urls")),
     path("", slo.page),
     path("healthz", health.healthz),
     path("readyz", health.readyz),
     path("status", health.status),
+    path("metrics", health.metrics),
+    path("metrics/slo", health.slo_metrics),
     path("services", contract.services),
     path("revisions", contract.revisions),
     path("slo", contract.slo),

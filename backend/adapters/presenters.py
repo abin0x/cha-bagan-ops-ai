@@ -1,4 +1,4 @@
-"""Turns a report into plain values for JSON and for the page.
+"""Turns reports into plain values for persisted snapshots and the operator API.
 
 Every figure is computed in the core. This module only formats: the page and any
 client receive numbers and ready-made text, and calculate nothing themselves.
@@ -15,6 +15,8 @@ from core.usecases.slo import SloEvaluation
 BURN_STATUS_TEXT = {
     "no_requests": "undefined: no requests in the window",
     "no_budget": "undefined: an objective of 100% leaves no error budget",
+    "insufficient_coverage": "unknown: incomplete telemetry coverage",
+    "low_traffic": "unknown: too few eligible requests",
 }
 ALERT_TEXT = {
     "page": "Page: a tier whose action is page is firing",
@@ -24,6 +26,7 @@ ALERT_TEXT = {
 HISTORY_TEXT = {
     "observed": "the rate of the telemetry that exists stands for the whole window",
     "clean_prior": "the part of the window with no telemetry is taken as error-free at the same traffic",
+    "covered_v1": "each window requires complete coverage and a minimum number of eligible requests",
 }
 
 
@@ -106,6 +109,17 @@ def latency(value) -> Optional[Dict[str, Any]]:
     }
 
 
+def indicator(value: SloReport) -> Dict[str, Any]:
+    return {
+        "valid": value.valid,
+        "errors": value.errors,
+        "excluded": value.excluded,
+        "error_rate": number(value.error_rate),
+        "error_rate_text": percent(value.error_rate),
+        "burn": burn(value.burn),
+    }
+
+
 def report(value: SloReport) -> Dict[str, Any]:
     return {
         "dataset_id": value.dataset_id,
@@ -127,14 +141,7 @@ def report(value: SloReport) -> Dict[str, Any]:
             "error_rate_text": percent(value.raw_error_rate),
             "unclassified": value.unclassified,
         },
-        "indicator": {
-            "valid": value.valid,
-            "errors": value.errors,
-            "excluded": value.excluded,
-            "error_rate": number(value.error_rate),
-            "error_rate_text": percent(value.error_rate),
-            "burn": burn(value.burn),
-        },
+        "indicator": indicator(value),
         "exclusions": [
             {
                 "rule": item.rule_id,
@@ -321,7 +328,7 @@ def diagnosis(value, proposal) -> Dict[str, Any]:
         "firing_tiers": [item.tier for item in value.report.tiers if item.state == "firing"],
         "latency": latency(value.latency),
         "alert": {"route": value.report.alert.route, "text": ALERT_TEXT[value.report.alert.route]},
-        "indicator": report(value.report)["indicator"],
+        "indicator": indicator(value.report),
         "attribution": attribution(value.attribution),
         "amplification": amplification(value.amplification),
         "proposal": proposal,

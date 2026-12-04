@@ -1,7 +1,9 @@
 """The time-series fixture reader: translation at the boundary, nothing guessed."""
 import builtins
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from threading import Barrier
 
 import pytest
 
@@ -77,6 +79,25 @@ def test_series_have_one_sample_per_step_and_a_missing_scrape_stays_missing(sour
     assert len({s.id for s in series}) == len(series)
 
 
+def test_concurrent_case_reads_survive_fixture_cache_eviction():
+    reader = Part2Fixtures(FIXTURES, keep=1)
+    cases = reader.datasets()[:4]
+    ready = Barrier(len(cases))
+
+    def read(dataset_id):
+        window = reader.describe(dataset_id).window
+        cutoff = window.start + timedelta(minutes=3)
+        ready.wait(timeout=15)
+        return reader.all_series(dataset_id, TimeWindow(window.start, cutoff))
+
+    with ThreadPoolExecutor(max_workers=len(cases)) as pool:
+        observations = list(pool.map(read, cases))
+
+    for dataset_id, series in zip(cases, observations):
+        assert series
+        assert all(item.dataset_id == dataset_id and len(item.points) == 3 for item in series)
+
+
 def test_two_names_for_one_attribute_are_translated_and_unknown_names_are_kept(source):
     for dataset_id in source.datasets():
         info = source.describe(dataset_id)
@@ -101,6 +122,17 @@ def test_span_kind_status_parent_and_duration_are_translated(source):
     assert all(s.parent_span_id != "" for s in spans)
     assert all(s.start is not None and s.duration_ms is not None for s in spans)
     assert all(s.start.utcoffset() == timedelta(hours=6) for s in spans)
+
+
+def test_partial_replay_cannot_see_the_outcome_of_an_unfinished_span(source):
+    dataset_id = "advanced/scenario-N"
+    window = source.describe(dataset_id).window
+    span = next(span for span in source.spans(dataset_id, window) if span.duration_ms > 0)
+    completed_at = span.start + timedelta(milliseconds=span.duration_ms)
+    before = TimeWindow(window.start, completed_at - timedelta(microseconds=1))
+    after = TimeWindow(window.start, completed_at)
+    assert span.id not in {record.id for record in source.spans(dataset_id, before, span.trace_id)}
+    assert span in source.spans(dataset_id, after, span.trace_id)
 
 
 def test_every_change_source_is_read_and_listed_as_searched(source):
@@ -135,7 +167,7 @@ def test_there_are_no_request_rows_and_no_directory_and_the_reader_says_so(sourc
     assert info.declared_decision_time is None and info.decision_time == info.window.end
 
 
-def test_a_change_event_without_a_time_is_loaded_and_marked(tmp_path):
+def test_a_change_event_without_a_time_is_only_visible_after_seal(tmp_path):
     original = json.loads((FIXTURES / "advanced" / "scenario-I.json").read_text(encoding="utf-8"))
     for event in original["change_events"]:
         if event["source"] == "git" and "ledger" in event.get("path", ""):
@@ -144,7 +176,11 @@ def test_a_change_event_without_a_time_is_loaded_and_marked(tmp_path):
     folder.mkdir()
     (folder / "scenario-X.json").write_text(json.dumps(original), encoding="utf-8")
     source = Part2Fixtures(tmp_path)
-    changes = source.changes("advanced/scenario-X", whole(source, "advanced/scenario-X"))
+    dataset_id = "advanced/scenario-X"
+    window = source.describe(dataset_id).window
+    before = TimeWindow(window.start, window.end - timedelta(microseconds=1))
+    assert all(change.at is not None for change in source.changes(dataset_id, before))
+    changes = source.changes(dataset_id, whole(source, dataset_id))
     untimed = [c for c in changes if c.at is None]
     assert len(untimed) == 1
     assert untimed[0].attributes["time_known"] is False

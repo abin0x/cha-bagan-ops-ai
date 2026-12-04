@@ -1,0 +1,48 @@
+{% extends "operator_base.html" %}
+{% block content %}
+  <h1>Incidents</h1>
+  {% if can_start %}
+    <p><a href="{% url 'operator-kill-switch' %}">Platform kill switch</a></p>
+    <section class="panel">
+      <h2>Start an investigation</h2>
+      <form class="stack" method="post" action="{% url 'operator-index' %}">
+        {% csrf_token %}
+        <input type="hidden" name="idempotency_key" value="{{ key }}">
+        <label for="dataset">Fixture dataset
+          <select id="dataset" name="dataset_id" required>
+            {% if compact_datasets %}<optgroup label="Compact fixtures · hosted Investigator">
+              {% for dataset_id in compact_datasets %}
+                <option value="{{ dataset_id }}"{% if dataset_id == 'corrected/scenario-A' %} selected{% endif %}>{{ dataset_id }}</option>
+              {% endfor %}
+            </optgroup>{% endif %}
+            {% if series_datasets %}<optgroup label="Advanced fixtures · rules-based replay">
+              {% for dataset_id in series_datasets %}<option value="{{ dataset_id }}">{{ dataset_id }}</option>{% endfor %}
+            </optgroup>{% endif %}
+            <option value="agentic/scenario-R">Case R · Model output guardrails</option>
+          </select>
+        </label>
+        <label for="as-of">Evidence cutoff (optional)
+          <input id="as-of" name="as_of" type="text" size="30" aria-describedby="as-of-hint">
+        </label>
+        <small id="as-of-hint">Leave blank to use the dataset’s decision time. For an earlier cutoff, enter an ISO 8601 timestamp with its UTC offset.</small>
+        <label><input type="checkbox" name="reuse_prior_review" checked> Suggest a relevant prior review for advanced replays</label>
+        <div><button type="submit">Start investigation</button></div>
+      </form>
+    </section>
+  {% endif %}
+  <section class="panel">
+    <h2>Incidents in your scope</h2>
+    {% if items %}
+      <div class="scroll"><table>
+        <thead><tr><th>Incident</th><th>Service</th><th>Evidence cutoff</th><th>Failed / eligible</th><th>Task priority</th><th>State</th></tr></thead>
+        <tbody>{% for item in items %}<tr>
+          <td><a href="{% url 'operator-incident' incident_id=item.id %}">{{ item.dataset_id }} · {{ item.id|slice:":8" }}</a></td>
+          <td>{{ item.scope }}</td><td><time>{{ item.cutoff }}</time></td><td>{{ item.impact.failed }} / {{ item.impact.eligible }}</td>
+          <td>{{ item.priority }}</td><td>{{ item.state }}</td>
+        </tr>{% endfor %}</tbody>
+      </table></div>
+    {% else %}
+      <p>No incidents are visible in your service scope yet.</p>
+    {% endif %}
+  </section>
+{% endblock %}

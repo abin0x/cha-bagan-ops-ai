@@ -10,6 +10,7 @@ import type { NextConfig } from "next";
  */
 const devIngress = process.env.CHABAGAN_DEV_INGRESS !== "0";
 const apiOrigin = process.env.CHABAGAN_API_ORIGIN ?? "http://127.0.0.1:8000";
+const operatorOrigin = process.env.CHABAGAN_BACKEND_ORIGIN ?? "http://127.0.0.1:8080";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -19,6 +20,7 @@ const nextConfig: NextConfig = {
   async rewrites() {
     if (!devIngress) return [];
     return [
+      { source: "/operator/:path*", destination: `${operatorOrigin}/operator/:path*` },
       { source: "/api", destination: `${apiOrigin}/` },
       { source: "/api/:path*", destination: `${apiOrigin}/:path*` },
     ];

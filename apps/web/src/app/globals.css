@@ -1,0 +1,44 @@
+:root {
+  color-scheme: light;
+  --sans: "Inter Variable", Inter, ui-sans-serif, system-ui, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+  --surface: #fff;
+  --canvas: #f7f8f3;
+  --text: #202820;
+  --muted: #586459;
+  --line: #dde2d9;
+  --accent: #1b5140;
+  --accent-soft: #e8f1e8;
+  --danger: #a62c32;
+  --danger-soft: #fcede9;
+  --amber: #8c570c;
+  --amber-soft: #fbf0d9;
+  font-family: var(--sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  background: var(--canvas);
+  text-size-adjust: 100%;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; }
+button, input, select, textarea { font: inherit; }
+button, select { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+a { color: var(--accent); }
+code, pre, kbd, samp { font-family: var(--mono); }
+svg { flex-shrink: 0; }
+:focus-visible { outline: 2px solid #236a51; outline-offset: 3px; }
+::selection { background: #d4eadb; color: #143d30; }
+.skip-link { position: fixed; z-index: 100; top: 12px; left: 12px; padding: 10px 14px; background: var(--surface); border: 2px solid var(--accent); transform: translateY(-150%); }
+.skip-link:focus { transform: translateY(0); }
+.boot { padding: 32px; }
+.retry-route { margin-top: 14px; padding: 8px 12px; color: var(--accent); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.demo-sessions { margin: 16px 0 0; padding: 14px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: .86rem; }
+.demo-sessions label { font-weight: 650; }
+.demo-sessions select, .demo-sessions button { border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 6px; padding: 7px 9px; }
+.demo-sessions button { color: #fff; background: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

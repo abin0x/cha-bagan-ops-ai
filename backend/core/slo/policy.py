@@ -14,12 +14,12 @@ from typing import Any, Mapping, Optional, Tuple
 from core.domain.telemetry import RequestObservation
 
 COMPARISONS = (">=", ">")
-HISTORIES = ("observed", "clean_prior")
+HISTORIES = ("observed", "clean_prior", "covered_v1")
 # What a firing tier does. "page" wakes someone; "ticket" is a recorded, visible decision.
 ACTIONS = ("page", "ticket")
 TOP_LEVEL_KEYS = {
     "services", "edge_defaults", "exclusions", "burn_rate_ladder", "tier_comparison", "long_window_history",
-    "timeline_bucket", "timeline_span", "series_indicator", "latency", "safety", "timezone",
+    "timeline_bucket", "timeline_span", "series_indicator", "latency", "safety", "timezone", "min_window_requests",
 }
 MATCHABLE_FIELDS = {"is_canary", "mesh_rejected", "attempt_number", "route", "service", "outcome"}
 _DURATION = re.compile(r"^(\d+)\s*([smhd])$")
@@ -187,12 +187,14 @@ class SloPolicy:
     # How a window longer than the available telemetry is read:
     #   observed     the rate of the data that exists stands for the whole window
     #   clean_prior  the part with no data is taken as error-free at the same traffic
+    #   covered_v1   require full coverage and minimum traffic in each window
     long_window_history: str = "observed"
     timeline_bucket: timedelta = timedelta(minutes=1)
     # A source with days of samples shows only this much of them as a timeline.
     timeline_span: timedelta = timedelta(hours=2)
     series_indicator: Optional[SeriesIndicator] = None
     latency: Optional[LatencyIndicator] = None
+    min_window_requests: int = 20
 
     @property
     def budget(self) -> Fraction:
@@ -275,6 +277,9 @@ def parse_policy(data: Mapping[str, Any], service: Optional[str] = None) -> SloP
     history = data.get("long_window_history", "observed")
     if history not in HISTORIES:
         raise PolicyError(f"long_window_history must be one of {HISTORIES}")
+    minimum = data.get("min_window_requests", 20)
+    if isinstance(minimum, bool) or not isinstance(minimum, int) or minimum < 1:
+        raise PolicyError("min_window_requests must be a positive integer")
     window_days = body.get("window_days", 30)
     if isinstance(window_days, bool) or not isinstance(window_days, int) or window_days <= 0:
         raise PolicyError("window_days must be a positive whole number")
@@ -291,4 +296,5 @@ def parse_policy(data: Mapping[str, Any], service: Optional[str] = None) -> SloP
         timeline_span=parse_duration(data.get("timeline_span", "2h")),
         series_indicator=_parse_series_indicator(data.get("series_indicator"), str(service)),
         latency=_parse_latency(data.get("latency"), str(service)),
+        min_window_requests=minimum,
     )

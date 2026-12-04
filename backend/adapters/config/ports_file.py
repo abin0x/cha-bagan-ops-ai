@@ -3,14 +3,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+import os
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
 import yaml
 
+from adapters.live_telemetry import LiveConfig
+
 CHOICES = {
     "clock": {"system", "fixture"},
-    "metrics_query": {"fixture"},
+    "metrics_query": {"fixture", "live"},
     "reasoning": {"rules", "fault"},
     "audit_store": {"postgres", "memory"},
 }
@@ -31,6 +34,27 @@ class PortsConfig:
     reasoning: str = "rules"
     faults_file: str = "fixtures/agentic/llm-faults.json"
     allowed_actions: tuple = ("open_revert_pr", "apply_simulated_action", "escalate")
+    live: LiveConfig | None = None
+
+
+def _live_config(metrics: Mapping[str, Any]) -> LiveConfig:
+    live = metrics.get("live", {})
+    if not isinstance(live, Mapping):
+        raise ConfigError("metrics_query.live must be a mapping")
+    names = live.get("metrics", ())
+    if not isinstance(names, (list, tuple)) or not all(isinstance(name, str) for name in names):
+        raise ConfigError("metrics_query.live.metrics must be a list of metric names")
+    change_directory = os.environ.get("LIVE_CHANGE_DIRECTORY") or live.get("change_directory")
+    try:
+        return LiveConfig(
+            os.environ.get("LIVE_PROMETHEUS_ORIGIN") or str(live.get("prometheus", "http://127.0.0.1:9090")),
+            os.environ.get("LIVE_LOKI_ORIGIN") or str(live.get("loki", "http://127.0.0.1:3100")),
+            os.environ.get("LIVE_TEMPO_ORIGIN") or str(live.get("tempo", "http://127.0.0.1:3200")),
+            str(live.get("service", "payments-api")), str(live.get("owner", "payments")), tuple(names),
+            Path(change_directory) if change_directory else None,
+        )
+    except (ValueError, TypeError) as exc:
+        raise ConfigError(str(exc)) from exc
 
 
 def parse_ports(data: Mapping[str, Any]) -> PortsConfig:
@@ -39,6 +63,8 @@ def parse_ports(data: Mapping[str, Any]) -> PortsConfig:
     unknown = set(data) - set(CHOICES)
     if unknown:
         raise ConfigError(f"unknown port(s) in configuration: {sorted(unknown)}")
+    # Phase 2 configurations had no reasoning entry. Keep their other choices.
+    data = {"reasoning": {"adapter": "rules"}, **data}
     chosen = {}
     for port, allowed in CHOICES.items():
         section = data.get(port)
@@ -73,6 +99,7 @@ def parse_ports(data: Mapping[str, Any]) -> PortsConfig:
         reasoning=chosen["reasoning"],
         faults_file=str(data["reasoning"].get("faults_file", "fixtures/agentic/llm-faults.json")),
         allowed_actions=tuple(data["reasoning"].get("allowed_actions") or ("escalate",)),
+        live=_live_config(data["metrics_query"]) if chosen["metrics_query"] == "live" else None,
     )
 
 

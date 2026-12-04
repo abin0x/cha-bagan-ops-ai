@@ -1,6 +1,6 @@
 import { expect, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 
-export const API = "http://127.0.0.1:8000";
+export const API = `http://127.0.0.1:${process.env.CHABAGAN_E2E_API_PORT ?? 8000}`;
 export type Role = "sre" | "platform" | "owner" | "manager";
 
 export async function resetStub(request: APIRequestContext) {

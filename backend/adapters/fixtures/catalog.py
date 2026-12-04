@@ -1,5 +1,4 @@
-"""One telemetry source made of several fixture readers. Each dataset id belongs to
-exactly one reader; a call is passed to the reader that lists it."""
+"""Route each dataset to its configured reader, including optional live telemetry."""
 from __future__ import annotations
 
 from typing import Any, List, Mapping, Optional, Sequence

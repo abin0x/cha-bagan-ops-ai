@@ -1,0 +1,23 @@
+clock:
+  adapter: fixture
+  at: "2026-12-03T02:05:00+06:00"
+  max_skew_seconds: 300
+
+metrics_query:
+  adapter: live
+  root: fixtures
+  live:
+    prometheus: http://prometheus:9090
+    loki: http://loki:3100
+    tempo: http://tempo:3200
+    service: cha-bagan-probe
+    owner: platform
+    metrics: [cha_bagan_probe_requests_total]
+
+reasoning:
+  adapter: rules
+  faults_file: fixtures/agentic/llm-faults.json
+  allowed_actions: [open_revert_pr, apply_simulated_action, escalate]
+
+audit_store:
+  adapter: postgres

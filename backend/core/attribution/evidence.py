@@ -12,15 +12,16 @@ earlier level to compare with, so any activity counts.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from core.domain.dataset import DatasetInfo
-from core.domain.telemetry import ChangeEvent, LogLine, MetricSeries, Span, TimeWindow
+from core.domain.events import require_aware
+from core.domain.telemetry import ChangeEvent, LogLine, MetricSeries, RequestObservation, Span, TimeWindow
 from core.ports import ChangeEventSource, LogQuery, MetricsQuery, TraceQuery
 from core.slo.engine import SloReport
-from core.slo.measure import LatencyReport, latency_from_series, measure
+from core.slo.measure import LatencyReport, latency_from_series, measure_observations
 from core.slo.policy import SloPolicy
 from core.slo.series import activity, rose
 
@@ -80,6 +81,7 @@ class Bundle:
     settings: Settings = DEFAULT_SETTINGS
     latency: Optional[LatencyReport] = None
     known_services: Tuple[str, ...] = ()
+    requests: Tuple[RequestObservation, ...] = ()
 
     @property
     def decision(self) -> datetime:
@@ -90,31 +92,48 @@ class Bundle:
         return max(self.dataset.window.start, self.decision - self.settings.signal_window)
 
 
+def dataset_at(dataset: DatasetInfo, as_of: Optional[datetime]) -> DatasetInfo:
+    """Describe the interval visible at one decision without changing the source metadata."""
+    decision = dataset.decision_time if as_of is None else require_aware(as_of, "as_of")
+    if not dataset.window.start <= decision <= dataset.decision_time:
+        raise ValueError("as_of must lie inside the telemetry window")
+    if decision == dataset.decision_time and decision >= dataset.window.end:
+        return dataset
+    return replace(
+        dataset, window=TimeWindow(dataset.window.start, min(dataset.window.end, decision)),
+        declared_decision_time=decision,
+    )
+
+
 def gather(
     metrics: MetricsQuery, logs: LogQuery, traces: TraceQuery, changes: ChangeEventSource,
     policy: SloPolicy, dataset_id: str, settings: Settings = DEFAULT_SETTINGS,
+    *, as_of: Optional[datetime] = None,
 ) -> Bundle:
-    dataset = metrics.describe(dataset_id)
-    rows = metrics.requests(dataset_id, dataset.window)
+    source = metrics.describe(dataset_id)
+    dataset = dataset_at(source, as_of)
+    rows = tuple(metrics.requests(dataset_id, dataset.window))
     failed = [row for row in rows if row.outcome == "error"]
     share = sum(1 for row in failed if row.is_canary) / len(failed) if failed else 0.0
     decision = dataset.decision_time
     edge = decision + timedelta(microseconds=1)
-    recent = TimeWindow(max(dataset.window.start, decision - settings.signal_window), max(dataset.window.end, edge))
-    series = tuple(metrics.all_series(dataset_id, dataset.window))
+    recent_start = max(dataset.window.start, decision - settings.signal_window)
+    series = tuple(item for item in metrics.all_series(dataset_id, dataset.window) if item.points)
+    history = changes.changes(dataset_id, TimeWindow(decision - settings.change_lookback, edge))
     return Bundle(
         dataset=dataset,
-        report=measure(metrics, policy, dataset),
+        report=measure_observations(rows, series, policy, dataset),
         series=series,
-        logs=tuple(logs.logs(dataset_id, recent)),
-        spans=tuple(traces.spans(dataset_id, recent)),
-        changes=tuple(changes.changes(dataset_id, TimeWindow(decision - settings.change_lookback, edge))),
+        logs=tuple(logs.logs(dataset_id, TimeWindow(recent_start, edge))),
+        spans=tuple(traces.spans(dataset_id, TimeWindow(recent_start, decision))),
+        changes=tuple(change for change in history if change.at is not None or decision >= source.window.end),
         environment=changes.environment(dataset_id),
         sources_searched=tuple(changes.sources_searched(dataset_id)),
         canary_error_share=share,
         settings=settings,
         latency=latency_from_series(series, policy, dataset),
         known_services=tuple(entry.id for entry in metrics.services(dataset_id)),
+        requests=rows,
     )
 
 

@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Optional
 
 from core.attribution.engine import Attribution, MechanismTable, attribute
-from core.attribution.evidence import gather
+from core.attribution.evidence import Bundle, dataset_at, gather
 from core.slo.measure import LatencyReport
 from core.decision.severity import Severity, severity_of
 from core.decision.time_base import TimeBase, establish_time_base
@@ -29,19 +29,31 @@ class Diagnosis:
 def diagnose(
     metrics: MetricsQuery, logs: LogQuery, traces: TraceQuery, changes: ChangeEventSource, clock: Clock,
     policy: SloPolicy, table: MechanismTable, dataset_id: str, max_skew: timedelta,
+    *, as_of: Optional[datetime] = None,
 ) -> Diagnosis:
     """Raises TimeBasesDiffer when the clock and the telemetry disagree."""
-    dataset = metrics.describe(dataset_id)
+    _, diagnosis = diagnosis_snapshot(metrics, logs, traces, changes, clock, policy, table, dataset_id, max_skew,
+                                      as_of=as_of)
+    return diagnosis
+
+
+def diagnosis_snapshot(
+    metrics: MetricsQuery, logs: LogQuery, traces: TraceQuery, changes: ChangeEventSource, clock: Clock,
+    policy: SloPolicy, table: MechanismTable, dataset_id: str, max_skew: timedelta,
+    *, as_of: Optional[datetime] = None,
+) -> tuple[Bundle, Diagnosis]:
+    """Return the diagnosis and the exact reads that produced it."""
+    dataset = dataset_at(metrics.describe(dataset_id), as_of)
     time_base = establish_time_base(clock.now(), dataset, max_skew)
-    bundle = gather(metrics, logs, traces, changes, policy, dataset_id, table.settings)
+    bundle = gather(metrics, logs, traces, changes, policy, dataset_id, table.settings, as_of=as_of)
     attribution = attribute(bundle, table)
-    return Diagnosis(
+    return bundle, Diagnosis(
         time_base=time_base,
         report=bundle.report,
         attribution=attribution,
         severity=severity_of(
             bundle.report.alert, attribution, table.severity, bundle.latency.alert if bundle.latency else None
         ),
-        amplification=amplification(metrics.requests(dataset_id, dataset.window)),
+        amplification=amplification(bundle.requests),
         latency=bundle.latency,
     )
