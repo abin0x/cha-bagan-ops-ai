@@ -1,0 +1,87 @@
+/* Chart system: recessive grid/axes, text in ink tokens, marks in series tokens. */
+.card {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg);
+  box-shadow: var(--shadow-card); display: flex; flex-direction: column; min-width: 0;
+}
+.cardHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 16px 6px; flex-wrap: wrap; }
+.cardTitles { min-width: 0; }
+.cardTitle { margin: 0; font-size: var(--fs-md); font-weight: 650; color: var(--ink); }
+.cardSub { margin: 2px 0 0; font-size: var(--fs-xs); color: var(--ink-3); }
+.cardTools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cardBody { padding: 6px 16px 16px; min-width: 0; }
+.simBadge {
+  font-size: 11px; font-weight: 600; color: var(--amber-ink); background: var(--amber-bg);
+  border: 1px dashed var(--amber-line); border-radius: 999px; padding: 1px 8px; white-space: nowrap;
+}
+.toggle { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-md); overflow: hidden; }
+.toggle button {
+  font: inherit; font-size: 12px; padding: 3px 10px; min-height: 26px; border: 0; background: var(--surface);
+  color: var(--ink-2); cursor: pointer;
+}
+.toggle button + button { border-left: 1px solid var(--line-strong); }
+.toggle button[aria-pressed="true"] { background: var(--surface-3); color: var(--ink); font-weight: 600; }
+.legend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0 16px 4px; font-size: var(--fs-xs); color: var(--ink-2); }
+.legend li { display: inline-flex; align-items: center; gap: 6px; }
+.keyLine { width: 16px; height: 2px; background: var(--key); border-radius: 2px; }
+.keyDashed { width: 16px; height: 0; border-top: 2px dashed var(--key); }
+.keyRect { width: 10px; height: 10px; background: var(--key); border-radius: 2px; }
+.tableScroll { overflow: auto; max-height: 320px; }
+
+.plotWrap { position: relative; width: 100%; min-width: 0; }
+.svg { display: block; overflow: visible; }
+.svg:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.grid { stroke: var(--chart-grid); stroke-width: 1; }
+.axis { stroke: var(--chart-axis); stroke-width: 1; }
+.tick { font-size: 11px; fill: var(--chart-ink-2); font-family: var(--font-sans); font-variant-numeric: tabular-nums; }
+.endLabel { font-size: 12px; font-weight: 600; fill: var(--chart-ink); font-variant-numeric: tabular-nums; }
+.gapLabel { font-size: 10px; fill: var(--chart-ink-2); font-style: italic; }
+.threshold { stroke: var(--chart-ink-2); stroke-width: 1; stroke-dasharray: 4 4; }
+.thresholdLabel { font-size: 11px; fill: var(--chart-ink-2); }
+.ann { stroke: var(--chart-axis); stroke-width: 1; stroke-dasharray: 3 3; }
+.annOnset { stroke: var(--chart-ink-2); stroke-width: 1.25; }
+.annLabel { font-size: 10px; fill: var(--chart-ink-2); font-family: var(--font-mono); }
+.crosshair { stroke: var(--chart-ink-2); stroke-width: 1; }
+.tooltip {
+  position: absolute; pointer-events: none; z-index: 5; min-width: 160px; max-width: 220px;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong);
+  border-radius: var(--r-md); box-shadow: var(--shadow-pop); padding: 8px 10px; font-size: 12px;
+}
+.tipTime { color: var(--ink-3); font-size: 11px; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+.tipRow { display: flex; align-items: center; gap: 6px; }
+.tipRow strong { font-variant-numeric: tabular-nums; }
+.tipRow span:last-child { color: var(--ink-3); }
+.tipKey { width: 8px; height: 8px; border-radius: 50%; background: var(--key); flex: none; }
+.tipNote { margin-top: 4px; color: var(--amber-ink); font-size: 11px; }
+.bar { transition: opacity 120ms; }
+.dim { opacity: 0.35; }
+
+/* Stat tiles */
+.tile {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-card);
+  padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; min-width: 0;
+}
+.tileLabel { font-size: var(--fs-xs); color: var(--ink-3); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.tileValue { font-size: 1.75rem; font-weight: 650; line-height: 1.1; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.tileUnit { font-size: var(--fs-md); font-weight: 500; color: var(--ink-3); margin-left: 3px; }
+.tileFoot { font-size: var(--fs-xs); color: var(--ink-3); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+/* Segmented bar */
+.seg { display: flex; gap: 2px; height: 28px; border-radius: 4px; overflow: hidden; }
+.seg > div { min-width: 3px; }
+.segLegend { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
+.segLegend li { display: grid; grid-template-columns: 12px 1fr auto auto; gap: 8px; align-items: center; font-size: var(--fs-sm); color: var(--ink-2); }
+.segLegend strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+.segLegend .share { color: var(--ink-3); font-size: var(--fs-xs); width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Ranked bar list */
+.barList { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.barRow { display: grid; grid-template-columns: minmax(110px, 38%) 1fr 2.5em; gap: 10px; align-items: center; font-size: var(--fs-sm); }
+.barName { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.barTrack { height: 12px; position: relative; }
+.barFill { height: 100%; border-radius: 0 4px 4px 0; background: var(--series-1); min-width: 2px; }
+.barFill.zero { background: var(--chart-grid); }
+.barVal { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; }
+
+/* Meter */
+.meterTrack { height: 8px; border-radius: 4px; background: var(--seq-track); overflow: hidden; }
+.meterFill { height: 100%; border-radius: 4px; }
