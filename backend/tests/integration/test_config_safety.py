@@ -280,3 +280,27 @@ def test_readiness_holds_and_reports_configuration_as_degraded_while_a_file_is_r
 
     set_objective(files["slo"], 0.999)
     assert client.get("/readyz").json()["checks"]["configuration"]["status"] == "ok"
+
+
+# --- files that pass the first checks but are still wrong ---------------------------------------
+
+def test_a_check_that_stops_half_way_is_a_rejection_and_not_a_500(client, db, files):
+    before = client.get("/slo").json()
+    edit(files["slo"], lambda doc: doc.update(burn_rate_ladder=5))
+
+    after = client.get("/slo")
+
+    assert after.status_code == 200
+    assert after.json()["objective"] == before["objective"]
+    assert after.json()["configuration"]["rejected"][0]["file"] == "slo.yaml"
+    assert rejected_entry(client, "slo.yaml")["state"] == "rejected"
+
+
+def test_a_ports_file_naming_a_fixture_directory_that_does_not_exist_is_not_a_500(client, db, files):
+    edit(files["ports"], lambda doc: doc["metrics_query"].update(root="no-such-directory"))
+    _reset()
+    name_list = client.get("/api/datasets")
+    assert name_list.status_code == 200
+    assert name_list.json()["datasets"] == []
+    for path in ("/", "/slo", "/status", "/readyz"):
+        assert client.get(path).status_code < 500, path
