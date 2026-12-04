@@ -59,6 +59,16 @@ REST_FRAMEWORK = {
 # Files that choose adapters and hold the SLO and agent policy.
 PORTS_CONFIG = Path(os.environ.get("PORTS_CONFIG", BASE_DIR / "config" / "ports.yaml"))
 
+SLO_CONFIG = Path(os.environ.get("SLO_CONFIG", BASE_DIR / "config" / "slo.yaml"))
+
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "APP_DIRS": True,
+        "OPTIONS": {"context_processors": []},
+    }
+]
+
 WORKER_HEARTBEAT_SECONDS = 2
 WORKER_STALE_AFTER_SECONDS = 10
 

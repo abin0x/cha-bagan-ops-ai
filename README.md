@@ -53,7 +53,22 @@ You need Git and Docker Desktop (or Docker Engine with the Compose plugin). Noth
 | http://localhost:8001, http://localhost:8002 | Each API instance directly |
 | `localhost:55432` | PostgreSQL, for running the tests from the host |
 
-Endpoints so far: `/healthz` (the process is alive), `/readyz` (ready to serve; fails only when the database is unreachable, and lists other problems under `degraded`), `/status` (which adapter each port uses).
+Open http://localhost:8080/ for the indicator page: pick a dataset and see the user-visible error rate, what each exclusion rule removed, the four-tier burn ladder and the rate minute by minute.
+
+| Endpoint | What |
+|---|---|
+| `GET /` | Indicator page (server-rendered; the browser calculates nothing) |
+| `GET /api/datasets` | Datasets found by listing the fixture directory |
+| `GET /api/datasets/<set>/<name>/slo` | Indicator, exclusions, ladder and timeline as JSON. `?objective=0.99` evaluates under another objective; `?as_of=<ISO time>` shows what was known at an earlier moment |
+| `GET /healthz` | The process is alive |
+| `GET /readyz` | Ready to serve; fails only when the database is unreachable, and lists other problems under `degraded` |
+| `GET /status` | Which adapter each port uses |
+
+### Changing the SLO
+
+Edit `config/slo.yaml` (objective, exclusion rules, ladder tiers, `tier_comparison`, `long_window_history`) and reload the page. The stored telemetry is evaluated again under the new values; nothing is ingested again, no code changes and no restart is needed. The file is mounted into the containers.
+
+`config/ports.yaml` chooses the adapter behind each port. After changing it, run `docker compose restart api1 api2 worker`.
 
 Stop with `docker compose down`. Add `-v` to delete the database volume as well.
 
@@ -77,7 +92,9 @@ python -m venv .venv
 .venv/Scripts/python -m pytest -q
 ```
 
-The architecture test (`tests/architecture/`) fails if anything under `core/` imports a framework, a driver or an adapter.
+Add `-m "not slow"` to skip the test that regenerates the fixtures with another seed.
+
+The architecture test (`tests/architecture/`) fails if anything under `core/` imports a framework, a driver or an adapter, or uses a dynamic import.
 
 ### Killing an instance
 
@@ -87,14 +104,32 @@ docker compose start api1     # back in rotation after two passed checks, about 
 docker compose stop worker    # /readyz stays ready and lists "worker" under degraded
 ```
 
+## Assumptions and readings
+
+These are choices the challenge statement leaves open. Each is a configuration value where that is possible.
+
+| Topic | What the platform does |
+|---|---|
+| Time | Decisions use the dataset's time: its declared decision time when it has one, otherwise the end of its window. The platform clock is only compared with it. If they are more than `clock.max_skew_seconds` apart (300 s), the platform refuses to decide with `time_bases_differ` and allows no automatic action. The default clock is the replay clock; the wall clock is for live telemetry. |
+| Indicator | Measured on request observations at the edge. A request is excluded when any enabled rule matches it. Each rule shows the requests it removed and the error rate with that rule alone switched off. |
+| Retries | Attempts after the first are excluded, so a request that failed three times counts as one failed request. The rows carry no request id, so a failed first attempt whose retry succeeded would still count as failed. |
+| Identical rows | Many requests share a second and can be identical in every column. They are all counted; nothing is de-duplicated by content. |
+| Burn rate | Error rate divided by (1 − objective), held as exact fractions, so a value sitting exactly on a tier factor compares the same way everywhere. |
+| Tier comparison | A tier fires when its long and its short window are both `>=` the factor (`tier_comparison`). Each tier is judged on its own, so tiers can fire without their neighbours. |
+| Long windows | The Part I files cover five minutes, far less than the 1 h to 3 d windows. With `long_window_history: observed` (the default) the rate of the telemetry that exists stands for the whole window. With `clean_prior` the unseen part is taken as error-free at the same traffic, which divides a five-minute burn by 12 for the one-hour window (142× becomes 11.8×). Both figures and the coverage are always shown. |
+| Objective of 100% | There is no error budget, so the burn rate is reported as undefined (`no_budget`) and no tier fires. The failed-request count is still shown. |
+| Empty window | With no valid requests the error rate and burn are undefined (`no_requests`) and every tier reads `no_data`. Nothing is divided by zero. |
+| Answer hints in the fixtures | The fixture index and the commentary keys inside each file are never read by decision code. Datasets are found by listing the directory; the commentary keys are dropped where the file is read. Tests enforce both. |
+| Two fixture sets | `original/…` is the statement as written, `corrected/…` its Section 17 reading. Both are served; neither is preferred in code. |
+
 ## Layout
 
 | Path | Content |
 |---|---|
 | `core/` | Domain records and port interfaces. Standard library only |
-| `adapters/` | Implementations of the ports (clock, event store, configuration) |
+| `adapters/` | Implementations of the ports (clock, event store, fixture telemetry, configuration) |
 | `entrypoints/` | The HTTP API and the worker process |
-| `config/` | Django settings, `ports.yaml` (which adapter each port uses) and the composition root |
+| `config/` | Django settings, `ports.yaml` (which adapter each port uses), `slo.yaml` (the SLO policy) and the composition root |
 | `deploy/` | HAProxy configuration |
 | `fixtures/`, `tools/` | Challenge fixtures and their scripts |
 | `tests/` | Architecture, unit, integration and acceptance-case files |

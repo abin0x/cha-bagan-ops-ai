@@ -11,5 +11,9 @@ clock:
   # Largest allowed distance between the platform clock and the telemetry.
   max_skew_seconds: 300
 
+metrics_query:
+  adapter: fixture         # fixture (a live adapter is added later)
+  root: fixtures           # directory the fixture adapter lists; datasets are found by listing it
+
 audit_store:
   adapter: postgres        # postgres | memory

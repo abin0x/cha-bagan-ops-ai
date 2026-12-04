@@ -10,6 +10,7 @@ import yaml
 
 CHOICES = {
     "clock": {"system", "fixture"},
+    "metrics_query": {"fixture"},
     "audit_store": {"postgres", "memory"},
 }
 
@@ -24,6 +25,8 @@ class PortsConfig:
     clock_at: Optional[datetime]
     max_clock_skew: timedelta
     audit_store: str
+    metrics_query: str = "fixture"
+    fixtures_root: str = "fixtures"
 
 
 def parse_ports(data: Mapping[str, Any]) -> PortsConfig:
@@ -61,6 +64,8 @@ def parse_ports(data: Mapping[str, Any]) -> PortsConfig:
         clock_at=clock_at,
         max_clock_skew=timedelta(seconds=skew),
         audit_store=chosen["audit_store"],
+        metrics_query=chosen["metrics_query"],
+        fixtures_root=str(data["metrics_query"].get("root", "fixtures")),
     )
 
 

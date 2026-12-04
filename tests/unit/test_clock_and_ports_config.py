@@ -6,7 +6,11 @@ from adapters.clock.clocks import FixtureClock, SystemClock
 from adapters.config.ports_file import ConfigError, parse_ports
 
 BST = timezone(timedelta(hours=6))
-VALID = {"clock": {"adapter": "system"}, "audit_store": {"adapter": "postgres"}}
+VALID = {
+    "clock": {"adapter": "system"},
+    "audit_store": {"adapter": "postgres"},
+    "metrics_query": {"adapter": "fixture", "root": "fixtures"},
+}
 
 
 def test_fixture_clock_stays_where_it_is_put():
@@ -49,8 +53,9 @@ def test_fixture_clock_config_needs_offset_aware_time():
 @pytest.mark.parametrize(
     "broken",
     [
-        {"clock": {"adapter": "sundial"}, "audit_store": {"adapter": "postgres"}},
-        {"clock": {"adapter": "system"}},
+        {**VALID, "clock": {"adapter": "sundial"}},
+        {"clock": {"adapter": "system"}, "metrics_query": {"adapter": "fixture"}},
+        {**VALID, "metrics_query": {"adapter": "crystal-ball"}},
         {**VALID, "telepathy": {"adapter": "x"}},
         ["not", "a", "mapping"],
     ],

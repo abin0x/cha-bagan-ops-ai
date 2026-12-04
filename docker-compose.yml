@@ -9,6 +9,9 @@ x-app: &app
   environment: &app-env
     DB_HOST: postgres
     DB_PORT: "5432"
+  volumes:
+    - ./config/slo.yaml:/app/config/slo.yaml:ro      # edit the policy without rebuilding
+    - ./config/ports.yaml:/app/config/ports.yaml:ro  # swap an adapter, then restart
   restart: unless-stopped
 
 services:

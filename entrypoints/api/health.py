@@ -67,7 +67,11 @@ def status(request):
     return JsonResponse(
         {
             "instance": settings.INSTANCE_ID,
-            "ports": {"clock": box.ports.clock, "audit_store": box.ports.audit_store},
+            "ports": {
+                "clock": box.ports.clock,
+                "metrics_query": box.ports.metrics_query,
+                "audit_store": box.ports.audit_store,
+            },
             "platform_time": box.clock.now().isoformat(),
             "events_stored": EventRecord.objects.count(),
             "worker": _worker_check(),

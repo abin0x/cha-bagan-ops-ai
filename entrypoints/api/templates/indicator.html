@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CHA-BAGAN OPS AI: service level indicator</title>
+<style>
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 24px auto; max-width: 1040px; padding: 0 16px; color: #1c1c1c; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 28px 0 8px; }
+  p.note { color: #555; margin: 4px 0 10px; }
+  form { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; margin: 16px 0; }
+  label { display: flex; flex-direction: column; font-size: 13px; color: #444; gap: 3px; }
+  select, input, button { font: inherit; padding: 5px 8px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border: 1px solid #d0d0d0; padding: 6px 9px; text-align: right; vertical-align: top; }
+  th { background: #f3f3f3; font-weight: 600; }
+  th:first-child, td:first-child { text-align: left; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+  .card { border: 1px solid #d0d0d0; padding: 10px 12px; }
+  .card b { display: block; font-size: 22px; }
+  .card span { color: #555; font-size: 13px; }
+  .firing { background: #fde3e3; font-weight: 600; }
+  .quiet { background: #e9f5e9; }
+  .no_data, .undefined { background: #fff4d6; }
+  .box { border: 2px solid #b00020; background: #fdeaea; padding: 12px 14px; margin: 16px 0; }
+  .muted { color: #666; font-size: 13px; }
+  code { background: #f3f3f3; padding: 1px 4px; }
+</style>
+</head>
+<body>
+<h1>Service level indicator</h1>
+<p class="note">Every number on this page is computed on the server from the stored telemetry. Platform clock: <code>{{ clock }}</code>.</p>
+
+<form method="get">
+  <label>Dataset
+    <select name="dataset">
+      {% for id in datasets %}<option value="{{ id }}"{% if id == chosen %} selected{% endif %}>{{ id }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Objective (leave empty for the configured one)
+    <input name="objective" value="{{ objective_input }}" placeholder="0.999" size="10">
+  </label>
+  <button type="submit">Evaluate</button>
+</form>
+
+{% if problem %}<div class="box">{{ problem }}</div>{% endif %}
+
+{% if refusal %}
+<div class="box">
+  <b>No decision is made.</b> {{ refusal.message }}<br>
+  Automatic action allowed: <b>{{ refusal.automatic_action_allowed|yesno:"yes,no" }}</b> (<code>{{ refusal.error }}</code>)
+</div>
+{% endif %}
+
+{% if report %}
+<p class="muted">
+  Service <code>{{ report.service }}</code>, measured at <code>{{ report.measured_at }}</code>.
+  Telemetry {{ report.window.start }} to {{ report.window.end }}.
+  Decision time {{ report.decision_time }} (from the dataset, never from the laptop).
+</p>
+
+<div class="cards">
+  <div class="card"><span>Objective{% if what_if %} (what-if; configured: {{ configured_objective }}){% endif %}</span><b>{{ report.objective_text }}</b><span>error budget {{ report.budget_text }}</span></div>
+  <div class="card"><span>User-visible error rate</span><b>{{ report.indicator.error_rate_text }}</b><span>{{ report.indicator.errors }} of {{ report.indicator.valid }} requests</span></div>
+  <div class="card"><span>Burn rate</span><b>{{ report.indicator.burn.text }}</b><span>error rate ÷ error budget</span></div>
+  <div class="card"><span>Raw, before exclusions</span><b>{{ report.raw.error_rate_text }}</b><span>{{ report.raw.errors }} of {{ report.raw.requests }}; {{ report.indicator.excluded }} excluded</span></div>
+  <div class="card"><span>Tiers firing</span><b>{% if report.ladder.firing %}{{ report.ladder.firing|join:", " }}{% else %}none{% endif %}</b><span>of {{ report.ladder.tiers|length }}</span></div>
+</div>
+
+<h2>Exclusions</h2>
+<table>
+  <tr><th>Rule</th><th>Condition</th><th>Enabled</th><th>Requests removed</th><th>of which errors</th><th>Removed by this rule alone</th><th>Error rate without this rule</th><th>Burn without this rule</th></tr>
+  {% for rule in report.exclusions %}
+  <tr>
+    <td>{{ rule.rule }}</td><td><code>{{ rule.condition }}</code></td><td>{{ rule.enabled|yesno:"yes,no" }}</td>
+    <td>{{ rule.removed }}{% if not rule.enabled %} (matches {{ rule.matched }}){% endif %}</td><td>{{ rule.removed_errors }}</td><td>{{ rule.removed_only_by_this }}</td>
+    <td>{{ rule.without.error_rate_text }} ({{ rule.without.errors }} / {{ rule.without.valid }})</td><td>{{ rule.without.burn.text }}</td>
+  </tr>
+  {% empty %}<tr><td colspan="8">No exclusion rules configured.</td></tr>
+  {% endfor %}
+</table>
+
+<h2>Burn-rate ladder</h2>
+<p class="note">
+  A tier fires when its long <b>and</b> its short window are <code>{{ report.ladder.comparison }}</code> the factor. Each tier is judged on its own.
+  Windows longer than the telemetry: {{ report.ladder.long_window_history_text }} (<code>long_window_history: {{ report.ladder.long_window_history }}</code>). The other reading is shown beside it.
+</p>
+<table>
+  <tr><th>Tier</th><th>Factor</th><th>Long window</th><th>Long burn (decides)</th><th>Short window</th><th>Short burn (decides)</th><th>Telemetry covers</th><th>Long burn, observed / clean prior</th><th>Action</th><th>State</th></tr>
+  {% for tier in report.ladder.tiers %}
+  <tr class="{{ tier.state }}">
+    <td>{{ tier.tier }}</td><td>{{ tier.factor_text }}</td>
+    <td>{{ tier.long.length }}</td><td>{{ tier.long.decisive.text }}</td>
+    <td>{{ tier.short.length }}</td><td>{{ tier.short.decisive.text }}</td>
+    <td>{{ tier.long.covered }} of {{ tier.long.length }} ({{ tier.long.coverage_text }})</td>
+    <td>{{ tier.long.burn_observed_text }} / {{ tier.long.burn_clean_prior_text }}</td>
+    <td>{{ tier.action }}</td><td>{{ tier.state }}</td>
+  </tr>
+  {% endfor %}
+</table>
+
+<h2>Over time</h2>
+<table>
+  <tr><th>From</th><th>Valid requests</th><th>Errors</th><th>Excluded</th><th>Error rate</th><th>Burn</th></tr>
+  {% for bucket in report.timeline %}
+  <tr><td>{{ bucket.label }}</td><td>{{ bucket.valid }}</td><td>{{ bucket.errors }}</td><td>{{ bucket.excluded }}</td><td>{{ bucket.error_rate_text }}</td><td>{{ bucket.burn.text }}</td></tr>
+  {% empty %}<tr><td colspan="6">No requests in the window.</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+</body>
+</html>

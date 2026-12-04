@@ -61,6 +61,8 @@ def test_env_file_does_not_override_the_environment(tmp_path, monkeypatch):
 
 def test_no_fallback_secret_is_written_in_settings_or_compose():
     for name in ("config/settings.py", "docker-compose.yml"):
+        if not (ROOT / name).is_file():  # the compose file is not copied into the image
+            continue
         text = (ROOT / name).read_text(encoding="utf-8")
         assert "local-development-only" not in text
         assert ":-chabagan" not in text
