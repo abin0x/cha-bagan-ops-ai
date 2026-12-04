@@ -16,10 +16,10 @@ test("services: directory from the repo fixtures with the edge path", async ({ p
 test("SLO: canary excluded and counted (B); objective change recomputes from stored data (A)", async ({ browser }) => {
   const plat = await newSession(browser, "platform");
   const p = plat.page;
-  await p.goto("/slo?scenario=B");
+  await p.goto("/slo?source=model&scenario=B");
   await expect(p.getByTestId("removed-canary-route")).toHaveText("4,242");
   await expect(p.getByTestId("slo-indicator")).toContainText("99.93%");
-  await p.goto("/slo?scenario=A");
+  await p.goto("/slo?source=model&scenario=A");
   await expect(p.getByTestId("slo-burn")).toHaveText("142×");
   await p.getByTestId("slo-objective-select").selectOption("0.99");
   await p.getByLabel("Rationale (recorded with your name)").fill("Judge asks for 99%.");
@@ -32,9 +32,34 @@ test("SLO: canary excluded and counted (B); objective change recomputes from sto
   await plat.ctx.close();
 });
 
-test("SLO: only a platform engineer can change configuration", async ({ page }) => {
+test("SLO backend engine: Django contract, what-if objective and as-of re-evaluate stored telemetry", async ({ page }) => {
   await signIn(page, "sre");
   await page.goto("/slo");
+  await expect(page.getByTestId("source-backend")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("backend-indicator")).toContainText("14.2%");
+  await expect(page.getByTestId("backend-burn")).toHaveText("142×");
+  await expect(page.getByTestId("backend-firing")).toHaveText("4 of 4");
+  await expect(page.getByTestId("backend-decision")).toContainText("Page: tier 1, 2, 3, 4 firing");
+
+  await page.getByTestId("backend-dataset").selectOption("corrected/scenario-B");
+  await page.getByTestId("backend-apply").click();
+  await expect(page).toHaveURL(/dataset=corrected%2Fscenario-B/);
+  await expect(page.getByTestId("backend-removed-canary-route")).toContainText("4,242");
+  await expect(page.getByTestId("backend-decision")).toContainText("No tier firing");
+
+  await page.goto("/slo?dataset=corrected/scenario-A&objective=0.99");
+  await expect(page.getByTestId("backend-objective-text")).toHaveText("99%");
+  await expect(page.getByTestId("backend-burn")).toHaveText("14.2×");
+
+  await page.goto("/slo?dataset=corrected/scenario-A&objective=1.5");
+  await expect(page.getByText("objective must be above 0")).toBeVisible();
+  await page.goto("/slo?dataset=corrected/scenario-Z");
+  await expect(page.getByText("no dataset corrected/scenario-Z")).toBeVisible();
+});
+
+test("SLO: only a platform engineer can change configuration", async ({ page }) => {
+  await signIn(page, "sre");
+  await page.goto("/slo?source=model");
   await expect(page.getByTestId("slo-config")).toContainText("Only a platform engineer");
   await expect(page.getByTestId("slo-save")).toBeDisabled();
 });

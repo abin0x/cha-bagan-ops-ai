@@ -34,6 +34,9 @@ export const overview = (b: unknown): b is import("./types").Overview => has(b, 
 export const services = (b: unknown): b is import("./types").ServiceDirectory => has(b, ["services", "edge_path"]) && Array.isArray((b as Rec).services);
 export const scenarios = (b: unknown): b is { scenarios: import("./types").ScenarioRef[] } => has(b, ["scenarios"]) && Array.isArray((b as Rec).scenarios);
 export const slo = (b: unknown): b is import("./types").SloView => has(b, ["scenario", "config", "exclusions", "ladder", "budget"]);
+export const backendDatasets = (b: unknown): b is import("./types").BackendDatasets => has(b, ["datasets"]) && Array.isArray((b as Rec).datasets);
+export const backendSlo = (b: unknown): b is import("./types").BackendSlo =>
+  has(b, ["dataset_id", "objective_text", "raw", "indicator", "exclusions", "ladder", "timeline"]) && has((b as Rec).ladder, ["tiers", "firing"]);
 export const observations = (b: unknown): b is import("./types").ObservationsView => has(b, ["scenario", "metrics", "logs", "spans", "requests"]);
 export const revisions = (b: unknown): b is import("./types").RevisionList => has(b, ["revisions", "repositories"]) && Array.isArray((b as Rec).revisions);
 export const historyFeed = (b: unknown): b is import("./types").HistoryFeed => has(b, ["items", "types", "total"]);

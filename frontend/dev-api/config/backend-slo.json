@@ -1,0 +1,16 @@
+{
+  "_source": "mirror of backend/config/slo.yaml (services.payments-api); keep in step",
+  "service": "payments-api",
+  "measured_at": "gateway-edge",
+  "objective": 0.999,
+  "exclusions": { "canary-route": true, "mesh-local-rate-limit": true, "retried-attempt": true },
+  "burn_rate_ladder": [
+    { "tier": 1, "long": "1h", "short": "5m", "factor": 14.4, "action": "page" },
+    { "tier": 2, "long": "6h", "short": "30m", "factor": 6, "action": "page" },
+    { "tier": 3, "long": "1d", "short": "2h", "factor": 3, "action": "page" },
+    { "tier": 4, "long": "3d", "short": "6h", "factor": 1, "action": "page" }
+  ],
+  "tier_comparison": ">=",
+  "long_window_history": "observed",
+  "timeline_bucket": "1m"
+}

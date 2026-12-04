@@ -14,6 +14,7 @@ import http from "node:http";
 import { randomBytes, randomUUID } from "node:crypto";
 import { buildWorld, ROLES, ACTORS, CASE_INDEX, digestOf, iso, gitSteps } from "./fixtures.mjs";
 import { overview } from "./overview.mjs";
+import { datasets as backendDatasets, datasetSlo as backendDatasetSlo, BackendError } from "./backend.mjs";
 import { ROUTES, DETAIL, internalBody, routeOf } from "./rest.mjs";
 import { services, slo, updateSlo, observations, scenarioList, revisions, agentView, updateAgent, faultReplay, resetConfig, config } from "./platform.mjs";
 
@@ -769,6 +770,20 @@ const server = http.createServer(async (req, res) => {
     const method = req.method ?? "GET";
 
     if (path === "/healthz") return send(res, 200, { status: "ok", process: "dev-api-stub" });
+
+    // Django SLO API contract (backend/entrypoints/api/slo.py). No session, as in the backend.
+    if (path === "/datasets" && method === "GET") return send(res, 200, backendDatasets(), { "x-instance": "dev-api-stub" });
+    {
+      const ds = path.match(/^\/datasets\/([^/]+)\/([^/]+)\/slo$/);
+      if (ds && method === "GET") {
+        try {
+          return send(res, 200, backendDatasetSlo(decodeURIComponent(ds[1]), decodeURIComponent(ds[2]), url.searchParams), { "x-instance": "dev-api-stub" });
+        } catch (err) {
+          if (err instanceof BackendError) return send(res, err.status, { error: err.code, message: err.message });
+          throw err;
+        }
+      }
+    }
     if (path === "/readyz") return send(res, 200, { status: "ready", dependencies: { store: "in-memory (stub)", worker: "in-process" }, profile: "team-generated" });
 
     // Test-only reset (disabled unless DEV_API_ALLOW_RESET=1)

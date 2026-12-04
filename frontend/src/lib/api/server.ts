@@ -4,6 +4,8 @@ import { API_ORIGIN, FORWARDED_COOKIES, READ_TIMEOUT_MS } from "./config";
 import { adaptOrInvalid, type Validator } from "./adapt";
 import type {
   AgentView,
+  BackendDatasets,
+  BackendSlo,
   EntityHistory,
   HistoryFeed,
   ObservationsView,
@@ -95,4 +97,10 @@ export const getObservations = (scenario: string) => read<ObservationsView>(`/ob
 export const getRevisions = (f: { repository?: string; object?: string }) => read<RevisionList>(`/revisions${q(f)}`, v.revisions);
 export const getHistory = (f: { type?: string; actor?: string }) => read<HistoryFeed>(`/history${q({ ...f, limit: "300" })}`, v.historyFeed);
 export const getEntityHistory = (id: string) => read<EntityHistory>(`/history/${encodeURIComponent(id)}`, v.entityHistory);
+/* Django backend (backend/entrypoints/api/slo.py). Paths keep the backend’s own /api prefix. */
+export const getBackendDatasets = () => read<BackendDatasets>("/api/datasets", v.backendDatasets);
+export const getBackendSlo = (datasetId: string, f: { objective?: string; asOf?: string }) => {
+  const [set, name] = datasetId.split("/");
+  return read<BackendSlo>(`/api/datasets/${encodeURIComponent(set ?? "")}/${encodeURIComponent(name ?? "")}/slo${q({ objective: f.objective, as_of: f.asOf })}`, v.backendSlo);
+};
 export const getAgent = () => read<AgentView>("/agent", v.agent);

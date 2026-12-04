@@ -822,3 +822,65 @@ export interface FaultReplayResult {
   budgets: Record<string, number>;
   results: { id: string; fault: string; expected: string; layer: string | null; outcome: "rejected" | "passed-to-approval" | "not-run"; reason: string; matches: boolean; step: number; raw: string }[];
 }
+
+/* ---------------- Django backend: SLO API (backend/entrypoints/api) ---------------- */
+
+/** GET /api/datasets */
+export interface BackendDatasets {
+  datasets: string[];
+  clock: string;
+}
+
+export interface BackendBurn {
+  value: number | null;
+  status: "ok" | "no_requests" | "no_budget";
+  text: string;
+}
+
+export interface BackendWindow {
+  length: string;
+  covered: string;
+  coverage: number | null;
+  coverage_text: string;
+  valid: number;
+  errors: number;
+  burn_observed: number | null;
+  burn_observed_text: string;
+  burn_clean_prior: number | null;
+  burn_clean_prior_text: string;
+  decisive: BackendBurn;
+}
+
+/** GET /api/datasets/<set>/<name>/slo — every figure is computed by the backend core. */
+export interface BackendSlo {
+  dataset_id: string;
+  service: string;
+  measured_at: string;
+  objective: number | null;
+  objective_text: string;
+  budget_text: string;
+  window: { start: string; end: string };
+  decision_time: string;
+  raw: { requests: number; errors: number; error_rate: number | null; error_rate_text: string; unclassified: number };
+  indicator: { valid: number; errors: number; excluded: number; error_rate: number | null; error_rate_text: string; burn: BackendBurn };
+  exclusions: {
+    rule: string;
+    condition: string;
+    enabled: boolean;
+    matched: number;
+    matched_errors: number;
+    removed: number;
+    removed_errors: number;
+    removed_only_by_this: number;
+    without: { valid: number; errors: number; error_rate: number | null; error_rate_text: string; burn: BackendBurn };
+  }[];
+  ladder: {
+    comparison: string;
+    long_window_history: "observed" | "clean_prior";
+    long_window_history_text: string;
+    firing: number[];
+    tiers: { tier: number; factor: number | null; factor_text: string; action: string; state: "firing" | "quiet" | "no_data" | "undefined"; long: BackendWindow; short: BackendWindow }[];
+  };
+  timeline: { start: string; label: string; valid: number; errors: number; excluded: number; error_rate: number | null; error_rate_text: string; burn: BackendBurn }[];
+  time_base?: { decision_time: string; platform_time: string; skew_seconds: number };
+}

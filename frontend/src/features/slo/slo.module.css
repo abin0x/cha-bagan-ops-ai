@@ -16,3 +16,14 @@
 .barFill { height: 100%; background: var(--series-1); border-radius: 0 4px 4px 0; }
 @media (max-width: 1100px) { .hero { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .hero { grid-template-columns: minmax(0, 1fr); } .formRow { grid-template-columns: 1fr; } }
+
+/* Backend engine view */
+.backendForm { align-items: flex-end; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-lg, 10px); background: var(--surface); }
+.backendForm .field { display: flex; flex-direction: column; align-items: stretch; gap: 4px; color: var(--ink-2); }
+.backendForm .field select { min-width: 220px; }
+.backendForm .field input { min-width: 180px; }
+.source { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
+.sourceNote { display: inline-flex; gap: 6px; align-items: center; }
+@media (max-width: 760px) {
+  .backendForm .field, .backendForm .field select, .backendForm .field input { width: 100%; min-width: 0; }
+}
