@@ -37,19 +37,19 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
             <span className={styles.logo} aria-hidden="true"><Icon name="leaf" size={16} /></span>
             <span className={styles.brandText}>
               <strong>{SITE.name}</strong>
-              <span>{SITE.organisation} · {SITE.environment}</span>
+              <span>{SITE.product}</span>
             </span>
           </Link>
-          <CommandPalette />
+          <SidebarToggle initial={collapsed} />
           {session.ok || readOnly ? <NavLinks /> : null}
           <div className={styles.sideFoot} title={readOnly ? "Read-only: the backend does not serve sessions yet" : "Connected to the API"}>
             <span className={`${styles.envDot} ${readOnly ? styles.envDotAmber : ""}`} aria-hidden="true" />
-            <span className={styles.sideFootText}>{readOnly ? "Read-only" : "Connected"}</span>
+            <span className={styles.sideFootText}>{readOnly ? "Read-only" : "Connected"} · {SITE.environment}</span>
           </div>
         </aside>
         <div className={styles.column}>
           <header className={styles.header}>
-            <SidebarToggle initial={collapsed} />
+            <CommandPalette />
             <PageContext />
             <div className={styles.right}>
               <span className={styles.live} title="Pages refresh as incidents change">

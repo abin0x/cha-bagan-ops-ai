@@ -15,7 +15,7 @@ body {
 }
 ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 h1, h2, h3, h4 { margin: 0; line-height: 1.25; font-weight: 650; letter-spacing: -0.02em; }
-h1 { font-size: var(--fs-xl); }
+h1 { font-size: 1.6rem; font-weight: 700; letter-spacing: -0.02em; }
 h2 { font-size: var(--fs-lg); }
 h3 { font-size: var(--fs-md); }
 p { margin: 0; }
@@ -72,15 +72,17 @@ table { border-collapse: collapse; width: 100%; }
 
 /* Tags: always text + colour */
 .tag {
-  display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 999px;
-  font-size: 11.5px; font-weight: 600; border: 1px solid var(--line-strong); background: var(--surface);
-  white-space: nowrap; line-height: 1.65; letter-spacing: 0.005em;
+  display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 6px;
+  font-size: 11px; font-weight: 600; border: 1px solid var(--line-strong); background: var(--surface);
+  white-space: nowrap; line-height: 1.7; letter-spacing: 0;
 }
 .tag-red { color: var(--red-ink); background: var(--red-bg); border-color: var(--red-line); }
 .tag-amber { color: var(--amber-ink); background: var(--amber-bg); border-color: var(--amber-line); }
 .tag-green { color: var(--ok-ink); background: var(--ok-bg); border-color: var(--ok-line); }
 .tag-unknown { color: var(--unknown-ink); background: var(--unknown-bg); border-color: var(--unknown-line); border-style: dashed; }
 .tag-neutral { color: var(--ink-2); background: var(--surface-2); }
+.tag-solid-red { color: #fff; background: #dc2626; border-color: #dc2626; }
+.tag-solid-amber { color: #1a1204; background: #f59e0b; border-color: #f59e0b; }
 
 /* Panels */
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-card); overflow: hidden; }

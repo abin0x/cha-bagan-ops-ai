@@ -23,7 +23,7 @@ export function SidebarToggle({ initial }: { initial: boolean }) {
       title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
       data-testid="sidebar-toggle"
     >
-      <Icon name="sidebar" size={16} />
+      <Icon name={collapsed ? "chevronRight" : "chevronLeft"} size={12} />
     </button>
   );
 }
