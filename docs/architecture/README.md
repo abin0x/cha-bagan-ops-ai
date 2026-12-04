@@ -32,6 +32,7 @@ The rest of this document and the linked design notes describe the implementatio
 | Read next | Decision it supports |
 |---|---|
 | [Agent contracts and OpenAI integration](agents.md) | What can leave the worker, which tools each role can request, how budgets and provider failures are handled |
+| [Lifecycle statuses and running phases](lifecycle.md) | How each running state maps to one of the ten statuses, which moves the table allows, what stays in the adapter |
 | [Commands, persistence and recovery](commands-and-recovery.md) | Which API admits each decision, what is committed, when the worker may write, and how it recovers after interruption |
 | [Delivery plan and acceptance](delivery.md) | Work order, ownership, dependencies, release evidence for R1–R17 and cases A–R |
 | [Phase 3 implementation plan](phase-3.md) | Intended telemetry, guarded execution, interruption checks and case coverage |

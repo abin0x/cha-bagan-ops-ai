@@ -25,7 +25,7 @@ The local base URL is `http://localhost:8080`, where HAProxy balances two API in
 | GET | `/healthz`, `/readyz`, `/status` | Process liveness, database readiness, degraded checks, active adapters, worker state and configuration status. |
 | GET | `/metrics`, `/metrics/slo` | Prometheus metrics for the platform and configured live SLO source. |
 | GET/POST | `/incidents` | List incidents visible to this operator, or start an investigation as an SRE with `dataset_id` and optional timezone-qualified `as_of`. Compact datasets use the hosted Investigator. Advanced and variant datasets use a rules diagnosis frozen at the selected cutoff. Select `agentic/scenario-R` to replay model guardrails against corrected Case A evidence. |
-| GET | `/incidents/{uuid}` | Snapshot, impact, priority, evidence IDs, gaps, finding, review, proposal and proposal digest, controlled recovery, jobs and event history. `investigation_mode` identifies the source. The advanced `diagnosis` appears after the worker publishes its validated result. |
+| GET | `/incidents/{uuid}` | Snapshot, impact, priority, evidence IDs, gaps, finding, review, proposal and proposal digest, controlled recovery, jobs and event history. `investigation_mode` identifies the source. The advanced `diagnosis` appears after the worker publishes its validated result. List items and this projection carry `status` (one of the ten lifecycle statuses, or `null` for an investigation that found no incident), `phase` (the running state) and `state` (the same value as `phase`, kept for existing clients). Each `history` entry carries `payload.lifecycle` with both. [Mapping](architecture/lifecycle.md) |
 | POST | `/incidents/{uuid}/attribution` | Named H1 review. Supply `decision` (confirm, correct, decline), `finding_revision` and `evidence_digest`. Decline requires a rationale. Correct requires a rationale and a complete, supported replacement in `correction`. |
 | POST | `/incidents/{uuid}/actions` | Platform engineer releases a reviewed corrected Case A proposal to the opt-in controlled target with `plan_revision` and `plan_digest`. Queues one pull request. |
 | POST | `/incidents/{uuid}/approvals` | Platform engineer approves H2 with `decision=approve`, `stage=merge`, `pr_id`, `repository`, `target`, `plan_revision`, `base_sha`, `head_sha` and `diff_digest`. The worker requires matching CI and conditionally merges the actual Git refs. |
@@ -61,6 +61,8 @@ The controlled `recovery` projection includes the stable `effect_id`, actual Git
 | 409 | `time_bases_differ`, `stale-revision`, `idempotency-conflict`, `invalid-transition`, `verification-missing`, `automation-paused` | Time, state, revision, receipt, recovery or control conflict. |
 | 503 | `configuration-unavailable`, `telemetry-unavailable` | A required configuration or signal is unavailable. |
 | 503 | `dataset-unreadable` | The dataset file is there but cannot be parsed, usually because it is still being written. Body carries `dataset`, `file` and the reason. Nothing is answered from an earlier version of the file; the same request works once the file is complete. |
+
+`invalid-transition` is the wrong-status conflict. It is also returned when a command asks for a move the lifecycle table does not allow; nothing is stored for such a request, so the same key can be sent again later.
 
 The fixture directory is read while the platform runs: a file that is added, changed or removed shows in `/api/datasets` and in every dataset path within `recheck_seconds` (one second, `backend/config/ports.yaml`), with no restart.
 
