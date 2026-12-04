@@ -7,7 +7,7 @@ import { Card, Diff, PageHeader, ui } from "@/components/ui/Page";
 import styles from "@/features/diagnosis/diagnosis.module.css";
 import { getBackendDiagnosis } from "@/lib/api/server";
 import { dateTimeDhaka, int } from "@/lib/format";
-import type { BackendDiagnosis, EvidenceRef, FieldDelta } from "@/lib/api/types";
+import type { BackendDiagnosis, BackendGuardResult, BackendSafety, EvidenceRef, FieldDelta } from "@/lib/api/types";
 import { DetailCard } from "@/components/ui/DetailCard";
 
 export const metadata: Metadata = { title: "Diagnosis" };
@@ -156,9 +156,144 @@ function AtAGlance({ d }: { d: BackendDiagnosis }) {
         ) : (
           <p className={ui.stepMain}>No action is proposed</p>
         )}
-        <p className="small muted">{plan ? `${plan.rationale}. ` : ""}A proposal only: nothing is executed from this page.</p>
+        <p className="small muted">
+          {plan ? `${plan.rationale}. ` : ""}
+          {d.safety?.applicable && d.safety.status ? `Safety: ${d.safety.status}${d.safety.deciding_guard ? ` (${guardName(d.safety.deciding_guard)})` : ""}. ` : ""}
+          A proposal only: nothing is executed from this page.
+        </p>
       </div>
     </section>
+  );
+}
+
+const GUARD_WORDS: Record<string, string> = {
+  rollback_target: "Rollback target",
+  human_recency: "Recent human change",
+  emergency: "Emergency change",
+  self_heal: "Self-healing controller",
+  sync_window: "Sync window",
+  idempotency: "Already applied",
+  blast_radius: "Blast radius",
+  autonomy: "Autonomy level",
+  approval: "Human approval",
+};
+const OUTCOME_TAG: Record<string, string> = { pass: "tag-green", hold: "tag-amber", refuse: "tag-red" };
+const SAFETY_WORDS: Record<string, string> = {
+  AWAITING_APPROVAL: "Held: a named person must approve",
+  ESCALATED: "Escalated: handed to a person, no approval can release it",
+  NEEDS_REVIEW: "The cause needs review first",
+};
+
+/** Guard evidence arrives as bare ids; the prefix says which list holds the record. */
+function evidenceHref(id: string, dataset: string) {
+  const ds = encodeURIComponent(dataset);
+  if (/^(CFG|CHG)/i.test(id)) return `/revisions?dataset=${ds}`;
+  const tab = /^LOG/i.test(id) ? "logs" : /^(SPN|TRC)/i.test(id) ? "traces" : "metrics";
+  return `/observations?dataset=${ds}&tab=${tab}&id=${encodeURIComponent(id)}`;
+}
+
+function guardName(guard: string) {
+  return GUARD_WORDS[guard] ?? guard;
+}
+
+function GuardRow({ g, deciding, dataset }: { g: BackendGuardResult; deciding: boolean; dataset: string }) {
+  return (
+    <tr data-testid={`guard-${g.guard}`} data-outcome={g.outcome}>
+      <td className="num">{g.position ?? "–"}</td>
+      <th scope="row">
+        {guardName(g.guard)}
+        {deciding ? <span className="tag tag-neutral" style={{ marginLeft: 6 }}>decides</span> : null}
+      </th>
+      <td><span className={`tag ${OUTCOME_TAG[g.outcome] ?? "tag-neutral"}`}>{g.outcome}</span></td>
+      <td className="small">
+        {g.reason}
+        {g.outcome === "hold" ? <span className="muted"> {g.cleared_by ? `Cleared by: ${g.cleared_by}.` : "No approval clears this."}</span> : null}
+      </td>
+      <td>
+        {g.evidence.length ? (
+          <span className={styles.refs}>
+            {g.evidence.map((id) => (
+              <Link key={id} className="mono xs" href={evidenceHref(id, dataset)}>{id}</Link>
+            ))}
+          </span>
+        ) : (
+          <span className="muted small">–</span>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+/** What stands between the diagnosis and an action: the eight guards, in order, each with its own result. */
+function SafetyCard({ s, dataset }: { s: BackendSafety; dataset: string }) {
+  const guards = s.guards ?? [];
+  const tone = s.status === "ESCALATED" ? "tag-red" : s.status === "AWAITING_APPROVAL" ? "tag-amber" : "tag-neutral";
+  return (
+    <Card
+      title="Safety chain"
+      subtitle="Eight guards every action passes, in order. All are recorded; the first that does not pass decides."
+      testId="diag-safety"
+      actions={s.status ? <span className={`tag ${tone}`} data-testid="safety-status">{s.status}</span> : undefined}
+    >
+      <div className="stack">
+        {!s.applicable ? (
+          <p className="small muted" data-testid="safety-not-applicable">Not applicable: {s.reason}.</p>
+        ) : (
+          <>
+            <p data-testid="safety-outcome">
+              <strong>{(s.status && SAFETY_WORDS[s.status]) ?? s.outcome}.</strong> <span className="small">{s.reason}.</span>
+            </p>
+            {s.action ? (
+              <dl className={ui.kv}>
+                <dt>Action assessed</dt>
+                <dd>
+                  <span className="mono">{s.action.action}</span> on <span className="mono">{s.action.target}</span> · level {s.action.level} · through {s.action.path}
+                  {s.action.offered ? "" : " · not offered to the operator"}
+                </dd>
+                <dt>Would set</dt>
+                <dd>
+                  {s.action.changes.map((c) => (
+                    <div key={c.field} className="small">
+                      <span className="mono">{c.field.split(".").slice(-2).join(".")}</span> back to <span className="mono">{c.to_value ?? "∅"}</span> (undoes <span className="mono">{c.undoes}</span>)
+                    </div>
+                  ))}
+                </dd>
+                <dt>Autonomy</dt>
+                <dd>
+                  level {s.autonomy.level}
+                  {s.autonomy.kill_switch ? " · kill switch on: everything is held" : " · kill switch off"}
+                </dd>
+              </dl>
+            ) : null}
+            {s.rollback_target || guards.length ? (
+              <div className="table-wrap">
+                <table className="table" data-testid="safety-guards">
+                  <thead>
+                    <tr>
+                      <th className="num">#</th>
+                      <th>Guard</th>
+                      <th>Result</th>
+                      <th>Reason</th>
+                      <th>Evidence</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {s.rollback_target ? <GuardRow g={s.rollback_target} deciding={s.deciding_guard === "rollback_target"} dataset={dataset} /> : null}
+                    {guards.map((g) => (
+                      <GuardRow key={g.guard} g={g} deciding={s.deciding_guard === g.guard} dataset={dataset} />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+            {!s.chain_run && s.rollback_target ? (
+              <p className="small muted">The chain was not run: the action was refused before it.</p>
+            ) : null}
+          </>
+        )}
+        <p className="small muted">An assessment only: nothing is executed from this page.</p>
+      </div>
+    </Card>
   );
 }
 
@@ -397,6 +532,8 @@ function DiagnosisBody({ d }: { d: BackendDiagnosis }) {
           </div>
         </div>
       </Card>
+
+      {d.safety ? <SafetyCard s={d.safety} dataset={d.dataset_id} /> : null}
 
       <Card title="Reasoning proposal" subtitle="What the model proposed. Nothing runs without approval." testId="diag-proposal">
         {!d.proposal ? (

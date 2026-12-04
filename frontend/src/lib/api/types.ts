@@ -938,6 +938,36 @@ export interface BackendProposal {
   } | null;
   note: string;
 }
+export interface BackendGuardResult {
+  position?: number;
+  guard: string;
+  outcome: "pass" | "hold" | "refuse" | string;
+  reason: string;
+  evidence: string[];
+  cleared_by: string | null;
+}
+/** The safety assessment of the action a diagnosis would lead to. Computed by the backend; nothing is executed. */
+export interface BackendSafety {
+  applicable: boolean;
+  action: {
+    action: string;
+    offered: boolean;
+    target: string;
+    level: string;
+    path: string;
+    changes: { field: string; to_value: string | null; undoes: string }[];
+  } | null;
+  rollback_target: BackendGuardResult | null;
+  chain_run: boolean;
+  guards?: BackendGuardResult[];
+  deciding_guard: string | null;
+  outcome: string;
+  status: string | null;
+  reason: string;
+  error_code: string | null;
+  autonomy: { configured_level: string; level: string; kill_switch: boolean };
+  note?: string;
+}
 export interface BackendDiagnosis {
   dataset_id: string;
   decision_time: string;
@@ -947,4 +977,5 @@ export interface BackendDiagnosis {
   attribution: BackendAttribution;
   amplification: BackendAmplification;
   proposal: BackendProposal | null;
+  safety?: BackendSafety | null;
 }
