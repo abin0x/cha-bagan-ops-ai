@@ -1,28 +1,36 @@
 import type { Metadata } from "next";
+import { chooseDataset, DatasetPicker } from "@/components/DatasetPicker";
 import { ReadFailure } from "@/components/StateMessage";
 import { PageHeader } from "@/components/ui/Page";
 import { ObservationsExplorer } from "@/features/observations/ObservationsExplorer";
-import { getObservations, getScenarios } from "@/lib/api/server";
+import { getContractObservations } from "@/lib/api/server";
 
 export const metadata: Metadata = { title: "Observations" };
 
-const TABS = ["requests", "metrics", "logs", "traces", "context"] as const;
+const TABS = ["requests", "metrics", "logs", "traces"] as const;
 export type ObsTab = (typeof TABS)[number];
 
 export default async function ObservationsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
-  const scenario = typeof sp.scenario === "string" && /^[A-H]$/.test(sp.scenario) ? sp.scenario : "A";
+  const choice = await chooseDataset(sp);
   const tab = (TABS as readonly string[]).includes(String(sp.tab)) ? (sp.tab as ObsTab) : "requests";
   const focus = typeof sp.id === "string" ? sp.id : null;
-  const [r, list] = await Promise.all([getObservations(scenario), getScenarios()]);
+  const r = choice.dataset ? await getContractObservations(choice.dataset) : null;
   return (
     <div className="stack" data-testid="observations-page">
       <PageHeader
         title="Observations"
-        description="Request observations, metric series, proxy log lines and trace spans for the window, exactly as stored. Evidence IDs (MET-, LOG-, SPN-) are the ones attributions cite."
-        endpoints={["GET /observations"]}
+        description="Request observations, metric series, proxy log lines and trace spans of the selected dataset, exactly as stored. Evidence IDs are the ones attributions cite."
+        endpoints={["GET /observations?dataset={id}"]}
       />
-      {r.ok ? <ObservationsExplorer o={r.data} tab={tab} focus={focus} scenarios={list.ok ? list.data.scenarios.filter((x) => x.part === "I") : []} /> : <ReadFailure result={r} what="observations" />}
+      <DatasetPicker action="/observations" choice={choice} keep={{ tab }} />
+      {!r ? (
+        <p className="small muted">The backend lists no dataset.</p>
+      ) : r.ok ? (
+        <ObservationsExplorer o={r.data} tab={tab} focus={focus} />
+      ) : (
+        <ReadFailure result={r} what={`observations for ${choice.dataset}`} />
+      )}
     </div>
   );
 }

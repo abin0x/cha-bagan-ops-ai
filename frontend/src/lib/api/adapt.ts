@@ -31,15 +31,15 @@ export const replayDetail = (b: unknown): b is import("./types").ReplayDetail =>
 export const compare = (b: unknown): b is import("./types").CompareResult => has(b, ["left", "right", "aligned", "rows"]);
 export const platformHealth = (b: unknown): b is import("./types").PlatformHealth => has(b, ["components", "alerts", "worker"]);
 export const overview = (b: unknown): b is import("./types").Overview => has(b, ["kpis", "series", "slos", "lifecycle"]) && Array.isArray((b as Rec).series);
-export const services = (b: unknown): b is import("./types").ServiceDirectory => has(b, ["services", "edge_path"]) && Array.isArray((b as Rec).services);
-export const scenarios = (b: unknown): b is { scenarios: import("./types").ScenarioRef[] } => has(b, ["scenarios"]) && Array.isArray((b as Rec).scenarios);
-export const slo = (b: unknown): b is import("./types").SloView => has(b, ["scenario", "config", "exclusions", "ladder", "budget"]);
 export const backendDatasets = (b: unknown): b is import("./types").BackendDatasets => has(b, ["datasets"]) && Array.isArray((b as Rec).datasets);
 export const backendSlo = (b: unknown): b is import("./types").BackendSlo =>
   has(b, ["dataset_id", "objective_text", "raw", "indicator", "exclusions", "ladder", "timeline"]) && has((b as Rec).ladder, ["tiers", "firing"]);
 export const backendServices = (b: unknown): b is import("./types").BackendServices => has(b, ["dataset_id", "services"]) && Array.isArray((b as Rec).services);
-export const observations = (b: unknown): b is import("./types").ObservationsView => has(b, ["scenario", "metrics", "logs", "spans", "requests"]);
-export const revisions = (b: unknown): b is import("./types").RevisionList => has(b, ["revisions", "repositories"]) && Array.isArray((b as Rec).revisions);
 export const historyFeed = (b: unknown): b is import("./types").HistoryFeed => has(b, ["items", "types", "total"]);
 export const entityHistory = (b: unknown): b is import("./types").EntityHistory => has(b, ["entity_id", "items"]);
 export const agent = (b: unknown): b is import("./types").AgentView => has(b, ["config", "levels", "adapters", "usage", "guardrail_layers"]);
+
+export const contractServices = (b: unknown): b is import("./types").ContractServices => has(b, ["dataset_id", "services", "edge_path"]) && Array.isArray((b as Rec).services);
+export const contractRevisions = (b: unknown): b is import("./types").ContractRevisions => has(b, ["dataset_id", "revisions", "total"]) && Array.isArray((b as Rec).revisions);
+export const contractSlo = (b: unknown): b is import("./types").ContractSlo => has(b, ["objective_text", "exclusions", "ladder", "tier_comparison"]) && Array.isArray((b as Rec).ladder);
+export const contractObservations = (b: unknown): b is import("./types").ContractObservations => has(b, ["dataset_id", "requests", "metrics", "logs", "spans"]);

@@ -28,10 +28,11 @@ const HISTORY_TEXT = {
 };
 
 export class BackendError extends Error {
-  constructor(status, code, message) {
+  constructor(status, code, message, field) {
     super(message);
     this.status = status;
     this.code = code;
+    this.field = field;
   }
 }
 
@@ -282,4 +283,129 @@ export function datasetServices(group, name) {
     return { service: entry.id, owner: entry.owner ?? "", edge_path: true, basis, basis_text: BASIS_TEXT[basis], slo: report, internal_metrics: internal };
   });
   return { dataset_id: `${group}/${name}`, services };
+}
+
+/* ---- Contract read paths (backend/entrypoints/api/contract.py) ---- */
+
+const LOOK_BACK_MS = 30 * 24 * 3600_000;
+
+function contractDataset(params) {
+  const id = (params.get("dataset") ?? "").trim();
+  if (!id) throw new BackendError(400, "invalid-field", "dataset is required; list them at /api/datasets", "dataset");
+  const [group, name] = id.split("/");
+  const m = /^scenario-([A-H])$/.exec(name ?? "");
+  const scenario = group === "corrected" && m ? DATA.scenarios.find((s) => s.id === m[1]) : null;
+  if (!scenario) throw new BackendError(404, "not-found", `no dataset ${id}`, "dataset");
+  return { id, group, name, scenario };
+}
+
+/** GET /services?dataset=<id> */
+export function contractServices(params) {
+  const { id, scenario } = contractDataset(params);
+  const ctx = scenario.context ?? {};
+  return {
+    dataset_id: id,
+    edge_path: ctx.edge_path ?? [],
+    declared_emergency_pattern: ctx.declared_emergency_pattern ?? null,
+    services: (ctx.services ?? []).map((s) => ({ id: s.id, owner: s.owner, edge_path: !!s.edge_path })),
+  };
+}
+
+/** GET /revisions?dataset=<id>&object=<Kind/name> — git revisions in the 30 days before the decision. */
+export function contractRevisions(params) {
+  const { id, scenario } = contractDataset(params);
+  const from = Date.parse(scenario.window.start) - LOOK_BACK_MS;
+  const to = Date.parse(scenario.window.end) + 1000;
+  const wanted = (params.get("object") ?? "").trim();
+  const revisions = (scenario.config_revisions ?? [])
+    .filter((r) => {
+      const t = Date.parse(r.committed_at);
+      return t >= from && t < to;
+    })
+    .sort((a, b) => Date.parse(a.committed_at) - Date.parse(b.committed_at))
+    .map((a) => ({
+      id: a.id,
+      dataset_id: id,
+      source: "git",
+      repository: a.repository ?? null,
+      path: a.path ?? null,
+      object: `${a.object_kind}/${a.object_name}`,
+      field: a.field ?? null,
+      previous_value: a.previous_value ?? null,
+      current_value: a.current_value ?? null,
+      commit_sha: a.commit_sha ?? null,
+      author: a.author ?? null,
+      committed_at: a.committed_at ?? null,
+      merged_at: a.merged_at ?? null,
+      synced_at: a.synced_at ?? null,
+      message: a.message ?? null,
+      is_emergency: !!a.is_emergency,
+    }))
+    .filter((r) => !wanted || r.object === wanted);
+  return { dataset_id: id, total: revisions.length, revisions };
+}
+
+/** GET /slo[?dataset=<id>&objective=] — the policy, with the evaluation when a dataset is named. */
+export function contractSlo(params) {
+  let objective = POLICY.objective;
+  const raw = (params.get("objective") ?? "").trim();
+  if (raw) {
+    const o = Number(raw);
+    if (!Number.isFinite(o) || o <= 0 || o > 1) throw new BackendError(400, "invalid-field", `objective must be above 0 and at most 1, got ${raw}`, "objective");
+    objective = o;
+  }
+  const pageFactors = POLICY.burn_rate_ladder.filter((t) => t.action === "page").map((t) => t.factor);
+  const body = {
+    service: POLICY.service,
+    measured_at: POLICY.measured_at,
+    objective: round(objective),
+    objective_text: percent(objective),
+    window_days: POLICY.window_days,
+    exclusions: RULES.map((r) => ({ id: r.id, enabled: POLICY.exclusions[r.id] !== false, condition: r.describe })),
+    ladder: POLICY.burn_rate_ladder.map((t) => ({ tier: t.tier, long: t.long, short: t.short, factor: round(t.factor, 4), action: t.action })),
+    tier_comparison: POLICY.tier_comparison,
+    long_window_history: POLICY.long_window_history,
+    page_threshold: pageFactors.length ? round(Math.min(...pageFactors), 4) : null,
+    evaluation: null,
+  };
+  if (params.get("dataset")) {
+    const { group, name } = contractDataset(params);
+    body.evaluation = datasetSlo(group, name, raw ? new URLSearchParams({ objective: raw }) : new URLSearchParams());
+  }
+  return body;
+}
+
+const LOG_FIELDS = new Set(["id", "timestamp", "service", "level", "message", "trace_id"]);
+
+/** GET /observations?dataset=<id> */
+export function contractObservations(params) {
+  const { id, scenario } = contractDataset(params);
+  const ix = Object.fromEntries(scenario.counts_columns.map((c, i) => [c, i]));
+  const groups = new Map();
+  let rows = 0;
+  for (const r of scenario.counts) {
+    const key = `${r[ix.route]}\u0000${r[ix.service]}\u0000${r[ix.outcome]}`;
+    const g = groups.get(key) ?? { route: r[ix.route], service: r[ix.service], outcome: r[ix.outcome], n: 0, retry: 0, canary: 0, mesh_rejected: 0 };
+    const n = r[ix.n];
+    g.n += n;
+    if (r[ix.retry]) g.retry += n;
+    if (r[ix.canary]) g.canary += n;
+    if (r[ix.mesh_rejected]) g.mesh_rejected += n;
+    groups.set(key, g);
+    rows += n;
+  }
+  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  return {
+    dataset_id: id,
+    window: { start: scenario.window.start, end: scenario.window.end },
+    decision_time: scenario.window.end,
+    request_rows: rows,
+    requests: [...groups.values()].sort((a, b) => cmp(a.route, b.route) || cmp(a.service, b.service) || cmp(a.outcome, b.outcome)),
+    metrics: (scenario.metric_series ?? []).map((s) => ({ id: s.id, name: s.name, labels: s.labels ?? {}, kind: "window_total", value: s.value ?? null })),
+    logs: (scenario.log_lines ?? []).map((l) => {
+      const extra = Object.fromEntries(Object.entries(l).filter(([k]) => !LOG_FIELDS.has(k)));
+      return { id: l.id, timestamp: l.timestamp, service: l.service ?? "", level: l.level ?? "", message: l.message ?? "", trace_id: l.trace_id ?? null, ...extra };
+    }),
+    spans: (scenario.trace_spans ?? []).map((s) => ({ id: s.id, trace_id: s.trace_id, span_id: s.span_id, parent_span_id: s.parent_span_id ?? null, service: s.service ?? "", span_kind: s.span_kind ?? "", status_code: s.status_code ?? "", attributes: s.attributes ?? {} })),
+  };
 }

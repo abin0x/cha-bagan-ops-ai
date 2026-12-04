@@ -40,5 +40,6 @@
   ],
   "tier_comparison": ">=",
   "long_window_history": "observed",
-  "timeline_bucket": "1m"
+  "timeline_bucket": "1m",
+  "window_days": 30
 }

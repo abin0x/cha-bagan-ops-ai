@@ -32,7 +32,6 @@ export function BackendSloView({ r, datasets, objectiveInput, asOfInput }: { r: 
   const alert = r.ladder.alert ?? { route: firing.length ? "page" : "none", page_tiers: firing, ticket_tiers: [], undecided_tiers: [], text: firing.length ? "Page" : "No tier is firing" };
   const route = alert.route;
   const tiersTotal = r.ladder.tiers.length;
-  const budget = r.objective === null ? null : 1 - r.objective;
   const whatIf = objectiveInput !== "" || asOfInput !== "";
 
   return (
@@ -227,7 +226,6 @@ export function BackendSloView({ r, datasets, objectiveInput, asOfInput }: { r: 
           points={r.timeline.map((b) => ({ t: b.start, covered: true, values: { err: b.error_rate } }))}
           series={[{ key: "err", label: "Error rate", color: "var(--series-1)", area: true }]}
           format={(v) => pctOf(v)}
-          threshold={budget === null ? undefined : { value: budget, label: `Budget ${r.budget_text}` }}
           bucketMs={60_000}
           ariaLabel="Error rate per minute after exclusions"
           height={220}

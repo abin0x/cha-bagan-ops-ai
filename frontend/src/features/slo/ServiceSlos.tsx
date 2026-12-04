@@ -23,8 +23,7 @@ const ROUTE = {
 export function ServiceSlos({ datasetId, services }: { datasetId: string; services: BackendServiceSlo[] }) {
   const edge = services.filter((s) => s.edge_path);
   const measured = services.filter((s) => s.basis === "edge_requests").length;
-  const letter = /scenario-([A-Z])$/.exec(datasetId)?.[1];
-  const obsHref = (id: string) => `/observations?${letter ? `scenario=${letter}&` : ""}tab=metrics&id=${encodeURIComponent(id)}`;
+  const obsHref = (id: string) => `/observations?dataset=${encodeURIComponent(datasetId)}&tab=metrics&id=${encodeURIComponent(id)}`;
   return (
     <Card
       title="SLO per service"

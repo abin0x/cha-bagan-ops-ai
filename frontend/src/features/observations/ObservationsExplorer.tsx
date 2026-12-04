@@ -1,10 +1,13 @@
 import Link from "next/link";
 import { Card, ui } from "@/components/ui/Page";
-import { int, pctOf, timeDhaka, TZ_LABEL } from "@/lib/format";
-import type { LogLine, ObservationsView, ScenarioRef, TraceSpan } from "@/lib/api/types";
+import { int, timeDhaka, TZ_LABEL } from "@/lib/format";
+import type { ContractObservations } from "@/lib/api/types";
 import styles from "./obs.module.css";
 
-type Tab = "requests" | "metrics" | "logs" | "traces" | "context";
+type Tab = "requests" | "metrics" | "logs" | "traces";
+type LogLine = ContractObservations["logs"][number];
+type TraceSpan = ContractObservations["spans"][number];
+const TABS: Tab[] = ["requests", "metrics", "logs", "traces"];
 
 function prettyMessage(m: string): string {
   try {
@@ -14,29 +17,18 @@ function prettyMessage(m: string): string {
   }
 }
 
-export function ObservationsExplorer({ o, tab, focus, scenarios }: { o: ObservationsView; tab: Tab; focus: string | null; scenarios: ScenarioRef[] }) {
-  const href = (p: { scenario?: string; tab?: Tab }) => `/observations?scenario=${p.scenario ?? o.scenario.id}&tab=${p.tab ?? tab}`;
+export function ObservationsExplorer({ o, tab, focus }: { o: ContractObservations; tab: Tab; focus: string | null }) {
+  const href = (t: Tab) => `/observations?dataset=${encodeURIComponent(o.dataset_id)}&tab=${t}`;
   const traces = groupTraces(o.spans);
-  const counts: Record<Tab, number> = { requests: o.scenario.rows, metrics: o.metrics.length, logs: o.logs.length, traces: traces.length, context: Object.keys(o.context).length };
-  const total = o.requests.reduce((a, r) => a + r.n, 0);
+  const counts: Record<Tab, number> = { requests: o.request_rows, metrics: o.metrics.length, logs: o.logs.length, traces: traces.length };
   return (
     <>
-      <div className={ui.toolbar}>
-        <span className="small muted">Scenario</span>
-        <div className={ui.seg} role="group" aria-label="Scenario">
-          {scenarios.map((x) => (
-            <Link key={x.id} href={href({ scenario: x.id })} aria-current={x.id === o.scenario.id ? "page" : undefined} title={x.title}>
-              {x.id}
-            </Link>
-          ))}
-        </div>
-        <span className="small">
-          <strong>{o.scenario.title}</strong> · {timeDhaka(o.scenario.window.start, false)}–{timeDhaka(o.scenario.window.end, false)} {TZ_LABEL} · {o.scenario.window.requests_per_second} rps · mean latency {o.scenario.mean_latency_ms} ms
-        </span>
-      </div>
+      <p className="small" data-testid="obs-window">
+        <strong className="mono">{o.dataset_id}</strong> · {timeDhaka(o.window.start, false)}–{timeDhaka(o.window.end, false)} {TZ_LABEL} · decision at {timeDhaka(o.decision_time)} · {int(o.request_rows)} request rows
+      </p>
       <nav className={ui.tabs} aria-label="Observation kinds">
-        {(["requests", "metrics", "logs", "traces", "context"] as Tab[]).map((t) => (
-          <Link key={t} href={href({ tab: t })} aria-current={t === tab ? "page" : undefined} data-testid={`obs-tab-${t}`}>
+        {TABS.map((t) => (
+          <Link key={t} href={href(t)} aria-current={t === tab ? "page" : undefined} data-testid={`obs-tab-${t}`}>
             {t[0]!.toUpperCase() + t.slice(1)}
             <span className={ui.count}>{int(counts[t])}</span>
           </Link>
@@ -44,24 +36,23 @@ export function ObservationsExplorer({ o, tab, focus, scenarios }: { o: Observat
       </nav>
 
       {tab === "requests" ? (
-        <Card title="Request observations" subtitle={`${int(total)} stored rows grouped by route and outcome. Flags drive the exclusions on the SLO page.`} flush testId="obs-requests">
+        <Card title="Request observations" subtitle={`${int(o.request_rows)} stored rows grouped by route, service and outcome. Flags drive the exclusions on the SLO page.`} flush testId="obs-requests">
           <div className="table-wrap">
             <table className="table">
               <thead>
                 <tr>
                   <th scope="col">Route</th><th scope="col">Service</th><th scope="col">Outcome</th>
-                  <th scope="col" className="r">Requests</th><th scope="col" className="r">Share</th>
+                  <th scope="col" className="r">Requests</th>
                   <th scope="col" className="r">Retries</th><th scope="col" className="r">Canary</th><th scope="col" className="r">Mesh-rejected</th>
                 </tr>
               </thead>
               <tbody>
                 {o.requests.map((r) => (
-                  <tr key={`${r.route}-${r.outcome}`}>
+                  <tr key={`${r.route}-${r.service}-${r.outcome}`}>
                     <th scope="row" className="mono small">{r.route}</th>
                     <td className="small">{r.service}</td>
                     <td>{r.outcome === "success" ? <span className="tag tag-green">success</span> : <span className="tag tag-red">{r.outcome}</span>}</td>
                     <td className="r num">{int(r.n)}</td>
-                    <td className="r num">{pctOf(r.n / total)}</td>
                     <td className="r num">{int(r.retry)}</td>
                     <td className="r num">{int(r.canary)}</td>
                     <td className="r num">{int(r.mesh_rejected)}</td>
@@ -141,11 +132,6 @@ export function ObservationsExplorer({ o, tab, focus, scenarios }: { o: Observat
         </Card>
       ) : null}
 
-      {tab === "context" ? (
-        <Card title="Scenario context" subtitle="Facts the platform may rely on: services, edge path, emergency pattern, canaries, controllers, pods, retry policy." testId="obs-context">
-          <pre className={styles.code}>{JSON.stringify(o.context, null, 2)}</pre>
-        </Card>
-      ) : null}
     </>
   );
 }
@@ -161,10 +147,10 @@ function LogRow({ l, focus }: { l: LogLine; focus: boolean }) {
       <div style={{ minWidth: 0 }}>
         <div className="row xs">
           <span className="mono">{l.service}</span>
-          {l.reporter ? <span className="muted">reporter={l.reporter}</span> : null}
-          {l.response_flags && l.response_flags !== "-" ? <span className="tag tag-red mono">{l.response_flags}</span> : null}
+          {typeof l.reporter === "string" ? <span className="muted">reporter={l.reporter}</span> : null}
+          {typeof l.response_flags === "string" && l.response_flags !== "-" ? <span className="tag tag-red mono">{l.response_flags}</span> : null}
           {l.trace_id ? <span className="muted mono">trace {l.trace_id}</span> : null}
-          {l.upstream_cluster ? <span className="muted mono">{l.upstream_cluster}</span> : null}
+          {typeof l.upstream_cluster === "string" ? <span className="muted mono">{l.upstream_cluster}</span> : null}
         </div>
         <pre className={styles.code}>{prettyMessage(l.message)}</pre>
       </div>

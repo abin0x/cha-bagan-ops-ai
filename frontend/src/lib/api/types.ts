@@ -632,150 +632,68 @@ export interface Overview {
 
 /* ---------------- Suggested API (pset_final/docs/API.md) ---------------- */
 
-export interface ServiceEntry {
-  id: string;
-  name: string;
-  owner: string;
-  edge_path: boolean;
-  note: string;
-  slo: { objective: number; window_days: number; budgeting_method: string; measured_at: string } | null;
-  config_objects: string[];
-}
-export interface ServiceDirectory {
-  source: string;
+/* Contract read paths (backend/entrypoints/api/contract.py). Datasets are addressed by id,
+   e.g. "corrected/scenario-A"; no scenario letter, title or reading is ever returned. */
+
+/** GET /services?dataset=<id> */
+export interface ContractServices {
+  dataset_id: string;
+  /** Hops from the edge inward; a hop that fans out is a list. */
   edge_path: (string | string[])[];
-  declared_emergency_pattern: string;
-  services: ServiceEntry[];
-  objects: { object: string; kind: string; note: string }[];
-  repositories: { repo: string; contents: string; controller: string }[];
+  declared_emergency_pattern: string | null;
+  services: { id: string; owner: string; edge_path: boolean }[];
 }
 
-export interface ScenarioRef {
+/** GET /revisions?dataset=<id>&object=<Kind/name> */
+export interface ContractRevision {
   id: string;
-  title: string;
-  part: "I" | "II";
-  reading: string;
-}
-
-export interface ConfigChange {
-  at: string;
-  actor: Actor;
-  changes: string[];
-  rationale: string;
-}
-
-export interface ExclusionRule {
-  id: string;
-  enabled: boolean;
-  description: string;
-  match: Record<string, unknown>;
-}
-
-export interface SloView {
-  scenario: { id: string; title: string; reading: string; corrections: string[]; window: { start: string; end: string; requests_per_second: number }; rows: number };
-  service: string;
-  config: {
-    objective: number;
-    window_days: number;
-    budgeting_method: string;
-    measured_at: string;
-    exclusions: ExclusionRule[];
-    ladder: { tier: number; long: string; short: string; factor: number; action: string }[];
-    declared_history: boolean;
-  };
-  indicator: number | null;
-  raw_indicator: number | null;
-  eligible: number;
-  failures: number;
-  raw_total: number;
-  raw_failures: number;
-  single_window: { window: string; error_rate: number | null; burn: number | null };
-  amplification: { attempts: number; attempt_errors: number; user_requests: number; factor: number | null; internal_error_rate: number | null };
-  exclusions: (ExclusionRule & {
-    removed: number;
-    removed_errors: number;
-    removed_by_route: { route: string; n: number }[];
-    indicator_without: number | null;
-    errors_without: number;
-    total_without: number;
-  })[];
-  ladder: { tier: number; long: string; short: string; factor: number; action: string; long_burn: number | null; short_burn: number | null; long_basis: string; short_basis: string; status: "firing" | "clear" | "short-only" | "insufficient-history" }[];
-  decision: { page: boolean; tier: number | null; reason: string };
-  budget: { window_days: number; allowed_failures: number; consumed_by_window: number; remaining: number };
-  routes: { route: string; requests: number; errors: number; excluded: number }[];
-  timeline: { t: string; requests: number; errors: number; excluded: number; error_rate: number | null }[];
-  history: ConfigChange[];
-  can_edit: boolean;
-  edit_reason: string | null;
-}
-
-export interface MetricSeries {
-  id: string;
-  name: string;
-  labels: Record<string, string>;
-  window_start: string;
-  window_end: string;
-  value: number;
-  type?: string;
-}
-export interface LogLine {
-  id: string;
-  timestamp: string;
-  service: string;
-  level: string;
-  message: string;
-  trace_id: string | null;
-  response_flags?: string | null;
-  upstream_cluster?: string | null;
-  request_id?: string | null;
-  reporter?: string | null;
-}
-export interface TraceSpan {
-  id: string;
-  trace_id: string;
-  span_id: string;
-  parent_span_id: string | null;
-  service: string;
-  span_kind: string;
-  status_code: string;
-  attributes: Record<string, string | number | boolean | null>;
-}
-export interface ObservationsView {
-  scenario: { id: string; title: string; reading: string; window: { start: string; end: string; requests_per_second: number }; rows: number; mean_latency_ms: number };
-  context: Record<string, unknown> & { services?: { id: string; owner: string; edge_path: boolean }[] };
-  requests: { route: string; service: string; outcome: string; n: number; retry: number; canary: number; mesh_rejected: number }[];
-  metrics: MetricSeries[];
-  logs: LogLine[];
-  spans: TraceSpan[];
-}
-
-export interface Revision {
-  id: string;
-  /** Fixture scenarios this change appears in. */
-  scenarios: string[];
-  source: "git" | "gitops" | "k8s_audit" | "feature_flag";
-  repository: string;
+  dataset_id: string;
+  source: string;
+  repository: string | null;
   path: string | null;
-  object: string | null;
+  object: string;
   field: string | null;
   previous_value: string | null;
   current_value: string | null;
   commit_sha: string | null;
   author: string | null;
-  committed_at: string;
+  committed_at: string | null;
   merged_at: string | null;
   synced_at: string | null;
   message: string | null;
   is_emergency: boolean;
-  human: boolean;
-  signed?: boolean | null;
-  merged_by?: string | null;
-  change_record?: string | null;
 }
-export interface RevisionList {
+export interface ContractRevisions {
+  dataset_id: string;
   total: number;
-  repositories: string[];
-  revisions: Revision[];
+  revisions: ContractRevision[];
+}
+
+/** GET /slo[?dataset=<id>&objective=] */
+export interface ContractSlo {
+  service: string;
+  measured_at: string;
+  objective: number | null;
+  objective_text: string;
+  window_days: number;
+  exclusions: { id: string; enabled: boolean; condition: string }[];
+  ladder: { tier: number; long: string; short: string; factor: number | null; action: string }[];
+  tier_comparison: string;
+  long_window_history: string;
+  page_threshold: number | null;
+  evaluation: BackendSlo | null;
+}
+
+/** GET /observations?dataset=<id> */
+export interface ContractObservations {
+  dataset_id: string;
+  window: { start: string; end: string };
+  decision_time: string;
+  request_rows: number;
+  requests: { route: string; service: string; outcome: string; n: number; retry: number; canary: number; mesh_rejected: number }[];
+  metrics: { id: string; name: string; labels: Record<string, string>; kind: string; value: number | null }[];
+  logs: ({ id: string; timestamp: string; service: string; level: string; message: string; trace_id: string | null } & Record<string, unknown>)[];
+  spans: { id: string; trace_id: string; span_id: string; parent_span_id: string | null; service: string; span_kind: string; status_code: string; attributes: Record<string, unknown> }[];
 }
 
 export interface HistoryItem extends IncidentEvent {
@@ -790,6 +708,13 @@ export interface HistoryFeed {
 export interface EntityHistory {
   entity_id: string;
   items: HistoryItem[];
+}
+
+export interface ConfigChange {
+  at: string;
+  actor: Actor;
+  changes: string[];
+  rationale: string;
 }
 
 export interface AgentConfig {

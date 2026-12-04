@@ -14,9 +14,9 @@ import http from "node:http";
 import { randomBytes, randomUUID } from "node:crypto";
 import { buildWorld, ROLES, ACTORS, CASE_INDEX, digestOf, iso, gitSteps } from "./fixtures.mjs";
 import { overview } from "./overview.mjs";
-import { datasets as backendDatasets, datasetSlo as backendDatasetSlo, datasetServices as backendDatasetServices, BackendError } from "./backend.mjs";
+import { datasets as backendDatasets, datasetSlo as backendDatasetSlo, datasetServices as backendDatasetServices, contractServices, contractRevisions, contractSlo, contractObservations, BackendError } from "./backend.mjs";
 import { ROUTES, DETAIL, internalBody, routeOf } from "./rest.mjs";
-import { services, slo, updateSlo, observations, scenarioList, revisions, agentView, updateAgent, faultReplay, resetConfig, config } from "./platform.mjs";
+import { agentView, updateAgent, faultReplay, resetConfig, config } from "./platform.mjs";
 
 const PORT = Number(process.env.DEV_API_PORT ?? 8000);
 const STEP_MS = Number(process.env.DEV_API_STEP_MS ?? 1500);
@@ -774,6 +774,18 @@ const server = http.createServer(async (req, res) => {
 
     // Django SLO API contract (backend/entrypoints/api/slo.py). No session, as in the backend.
     if (path === "/datasets" && method === "GET") return send(res, 200, backendDatasets(), { "x-instance": "dev-api-stub" });
+    // Contract read paths, as backend/entrypoints/api/contract.py answers them (no session).
+    {
+      const contract = { "/services": contractServices, "/revisions": contractRevisions, "/slo": contractSlo, "/observations": contractObservations }[path];
+      if (contract && method === "GET") {
+        try {
+          return send(res, 200, contract(url.searchParams), { "x-instance": "dev-api-stub" });
+        } catch (err) {
+          if (err instanceof BackendError) return send(res, err.status, { error: err.code, message: err.message, field: err.field ?? null });
+          throw err;
+        }
+      }
+    }
     {
       const ds = path.match(/^\/datasets\/([^/]+)\/([^/]+)\/(slo|services)$/);
       if (ds && method === "GET") {
@@ -935,30 +947,7 @@ const server = http.createServer(async (req, res) => {
     if (path === "/platform-health" && method === "GET") return send(res, 200, platformHealth());
 
     /* ---- suggested API: directory, SLO, observations, revisions, history, agent ---- */
-    if (path === "/services" && method === "GET") return send(res, 200, services());
-    if (path === "/scenarios" && method === "GET") return send(res, 200, { scenarios: scenarioList() });
-    if (path === "/slo" && method === "GET") {
-      const r = slo(url.searchParams.get("scenario") ?? "A", { service: url.searchParams.get("service") ?? "payments-api", declaredHistory: url.searchParams.get("declared_history") === "1" });
-      if (!r) return problem(res, 404, "not-found", `Scenario ${url.searchParams.get("scenario")} not found.`, { field: "scenario" });
-      return send(res, 200, { ...r, can_edit: s.role === "platform", edit_reason: s.role === "platform" ? null : "Only a platform engineer changes SLO configuration." });
-    }
-    if (path === "/slo" && method === "PUT") {
-      const body = await readBody(req);
-      if (!body) return problem(res, 400, "invalid-json", "Body is not valid JSON.");
-      if (typeof body.rationale !== "string" || body.rationale.trim().length < 3) return problem(res, 422, "invalid-field", "rationale is required (at least 3 characters).", { field: "rationale" });
-      if (s.role !== "platform") return problem(res, 403, "forbidden", "Only a platform engineer changes SLO configuration.", { required: "platform engineer" });
-      const r = updateSlo(body, s.actor, nowIso());
-      if (r.error) return problem(res, r.error[0], r.error[1], r.error[2], { detail: r.error[3] });
-      return send(res, 200, { status: "accepted", change: r.ok });
-    }
-    if (path === "/observations" && method === "GET") {
-      const r = observations(url.searchParams.get("scenario") ?? "A", url.searchParams.get("kind") ?? "all");
-      if (!r) return problem(res, 404, "not-found", `Scenario ${url.searchParams.get("scenario")} not found.`, { field: "scenario" });
-      return send(res, 200, r);
-    }
-    if (path === "/revisions" && method === "GET") {
-      return send(res, 200, revisions({ repository: url.searchParams.get("repository") ?? "", path: url.searchParams.get("path") ?? "", object: url.searchParams.get("object") ?? "" }));
-    }
+    // /services, /slo, /observations and /revisions are answered above with the backend contract shapes.
     if (path === "/history" && method === "GET") {
       return send(res, 200, globalHistory(s, { type: url.searchParams.get("type") ?? "", actorKind: url.searchParams.get("actor") ?? "", limit: Math.min(500, Number(url.searchParams.get("limit") ?? 200)) }));
     }

@@ -8,11 +8,6 @@ import type {
   BackendSlo,
   EntityHistory,
   HistoryFeed,
-  ObservationsView,
-  RevisionList,
-  ScenarioRef,
-  ServiceDirectory,
-  SloView,
   CompareResult,
   EvidenceRecord,
   IncidentDetail,
@@ -91,11 +86,6 @@ const q = (o: Record<string, string | undefined>) => {
   const str = p.toString();
   return str ? `?${str}` : "";
 };
-export const getServices = () => read<ServiceDirectory>("/services", v.services);
-export const getScenarios = () => read<{ scenarios: ScenarioRef[] }>("/scenarios", v.scenarios);
-export const getSlo = (scenario: string, declaredHistory: boolean) => read<SloView>(`/slo${q({ scenario, declared_history: declaredHistory ? "1" : undefined })}`, v.slo);
-export const getObservations = (scenario: string) => read<ObservationsView>(`/observations${q({ scenario })}`, v.observations);
-export const getRevisions = (f: { repository?: string; object?: string }) => read<RevisionList>(`/revisions${q(f)}`, v.revisions);
 export const getHistory = (f: { type?: string; actor?: string }) => read<HistoryFeed>(`/history${q({ ...f, limit: "300" })}`, v.historyFeed);
 export const getEntityHistory = (id: string) => read<EntityHistory>(`/history/${encodeURIComponent(id)}`, v.entityHistory);
 /* Django backend (backend/entrypoints/api/slo.py). Paths keep the backend’s own /api prefix. */
@@ -108,6 +98,11 @@ export const getBackendServices = (datasetId: string) => {
   const [set, name] = datasetId.split("/");
   return read<import("./types").BackendServices>(`/api/datasets/${encodeURIComponent(set ?? "")}/${encodeURIComponent(name ?? "")}/services`, v.backendServices, BACKEND_ORIGIN);
 };
+/* Contract read paths: served by the backend (Django), addressed by dataset id. */
+export const getContractServices = (dataset: string) => read<import("./types").ContractServices>(`/services${q({ dataset })}`, v.contractServices, BACKEND_ORIGIN);
+export const getContractRevisions = (dataset: string, object?: string) => read<import("./types").ContractRevisions>(`/revisions${q({ dataset, object })}`, v.contractRevisions, BACKEND_ORIGIN);
+export const getContractSlo = (dataset?: string, objective?: string) => read<import("./types").ContractSlo>(`/slo${q({ dataset, objective })}`, v.contractSlo, BACKEND_ORIGIN);
+export const getContractObservations = (dataset: string) => read<import("./types").ContractObservations>(`/observations${q({ dataset })}`, v.contractObservations, BACKEND_ORIGIN);
 export const getAgent = () => read<AgentView>("/agent", v.agent);
 
 /**
@@ -145,3 +140,4 @@ export async function probeBackend(): Promise<import("./types").BackendProbe> {
     status: isStatus(status.body) ? status.body : null,
   };
 }
+
