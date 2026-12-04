@@ -1,6 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
-import { API_ORIGIN, FORWARDED_COOKIES, READ_TIMEOUT_MS } from "./config";
+import { API_ORIGIN, BACKEND_ORIGIN, FORWARDED_COOKIES, READ_TIMEOUT_MS } from "./config";
 import { adaptOrInvalid, type Validator } from "./adapt";
 import type {
   AgentView,
@@ -31,7 +31,7 @@ import * as v from "./adapt";
  * API pool, never caches (`no-store`), and maps failures to explicit states so
  * a page can show denied / missing / unavailable instead of stale data.
  */
-async function read<T>(path: string, validate: Validator<T>): Promise<ReadResult<T>> {
+async function read<T>(path: string, validate: Validator<T>, origin: string = API_ORIGIN): Promise<ReadResult<T>> {
   const fetchedAt = new Date().toISOString();
   const jar = await cookies();
   const cookieHeader = FORWARDED_COOKIES.map((name) => {
@@ -43,9 +43,10 @@ async function read<T>(path: string, validate: Validator<T>): Promise<ReadResult
 
   let res: Response;
   try {
-    res = await fetch(`${API_ORIGIN}${path}`, {
+    res = await fetch(`${origin}${path}`, {
       cache: "no-store",
-      headers: { accept: "application/json", ...(cookieHeader ? { cookie: cookieHeader } : {}) },
+      // The session cookie belongs to the console API; it is never sent to the backend.
+      headers: { accept: "application/json", ...(cookieHeader && origin === API_ORIGIN ? { cookie: cookieHeader } : {}) },
       signal: AbortSignal.timeout(READ_TIMEOUT_MS),
     });
   } catch (err) {
@@ -98,9 +99,45 @@ export const getRevisions = (f: { repository?: string; object?: string }) => rea
 export const getHistory = (f: { type?: string; actor?: string }) => read<HistoryFeed>(`/history${q({ ...f, limit: "300" })}`, v.historyFeed);
 export const getEntityHistory = (id: string) => read<EntityHistory>(`/history/${encodeURIComponent(id)}`, v.entityHistory);
 /* Django backend (backend/entrypoints/api/slo.py). Paths keep the backend’s own /api prefix. */
-export const getBackendDatasets = () => read<BackendDatasets>("/api/datasets", v.backendDatasets);
+export const getBackendDatasets = () => read<BackendDatasets>("/api/datasets", v.backendDatasets, BACKEND_ORIGIN);
 export const getBackendSlo = (datasetId: string, f: { objective?: string; asOf?: string }) => {
   const [set, name] = datasetId.split("/");
-  return read<BackendSlo>(`/api/datasets/${encodeURIComponent(set ?? "")}/${encodeURIComponent(name ?? "")}/slo${q({ objective: f.objective, as_of: f.asOf })}`, v.backendSlo);
+  return read<BackendSlo>(`/api/datasets/${encodeURIComponent(set ?? "")}/${encodeURIComponent(name ?? "")}/slo${q({ objective: f.objective, as_of: f.asOf })}`, v.backendSlo, BACKEND_ORIGIN);
 };
 export const getAgent = () => read<AgentView>("/agent", v.agent);
+
+/**
+ * Probes the backend the way HAProxy does: several GET /healthz (round-robin shows
+ * each instance through X-Instance), one GET /readyz (503 still carries a body) and
+ * one GET /status. Never throws; an unreachable backend is reported as such.
+ */
+export async function probeBackend(): Promise<import("./types").BackendProbe> {
+  const hit = async (path: string) => {
+    const t0 = Date.now();
+    try {
+      const res = await fetch(`${BACKEND_ORIGIN}${path}`, { cache: "no-store", headers: { accept: "application/json" }, signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
+      let body: unknown = null;
+      try {
+        body = await res.json();
+      } catch {
+        body = null;
+      }
+      const instance = res.headers.get("x-instance") ?? ((body as { instance?: string } | null)?.instance ?? null);
+      return { hit: { path, http: res.status, instance, ms: Date.now() - t0 }, body };
+    } catch (err) {
+      const error = err instanceof Error && err.name === "TimeoutError" ? `no answer within ${READ_TIMEOUT_MS} ms` : "unreachable";
+      return { hit: { path, http: null, instance: null, ms: Date.now() - t0, error }, body: null };
+    }
+  };
+  const health = await Promise.all([hit("/healthz"), hit("/healthz"), hit("/healthz"), hit("/healthz")]);
+  const [ready, status] = await Promise.all([hit("/readyz"), hit("/status")]);
+  const isReady = (b: unknown): b is import("./types").BackendReady => !!b && typeof b === "object" && "checks" in b && "status" in b;
+  const isStatus = (b: unknown): b is import("./types").BackendStatus => !!b && typeof b === "object" && "ports" in b && "worker" in b;
+  return {
+    origin: BACKEND_ORIGIN,
+    checked_at: new Date().toISOString(),
+    hits: [...health, ready, status].map((h) => h.hit),
+    ready: isReady(ready.body) ? ready.body : null,
+    status: isStatus(status.body) ? status.body : null,
+  };
+}

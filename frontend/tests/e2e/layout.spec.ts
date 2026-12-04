@@ -45,4 +45,10 @@ test("platform health shows undeployed dependencies as unknown, not healthy", as
   await page.goto("/platform-health");
   await expect(page.getByTestId("health-components").locator('tr[data-component="collector"]')).toHaveAttribute("data-status", "unknown");
   await expect(page.getByTestId("platform-alert")).toHaveCount(3);
+  // Backend probe: the health contract of backend/entrypoints/api/health.py
+  const backend = page.getByTestId("backend-health");
+  await expect(backend.getByTestId("backend-ready")).toHaveText("Ready");
+  await expect(backend.getByTestId("backend-instances")).toHaveText("1");
+  await expect(backend).toContainText("GET /status");
+  await expect(backend).toContainText("metrics_query");
 });

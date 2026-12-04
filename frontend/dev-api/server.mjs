@@ -769,7 +769,8 @@ const server = http.createServer(async (req, res) => {
     if (path.startsWith("/api/")) path = path.slice(4); // tolerate direct calls with prefix
     const method = req.method ?? "GET";
 
-    if (path === "/healthz") return send(res, 200, { status: "ok", process: "dev-api-stub" });
+    // Health contract of backend/entrypoints/api/health.py, answered by this one stub instance.
+    if (path === "/healthz") return send(res, 200, { status: "ok", instance: "dev-api-stub" }, { "x-instance": "dev-api-stub" });
 
     // Django SLO API contract (backend/entrypoints/api/slo.py). No session, as in the backend.
     if (path === "/datasets" && method === "GET") return send(res, 200, backendDatasets(), { "x-instance": "dev-api-stub" });
@@ -784,7 +785,10 @@ const server = http.createServer(async (req, res) => {
         }
       }
     }
-    if (path === "/readyz") return send(res, 200, { status: "ready", dependencies: { store: "in-memory (stub)", worker: "in-process" }, profile: "team-generated" });
+    if (path === "/readyz")
+      return send(res, 200, { status: "ready", instance: "dev-api-stub", degraded: [], checks: { database: { status: "ok" }, worker: { status: "ok", worker_id: "stub-worker", last_seen_seconds_ago: 1.0 } } }, { "x-instance": "dev-api-stub" });
+    if (path === "/status" && method === "GET")
+      return send(res, 200, { instance: "dev-api-stub", ports: { clock: "fixture", metrics_query: "fixture", audit_store: "memory" }, platform_time: "2026-12-03T02:05:00+06:00", events_stored: 0, worker: { status: "ok", worker_id: "stub-worker", last_seen_seconds_ago: 1.0 } }, { "x-instance": "dev-api-stub" });
 
     // Test-only reset (disabled unless DEV_API_ALLOW_RESET=1)
     if (path === "/__reset" && method === "POST" && process.env.DEV_API_ALLOW_RESET === "1") {

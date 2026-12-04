@@ -886,3 +886,47 @@ export interface BackendSlo {
   timeline: { start: string; label: string; valid: number; errors: number; excluded: number; error_rate: number | null; error_rate_text: string; burn: BackendBurn }[];
   time_base?: { decision_time: string; platform_time: string; skew_seconds: number };
 }
+
+/* ---------------- Django backend: health (backend/entrypoints/api/health.py) ---------------- */
+
+export interface BackendCheck {
+  status: "ok" | "degraded" | "down";
+  error?: string;
+  detail?: string;
+  worker_id?: string;
+  last_seen_seconds_ago?: number;
+}
+
+/** GET /readyz — 200 when the database answers, 503 otherwise. */
+export interface BackendReady {
+  status: "ready" | "not_ready";
+  instance: string;
+  degraded: string[];
+  checks: { database: BackendCheck; worker?: BackendCheck };
+}
+
+/** GET /status */
+export interface BackendStatus {
+  instance: string;
+  ports: Record<string, string>;
+  platform_time: string;
+  events_stored: number;
+  worker: BackendCheck;
+}
+
+export interface BackendHit {
+  path: string;
+  http: number | null;
+  instance: string | null;
+  ms: number;
+  error?: string;
+}
+
+/** What the console observed by calling the backend: which instances answered, and how. */
+export interface BackendProbe {
+  origin: string;
+  checked_at: string;
+  hits: BackendHit[];
+  ready: BackendReady | null;
+  status: BackendStatus | null;
+}
