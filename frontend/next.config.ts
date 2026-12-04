@@ -14,6 +14,7 @@ const apiOrigin = process.env.CHABAGAN_API_ORIGIN ?? "http://127.0.0.1:8000";
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  devIndicators: false,
   output: "standalone",
   async rewrites() {
     if (!devIngress) return [];

@@ -45,4 +45,4 @@ The UI shows each 409 with its own title and context (`OutcomeMessage` in `Actio
 
 ## Data
 
-`dev-api/data/fixtures.json` is generated from the organiser fixtures by `node dev-api/tools/ingest.mjs <pset_final>` (corrected A-H aggregated to 30 s buckets, advanced I-Q change events, scenario R model faults). `dev-api/config/slo.json` and `agent.json` mirror `starter/config/*.example.yaml`.
+`mock-api/data/fixtures.json` is generated from the organiser fixtures by `node mock-api/tools/ingest.mjs <pset_final>` (corrected A-H aggregated to 30 s buckets, advanced I-Q change events, scenario R model faults). `mock-api/config/slo.json` and `agent.json` mirror `starter/config/*.example.yaml`.

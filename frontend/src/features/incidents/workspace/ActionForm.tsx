@@ -3,7 +3,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { endpointOf, type CommandOutcome } from "@/lib/api/client";
 import type { CommandName } from "@/lib/api/types";
-import { Icon } from "@/components/Icon";
+import { Icon } from "@/components/ui/Icon";
 import { capabilityOf, useWorkspace } from "./context";
 import { useCommand } from "./useCommand";
 import styles from "./workspace.module.css";

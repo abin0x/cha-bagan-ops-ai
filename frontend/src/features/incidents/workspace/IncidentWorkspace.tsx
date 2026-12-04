@@ -2,9 +2,9 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AttributionTag, LifecycleTag, SeverityTag, SourceBadge } from "@/components/StatusTags";
-import { Icon } from "@/components/Icon";
-import { Time } from "@/components/Time";
+import { AttributionTag, LifecycleTag, SeverityTag, SourceBadge } from "@/components/ui/StatusTags";
+import { Icon } from "@/components/ui/Icon";
+import { Time } from "@/components/ui/Time";
 import { readJson } from "@/lib/api/client";
 import type { EvidenceRecord, IncidentDetail, ReadResult } from "@/lib/api/types";
 import { WorkspaceContext, type WorkspaceCtx } from "./context";

@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { SourceBadge } from "@/components/StatusTags";
-import { Icon } from "@/components/Icon";
-import { Time } from "@/components/Time";
+import { SourceBadge } from "@/components/ui/StatusTags";
+import { Icon } from "@/components/ui/Icon";
+import { Time } from "@/components/ui/Time";
 import { pctOf } from "@/lib/format";
 import type { CompareResult, CompareVerdict, HoldSample } from "@/lib/api/types";
 import styles from "./replays.module.css";

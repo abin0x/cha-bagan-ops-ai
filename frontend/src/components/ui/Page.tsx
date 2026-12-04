@@ -1,25 +1,36 @@
 import type { ReactNode } from "react";
 import styles from "./ui.module.css";
 
-/** Page title, one-line purpose, and the API endpoints the page reads. */
+/** Page title, one-line purpose, actions, and (folded away) the API endpoints the page reads. */
 export function PageHeader({ title, description, endpoints = [], actions }: { title: string; description?: ReactNode; endpoints?: string[]; actions?: ReactNode }) {
   return (
     <div className={styles.pageHead}>
-      <div>
+      <div className={styles.pageTitle}>
         <h1>{title}</h1>
         {description ? <p className={styles.pageDesc}>{description}</p> : null}
       </div>
       <div className={styles.pageMeta}>
-        {endpoints.map((e) => {
-          const [m, ...p] = e.split(" ");
-          return (
-            <span key={e} className={styles.endpoint} title="Suggested API endpoint (pset_final/docs/API.md)">
-              <b>{m}</b>
-              {p.join(" ")}
-            </span>
-          );
-        })}
         {actions}
+        {endpoints.length ? (
+          <details className={styles.api}>
+            <summary title="API endpoints this page reads">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 6 2 12l6 6M16 6l6 6-6 6" /></svg>
+              API
+            </summary>
+            <div className={styles.apiPop}>
+              <span className={styles.apiHead}>Reads from</span>
+              {endpoints.map((e) => {
+                const [m, ...p] = e.split(" ");
+                return (
+                  <span key={e} className={styles.endpoint}>
+                    <b>{m}</b>
+                    {p.join(" ")}
+                  </span>
+                );
+              })}
+            </div>
+          </details>
+        ) : null}
       </div>
     </div>
   );

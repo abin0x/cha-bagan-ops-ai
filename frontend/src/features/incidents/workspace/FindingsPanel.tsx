@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Icon } from "@/components/Icon";
-import { Time } from "@/components/Time";
+import { Icon } from "@/components/ui/Icon";
+import { Time } from "@/components/ui/Time";
 import type { Candidate, ConfigDelta, EvidenceRef, Findings } from "@/lib/api/types";
 import { ActionForm } from "./ActionForm";
 import { useState as useLocalState } from "react";

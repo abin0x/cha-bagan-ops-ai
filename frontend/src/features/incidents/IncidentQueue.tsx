@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useRef, useState, type KeyboardEvent } from "react";
-import { AttributionTag, LifecycleTag, SeverityTag, SourceBadge } from "@/components/StatusTags";
-import { EmptyState } from "@/components/StateMessage";
-import { Icon } from "@/components/Icon";
-import { Time } from "@/components/Time";
+import { AttributionTag, LifecycleTag, SeverityTag, SourceBadge } from "@/components/ui/StatusTags";
+import { EmptyState } from "@/components/feedback/StateMessage";
+import { Icon } from "@/components/ui/Icon";
+import { Time } from "@/components/ui/Time";
 import { pct, ratio, windowDhaka } from "@/lib/format";
 import type { IncidentList } from "@/lib/api/types";
 import { matches, sortIncidents, STATUS_FILTERS, type StatusFilter } from "./queueFilters";

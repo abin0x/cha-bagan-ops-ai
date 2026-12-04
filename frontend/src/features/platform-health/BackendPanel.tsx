@@ -1,5 +1,5 @@
-import { Icon } from "@/components/Icon";
-import { Time } from "@/components/Time";
+import { Icon } from "@/components/ui/Icon";
+import { Time } from "@/components/ui/Time";
 import { Card, ui } from "@/components/ui/Page";
 import type { BackendCheck, BackendProbe } from "@/lib/api/types";
 

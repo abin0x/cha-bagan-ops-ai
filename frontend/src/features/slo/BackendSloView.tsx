@@ -2,7 +2,7 @@
 
 import { ChartCard } from "@/components/charts/ChartCard";
 import { TimeSeriesChart } from "@/components/charts/TimeSeriesChart";
-import { Icon } from "@/components/Icon";
+import { Icon } from "@/components/ui/Icon";
 import { Card, ui } from "@/components/ui/Page";
 import { int, pctOf, timeDhaka, TZ_LABEL } from "@/lib/format";
 import type { BackendSlo } from "@/lib/api/types";

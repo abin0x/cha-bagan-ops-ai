@@ -14,7 +14,7 @@ npm run start            # terminal 2: console on http://localhost:3000
 
 ### Against the Django backend (how judges run it)
 
-Only the backend runs; `dev-api` does not. Paths the backend serves (SLO, per-service SLOs, services, observations, revisions, health) are read from it. Every other page says **Not available yet** with the path it needs; nothing is filled in from the stub. Without `GET /session` the console runs read-only and opens on the SLO page.
+Only the backend runs; `mock-api` does not. Paths the backend serves (SLO, per-service SLOs, services, observations, revisions, health) are read from it. Every other page says **Not available yet** with the path it needs; nothing is filled in from the stub. Without `GET /session` the console runs read-only and opens on the SLO page.
 
 ```console
 cd ..                    # repository root
@@ -58,13 +58,13 @@ Stop any old servers on :3000 and :8000 first. Playwright reuses an existing ser
 
 ## Layout
 
-`src/app/` routes (overview dashboard at `/`, queue, incident workspace, replays, compare, platform health, loading/error/not-found) · `src/features/overview|incidents|replays|platform-health/` · `src/components/` shared tags, dialog, time, `charts/` (TimeSeriesChart, ColumnChart, SegmentedBar, BarList, Sparkline, StatTile, ChartCard with Chart/Table toggle) · `src/lib/api/` server-only reader, browser command client, contract types, adapter · `dev-api/` stub + fixtures · `tests/e2e/`.
+`src/app/` routes (overview dashboard at `/`, queue, incident workspace, replays, compare, platform health, loading/error/not-found) · `src/features/overview|incidents|replays|platform-health/` · `src/components/` shared tags, dialog, time, `charts/` (TimeSeriesChart, ColumnChart, SegmentedBar, BarList, Sparkline, StatTile, ChartCard with Chart/Table toggle) · `src/lib/api/` server-only reader, browser command client, contract types, adapter · `mock-api/` stub + fixtures · `tests/e2e/`.
 
 Key behaviours: server-rendered first view with `no-store` reads; one 5 s refresh loop that pauses when hidden, aborts overlaps and rejects older event sequences; deep-linkable `?evidence=`; stable idempotency key per intent with reconcile-on-lost-response; no optimistic "applied/closed"; plan drafts detect upstream revision changes; times stored UTC, shown UTC+6 deterministically.
 
 ## Suggested API and organiser data
 
-The console follows [pset_final/docs/API.md](https://github.com/LotifurShabbir/pset_final/blob/main/docs/API.md); see [docs/API_MAPPING.md](docs/API_MAPPING.md). The dev stub serves it from the organiser fixtures (`dev-api/data/fixtures.json`, built from this repo with `node dev-api/tools/ingest.mjs ../backend`) and config files mirroring `starter/config/*.example.yaml`.
+The console follows [pset_final/docs/API.md](https://github.com/LotifurShabbir/pset_final/blob/main/docs/API.md); see [docs/API_MAPPING.md](docs/API_MAPPING.md). The dev stub serves it from the organiser fixtures (`mock-api/data/fixtures.json`, built from this repo with `node mock-api/tools/ingest.mjs ../backend`) and config files mirroring `starter/config/*.example.yaml`.
 
 | Screen | What a judge can check |
 |---|---|
@@ -87,5 +87,5 @@ The console follows [pset_final/docs/API.md](https://github.com/LotifurShabbir/p
 
 - **The Django backend (`../backend`) serves** `/services`, `/slo`, `/observations`, `/revisions`, `/api/datasets…` (SLO, per-service SLOs, diagnosis) and `/healthz`, `/readyz`, `/status`. Paths it does not serve yet (`/incidents…`, `/history`, `/agent`…, see "Planned" in `../docs/api.md`) answer 404 and the console shows them as *not available yet*, never as stub data.
 - **No OpenAPI schema yet**, so DTOs are hand-written in `types.ts` with structural validation in `adapt.ts`.
-- **`dev-api/` is for development only.** It does not run in front of judges. Its incident numbers shift with `DEV_API_INCIDENT_BASE` (Playwright picks a random base each run), so neither the UI nor the tests can depend on a particular id.
+- **`mock-api/` is for development only.** It does not run in front of judges. Its incident numbers shift with `DEV_API_INCIDENT_BASE` (Playwright picks a random base each run), so neither the UI nor the tests can depend on a particular id.
 - **Live checks are not exercised:** HAProxy, two Django API replicas, PostgreSQL, the Collector, Prometheus/Loki/Tempo and the hosted model. Platform health reports them as *unknown*, not healthy. The browser → HAProxy → Django → event → projection pass and the API-failover browser test still need the Compose stack.

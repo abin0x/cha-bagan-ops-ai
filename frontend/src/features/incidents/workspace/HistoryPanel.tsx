@@ -1,8 +1,8 @@
 "use client";
 
 import { useId, useState, type KeyboardEvent } from "react";
-import { Icon } from "@/components/Icon";
-import { Time } from "@/components/Time";
+import { Icon } from "@/components/ui/Icon";
+import { Time } from "@/components/ui/Time";
 import { duration, int, shortDigest } from "@/lib/format";
 import type { IncidentDetail, IncidentEvent, TrajectoryStep } from "@/lib/api/types";
 import { useWorkspace } from "./context";

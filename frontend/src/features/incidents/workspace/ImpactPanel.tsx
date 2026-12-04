@@ -1,6 +1,6 @@
 "use client";
 
-import { Icon } from "@/components/Icon";
+import { Icon } from "@/components/ui/Icon";
 import { burn, int, pct, pctOf, ratio, windowDhaka } from "@/lib/format";
 import type { BurnDisposition, Impact, ScopedRow } from "@/lib/api/types";
 import { useWorkspace } from "./context";

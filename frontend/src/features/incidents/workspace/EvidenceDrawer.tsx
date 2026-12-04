@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Icon } from "@/components/Icon";
-import { SourceBadge } from "@/components/StatusTags";
-import { Time } from "@/components/Time";
+import { Icon } from "@/components/ui/Icon";
+import { SourceBadge } from "@/components/ui/StatusTags";
+import { Time } from "@/components/ui/Time";
 import { readJson } from "@/lib/api/client";
 import type { EvidenceRecord, ReadResult } from "@/lib/api/types";
 import { windowDhaka } from "@/lib/format";

@@ -1,12 +1,12 @@
 .toolbar { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; }
-.segment { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-md); overflow: hidden; background: var(--surface); }
-.segment button { border: 0; background: transparent; padding: 6px 12px; font-size: var(--fs-sm); font-weight: 550; cursor: pointer; color: var(--ink-2); border-right: 1px solid var(--line); }
-.segment button:last-child { border-right: 0; }
-.segment button.segOn { background: var(--accent); color: var(--accent-ink); }
+.segment { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); padding: 2px; gap: 2px; }
+.segment button { border: 0; border-radius: 8px; background: transparent; padding: 5px 12px; font-size: var(--fs-sm); font-weight: 550; cursor: pointer; color: var(--ink-3); }
+.segment button:hover { color: var(--ink); }
+.segment button.segOn { background: var(--surface); color: var(--ink); font-weight: 650; box-shadow: var(--shadow-card); }
 .search { display: flex; gap: 6px; min-width: 280px; }
 .tablePanel { padding: 0; }
 .table th[scope="row"] { font-weight: 400; min-width: 260px; }
-.rowLink { display: inline-flex; gap: 6px; align-items: center; font-weight: 600; }
+.rowLink { display: inline-flex; gap: 6px; align-items: center; font-weight: 600; font-family: var(--font-mono); font-size: 12.5px; }
 .title { font-weight: 600; margin-top: 2px; }
 .heldRow { background: var(--tint-held); }
 .kbdHint { }

@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { GuardOutcome, AutonomyTag } from "@/components/StatusTags";
-import { Icon } from "@/components/Icon";
-import { Time } from "@/components/Time";
+import { GuardOutcome, AutonomyTag } from "@/components/ui/StatusTags";
+import { Icon } from "@/components/ui/Icon";
+import { Time } from "@/components/ui/Time";
 import { shortDigest, shortSha } from "@/lib/format";
 import type { Autonomy, GuardName, IncidentDetail, Plan } from "@/lib/api/types";
 import { ActionForm, DisabledReason } from "./ActionForm";

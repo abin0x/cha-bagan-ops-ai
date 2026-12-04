@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Time } from "@/components/Time";
+import { Time } from "@/components/ui/Time";
 import styles from "./replays.module.css";
 
 /** Steps through a recorded run. Reads only: it changes the URL, never issues commands. */

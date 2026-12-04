@@ -1,7 +1,7 @@
 "use client";
 
-import { Icon } from "@/components/Icon";
-import { Time } from "@/components/Time";
+import { Icon } from "@/components/ui/Icon";
+import { Time } from "@/components/ui/Time";
 import { int, pctOf, timeDhaka } from "@/lib/format";
 import type { IncidentDetail, Verification } from "@/lib/api/types";
 import { ActionForm } from "./ActionForm";

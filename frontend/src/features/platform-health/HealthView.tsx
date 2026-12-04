@@ -1,6 +1,6 @@
-import { Icon } from "@/components/Icon";
-import { SourceBadge } from "@/components/StatusTags";
-import { Time } from "@/components/Time";
+import { Icon } from "@/components/ui/Icon";
+import { SourceBadge } from "@/components/ui/StatusTags";
+import { Time } from "@/components/ui/Time";
 import { int, pct } from "@/lib/format";
 import type { HealthComponent, PlatformHealth } from "@/lib/api/types";
 import styles from "./health.module.css";

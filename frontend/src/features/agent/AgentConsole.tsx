@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Icon } from "@/components/Icon";
-import { Time } from "@/components/Time";
+import { Icon } from "@/components/ui/Icon";
+import { Time } from "@/components/ui/Time";
 import { Card, ui } from "@/components/ui/Page";
 import { sendJson } from "@/lib/api/client";
 import { int } from "@/lib/format";
