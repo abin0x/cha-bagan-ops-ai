@@ -1,0 +1,60 @@
+.dash { display: flex; flex-direction: column; gap: 16px; }
+.pageHead { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.pageHead h1 { margin: 0; font-size: var(--fs-2xl); letter-spacing: -0.01em; }
+.pageSub { margin: 4px 0 0; color: var(--ink-3); font-size: var(--fs-sm); }
+.filters { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-md); overflow: hidden; background: var(--surface); }
+.seg button { font: inherit; font-size: var(--fs-sm); min-height: 32px; min-width: 44px; padding: 4px 12px; border: 0; background: transparent; color: var(--ink-2); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.svcLabel { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--ink-3); }
+.svcLabel select { width: auto; min-height: 32px; }
+
+.kpis { display: grid; grid-template-columns: minmax(260px, 1.4fr) repeat(5, minmax(150px, 1fr)); gap: 12px; }
+.hero {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-card);
+  padding: 16px 18px; display: flex; flex-direction: column; gap: 4px; min-width: 0;
+}
+.heroLabel { font-size: var(--fs-xs); color: var(--ink-3); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.heroValue { font-size: var(--fs-hero); font-weight: 700; line-height: 1.05; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.heroFoot { font-size: var(--fs-xs); color: var(--ink-3); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.statusInline { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-2); font-weight: 550; }
+.sim {
+  font-size: 11px; font-weight: 600; color: var(--amber-ink); background: var(--amber-bg);
+  border: 1px dashed var(--amber-line); border-radius: 999px; padding: 0 8px;
+}
+
+.row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.wide { min-width: 0; }
+.subhead { margin: 18px 0 10px; font-size: var(--fs-sm); font-weight: 650; color: var(--ink); }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-card); min-width: 0; }
+.cardHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 16px 10px; }
+.cardHead h2 { margin: 0; font-size: var(--fs-md); font-weight: 650; text-transform: none; letter-spacing: 0; }
+.cardSub { margin: 2px 0 0; font-size: var(--fs-xs); color: var(--ink-3); }
+.sloTable th[scope="row"] { display: flex; flex-direction: column; gap: 1px; font-weight: 400; }
+.svc { font-weight: 600; font-family: var(--font-mono); font-size: var(--fs-sm); }
+.meterRow { display: grid; grid-template-columns: minmax(80px, 1fr) 3em; gap: 8px; align-items: center; min-width: 140px; }
+.meterRow .num { text-align: right; font-size: var(--fs-sm); }
+.meterTrack { height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+.meterFill { height: 100%; border-radius: 0 4px 4px 0; }
+
+.queue { list-style: none; margin: 0; padding: 0 8px 8px; display: flex; flex-direction: column; }
+.queue li + li { border-top: 1px solid var(--line); }
+.queueLink { display: flex; flex-direction: column; gap: 3px; padding: 10px 8px; border-radius: var(--r-md); text-decoration: none; color: var(--ink); }
+.queueLink:hover { background: var(--surface-2); }
+.queueTop { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.queueTitle { font-weight: 600; font-size: var(--fs-sm); line-height: 1.35; }
+
+@media (max-width: 1280px) {
+  .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .hero { grid-column: span 3; }
+}
+@media (max-width: 1024px) {
+  .row { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hero { grid-column: span 2; }
+  .heroValue { font-size: 2.4rem; }
+}

@@ -1,0 +1,24 @@
+.adapters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.adapter { border: 1px solid var(--line); border-radius: var(--r-md); padding: 12px 14px; background: var(--surface); display: flex; flex-direction: column; gap: 6px; min-width: 0; text-align: left; font: inherit; color: inherit; }
+.adapterActive { border: 2px solid var(--accent); background: var(--accent-soft); }
+.adapterHead { display: flex; justify-content: space-between; gap: 8px; align-items: center; font-weight: 600; font-size: var(--fs-sm); }
+.status { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: var(--ink-2); }
+.dot { width: 8px; height: 8px; border-radius: 50%; }
+.matrix th, .matrix td { vertical-align: middle; }
+.levelCell { text-align: center; }
+.levelBtn { width: 34px; height: 28px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--surface); font: inherit; font-size: 12px; font-weight: 600; color: var(--ink-3); cursor: pointer; }
+.levelBtn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.levelBtn:disabled { cursor: not-allowed; }
+.levelBtn:disabled[aria-pressed="false"] { opacity: 0.45; }
+.changed { box-shadow: 0 0 0 2px var(--amber-line); }
+.layers { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; counter-reset: layer; }
+.layers li { display: grid; grid-template-columns: 28px 1fr; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); counter-increment: layer; }
+.layers li:first-child { border-top: 0; }
+.layers li::before { content: counter(layer); width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 12px; display: grid; place-items: center; }
+.budget { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: var(--fs-sm); padding: 8px 0; border-top: 1px solid var(--line); }
+.budget:first-child { border-top: 0; }
+.meter { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+.meterFill { height: 100%; border-radius: 0 3px 3px 0; background: var(--series-1); }
+.raw { font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.match { display: inline-flex; gap: 4px; align-items: center; font-weight: 600; font-size: var(--fs-xs); }
+@media (max-width: 900px) { .adapters { grid-template-columns: minmax(0, 1fr); } }

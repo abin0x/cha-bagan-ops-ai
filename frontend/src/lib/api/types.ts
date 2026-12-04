@@ -1,0 +1,824 @@
+/**
+ * Operator view models consumed by the console.
+ *
+ * These are the proposed FastAPI projection shapes (see docs/API_MAPPING.md).
+ * When the FastAPI OpenAPI schema is published, generate DTOs from it and map
+ * them to these view models in ./adapt.ts only. Components never read raw DTOs.
+ */
+
+export type SourceProfile = "official-corrected" | "legacy" | "team-generated" | "live";
+
+export type Lifecycle =
+  | "DETECTED"
+  | "ATTRIBUTING"
+  | "ATTRIBUTED"
+  | "NEEDS_REVIEW"
+  | "PLANNING"
+  | "AWAITING_APPROVAL"
+  | "EXECUTING"
+  | "VERIFYING"
+  | "RESOLVED"
+  | "ESCALATED";
+
+export type Severity = "SEV-1" | "SEV-2" | "SEV-3" | "SEV-4";
+export type AttributionStatus = "UNATTRIBUTED" | "PROPOSED" | "CONFIRMED" | "CORRECTED" | "NEEDS_REVIEW";
+export type Autonomy = "L0" | "L1" | "L2" | "L3";
+export type RoleId = "sre" | "platform" | "owner" | "manager";
+
+export interface Actor {
+  id: string;
+  name: string;
+  role: RoleId | "agent" | "system" | "controller";
+  kind: "human" | "agent" | "system";
+}
+
+export interface TimeWindow {
+  start: string; // ISO-8601 UTC, half-open [start, end)
+  end: string;
+}
+
+export interface Capability {
+  operation: CommandName | "kill-switch";
+  allowed: boolean;
+  reason?: string;
+}
+
+export type CommandName =
+  | "confirm-attribution"
+  | "correct-attribution"
+  | "decline-attribution"
+  | "change-severity"
+  | "return-to-review"
+  | "edit-plan"
+  | "approve-revision"
+  | "approve-merge"
+  | "reject-plan"
+  | "escalate"
+  | "execute"
+  | "record-verification"
+  | "return-to-planning"
+  | "resume-planning"
+  | "takeover"
+  | "set-autonomy"
+  | "stop-agent"
+  | "close"
+  | "reopen";
+
+/* ---------------- Incident list ---------------- */
+
+export interface IncidentSummary {
+  id: string;
+  version: number;
+  title: string;
+  journey: string;
+  scope: { service: string; routes?: string[]; merchant?: string };
+  severity: Severity | null;
+  lifecycle: Lifecycle;
+  attribution: AttributionStatus;
+  owner: Actor | null;
+  headline: { numerator: number; denominator: number; label: string; window: TimeWindow } | null;
+  next_decision: string;
+  held: boolean;
+  last_observation_at: string;
+  source_profile: SourceProfile;
+  case_label?: string;
+}
+
+export interface IncidentList {
+  items: IncidentSummary[];
+  observed_at: string;
+  source_profile: SourceProfile;
+  total: number;
+}
+
+/* ---------------- Impact ---------------- */
+
+export interface CountMeasure {
+  key: string;
+  label: string;
+  numerator: number | null;
+  denominator: number | null;
+  unit: "requests" | "attempts" | "replicas" | "users" | "routes" | "services";
+  emphasis?: "impact" | "neutral" | "healthy";
+  note?: string;
+}
+
+export interface Exclusion {
+  rule: string;
+  description: string;
+  removed: number;
+  /** Failure rate of eligible requests with only this rule disabled. */
+  rate_without: { numerator: number; denominator: number };
+}
+
+export interface BurnWindow {
+  window: string; // "1h", "5m"
+  burn: number | null; // null = unknown
+  coverage: number | null; // 0..1
+  basis?: string;
+}
+
+export type BurnDisposition = "firing" | "clear" | "short-only" | "low-traffic" | "insufficient-history";
+
+export interface BurnTier {
+  tier: 1 | 2 | 3 | 4;
+  long: BurnWindow;
+  short: BurnWindow;
+  threshold: number;
+  comparator: ">=";
+  disposition: BurnDisposition;
+  route: "page" | "ticket";
+}
+
+export interface ObjectivePreviewRow {
+  objective: number; // 0.999
+  short_burn: number | null;
+  hourly_burn: number | null;
+  hourly_basis: string;
+  active: boolean;
+}
+
+export interface SeriesPoint {
+  t: string;
+  error_rate: number | null; // fraction
+  retry_rate?: number | null; // fraction of attempts that are retries
+  p99_ms?: number | null;
+  covered: boolean;
+}
+
+export interface Annotation {
+  t: string;
+  kind: "commit" | "merge" | "sync" | "onset" | "flag" | "deploy" | "emergency";
+  label: string;
+}
+
+export interface ScopedRow {
+  key: string;
+  label: string;
+  numerator: number | null;
+  denominator: number | null;
+  metric?: string; // e.g. "p99 830 ms"
+  status: "impact" | "healthy" | "unknown";
+  evidence_id?: string;
+}
+
+export interface Impact {
+  window: TimeWindow;
+  policy_version: string;
+  journey: string;
+  slo: { objective: number; indicator: string; latency_threshold_ms?: number };
+  summary: string;
+  measures: CountMeasure[];
+  logical_vs_attempts?: {
+    logical_total: number;
+    logical_failed: number;
+    attempts_total: number;
+    attempts_failed: number;
+    retries: number;
+    fleet_amplification: number;
+  };
+  exclusions: Exclusion[];
+  burn_tiers: BurnTier[];
+  objective_preview: ObjectivePreviewRow[];
+  budget: {
+    remaining_fraction: number | null;
+    consumed_this_incident: number | null;
+    history_hours_available: number;
+    history_required_hours: number;
+    basis: string;
+  };
+  series: SeriesPoint[];
+  annotations: Annotation[];
+  series_metric: "error_rate" | "p99_ms";
+  merchants?: ScopedRow[];
+  routes?: ScopedRow[];
+  replicas?: ScopedRow[];
+  distinct_users: { count: number | null; coverage_note: string };
+}
+
+/* ---------------- Findings and evidence ---------------- */
+
+export interface EvidenceRef {
+  id: string;
+  label: string;
+}
+
+export interface FieldDelta {
+  path: string;
+  before: string | null; // null = unknown
+  after: string | null;
+}
+
+export interface ConfigDelta {
+  object: string;
+  repository: string | null;
+  revision: string | null;
+  diff_id: string | null;
+  change_id: string | null;
+  author: string | null;
+  merger: string | null;
+  applier: string | null;
+  commit_at: string | null;
+  merge_at: string | null;
+  sync_at: string | null;
+  onset_at: string | null;
+  fields: FieldDelta[];
+  emergency_record?: string | null;
+}
+
+export interface Candidate {
+  id: string;
+  rank: number;
+  kind: "configuration" | "workload" | "dependency" | "evidence-gap";
+  mechanism: string;
+  object: string;
+  evidence_for: EvidenceRef[];
+  evidence_against: EvidenceRef[];
+  config?: ConfigDelta;
+}
+
+export interface OperatorFinding {
+  kind: "confirmed" | "corrected";
+  candidate_id: string;
+  actor: Actor;
+  at: string;
+  rationale: string;
+}
+
+export interface Findings {
+  proposal: {
+    source: "model" | "rules" | "none";
+    model?: string;
+    produced_at: string;
+    leading_id: string | null;
+    alternative_id: string | null;
+    discriminator: string;
+    abstention?: { gap: string; question: string } | null;
+    degraded?: string | null;
+  };
+  candidates: Candidate[];
+  operator: OperatorFinding | null;
+  sources_searched: { source: string; result: string }[];
+  untrusted_flags: { evidence_id: string; reason: string }[];
+}
+
+export interface EvidenceRecord {
+  id: string;
+  incident_id: string;
+  type: "metric" | "log" | "trace" | "change" | "audit" | "alert" | "flag" | "topology";
+  service: string;
+  reporter: string;
+  query: string;
+  range: TimeWindow;
+  available_at: string;
+  result_summary: string;
+  result_rows?: { columns: string[]; rows: (string | number | null)[][] };
+  raw_text?: string;
+  gaps: string[];
+  sampled_out?: boolean;
+  untrusted?: { reason: string } | null;
+  backend_link?: string | null;
+  source_profile: SourceProfile;
+}
+
+/* ---------------- Plan and guards ---------------- */
+
+export type GuardName =
+  | "human-recency"
+  | "emergency"
+  | "self-heal-ownership"
+  | "sync-window"
+  | "idempotency"
+  | "blast-radius"
+  | "autonomy"
+  | "approval";
+
+export interface GuardResult {
+  name: GuardName;
+  outcome: "pass" | "hold" | "refuse" | "pending" | "not-evaluated";
+  reason: string;
+  unblock_by?: string;
+}
+
+export interface GitStep {
+  key: "pr-opened" | "pr-approved" | "ci" | "merged" | "sync-attempted" | "applied";
+  label: string;
+  state: "done" | "pending" | "failed" | "blocked" | "not-started";
+  at: string | null;
+  detail: string;
+}
+
+export interface Plan {
+  id: string;
+  revision: number;
+  digest: string;
+  action: string;
+  ladder_step: "retry" | "refresh" | "circuit-break" | "fall-back" | "roll-back" | "quarantine" | "escalate" | "shed-load";
+  target: string;
+  arguments: Record<string, string | number | boolean>;
+  diff: FieldDelta[];
+  effect: { idempotent: boolean; reversible: boolean; blast_radius: string; allowlisted: boolean };
+  owner: string;
+  expected_signal: string;
+  hold_minutes: number;
+  guards: GuardResult[];
+  status: "proposed" | "held" | "awaiting-approval" | "approved" | "dispatched" | "completed" | "rejected" | "refused";
+  approval: {
+    state: "none" | "granted" | "expired" | "invalidated" | "rejected";
+    by: Actor | null;
+    at: string | null;
+    expires_at: string | null;
+    bound_revision: number | null;
+    bound_digest: string | null;
+    note?: string;
+  };
+  git: {
+    repository: string;
+    adapter_label: string;
+    pr: { id: string; url: string | null; state: string } | null;
+    steps: GitStep[];
+    merged_sha: string | null;
+    attempted_sha: string | null;
+    applied_sha: string | null;
+  } | null;
+  effect_id: string | null;
+  held_reason: string | null;
+}
+
+/* ---------------- Verification ---------------- */
+
+export interface HoldSample {
+  t: string;
+  value: number | null; // error rate fraction
+  healthy: boolean | null;
+  covered: boolean;
+  sample_count: number | null;
+}
+
+export interface Verification {
+  cause_removed: { state: "yes" | "no" | "pending"; detail: string; evidence_id?: string };
+  applied: { state: "yes" | "no" | "pending"; detail: string; revision: string | null };
+  symptom: {
+    state: "healthy" | "unhealthy" | "in-progress" | "not-started";
+    target: string;
+    observed: string;
+    detail: string;
+  };
+  hold: {
+    required_intervals: number;
+    interval_minutes: number;
+    threshold: number;
+    consecutive_healthy: number;
+    samples: HoldSample[];
+    gap_reason: string | null;
+  };
+  closure: {
+    eligible: boolean;
+    reason: string;
+    closed_by: Actor | null;
+    closed_at: string | null;
+    budget_record: string | null;
+  };
+  budget_consumed: number | null;
+  /** POST /incidents/{id}/verification — closure refuses without it. */
+  recorded?: { outcome: "verified"; by: Actor; at: string; rationale: string } | null;
+}
+
+/* ---------------- History and trajectory ---------------- */
+
+export interface IncidentEvent {
+  seq: number;
+  id: string;
+  at: string;
+  type: string;
+  actor: Actor;
+  rationale: string;
+  plan_revision?: number;
+  guard?: string;
+  effect_id?: string;
+  evidence_ids?: string[];
+  outcome?: "accepted" | "refused" | "replayed" | "held" | "escalated" | "info";
+}
+
+export interface TrajectoryStep {
+  step: number;
+  at: string;
+  stage: "collect" | "observe" | "correlate" | "attribute" | "decide" | "remediate" | "verify" | "learn";
+  tool: string;
+  input_digest: string;
+  arguments: string; // redacted
+  result: string;
+  evidence_ids: string[];
+  decision_summary: string;
+  duration_ms: number;
+  tokens: number | null;
+  guard_outcome?: string;
+  stop_reason?: string;
+  rejected?: boolean;
+}
+
+export interface Learning {
+  review_summary: string;
+  correction: { from_incident: string; actor: Actor; at: string; text: string } | null;
+  changed_decision: { before: string; after: string; supported_by: string[] } | null;
+  evaluation: { metric: string; numerator: number | null; denominator: number; coverage: string }[];
+}
+
+export interface AlertLink {
+  id: string;
+  service: string;
+  name: string;
+  fired_at: string;
+  evidence_id: string;
+}
+
+/* ---------------- Incident detail ---------------- */
+
+export interface IncidentDetail extends IncidentSummary {
+  environment: string;
+  scenario_clock: string;
+  autonomy: Autonomy;
+  autonomy_ceiling: Autonomy;
+  kill_switch: boolean;
+  capabilities: Capability[];
+  impact: Impact;
+  findings: Findings;
+  plan: Plan | null;
+  next_plan: Plan | null;
+  previous_plan?: Plan | null;
+  verification: Verification | null;
+  events: IncidentEvent[];
+  trajectory: TrajectoryStep[];
+  learning: Learning | null;
+  alerts: AlertLink[];
+  read_only: boolean;
+}
+
+/* ---------------- Session ---------------- */
+
+export interface Session {
+  actor: Actor;
+  role: RoleId;
+  role_label: string;
+  scope: string[];
+  demo: boolean;
+  kill_switch: { enabled: boolean; allowed: boolean; reason?: string; changed_by: Actor | null; changed_at: string | null };
+}
+
+/* ---------------- Commands ---------------- */
+
+export interface CommandResult {
+  key: string;
+  command: string;
+  incident_id: string | null;
+  status: "accepted" | "refused" | "pending";
+  replayed: boolean;
+  message: string;
+  event_seq: number | null;
+  effect_id: string | null;
+  incident_version: number | null;
+}
+
+/* ---------------- Replays ---------------- */
+
+export interface ReplayRun {
+  run_id: string;
+  case_id: string;
+  case_title: string;
+  profile: SourceProfile;
+  seed: number | null;
+  clock: string | null;
+  status: "available" | "blocked";
+  blocker: string | null;
+  incident_id: string | null;
+  outcome: string | null;
+  input_identity: { manifest: string | null; schema: string | null; hash: string | null };
+}
+
+export interface ReplayList {
+  runs: ReplayRun[];
+  fixture_root: string | null;
+  official_pack: "present" | "missing";
+  evaluation: { metric: string; numerator: number | null; denominator: number; coverage: string; note: string }[];
+}
+
+export interface ReplayDetail {
+  run: ReplayRun;
+  snapshot: IncidentDetail | null;
+  positions: { seq: number; at: string; label: string }[];
+}
+
+export interface CompareRow {
+  offset_min: number; // relative to applied sync
+  left: HoldSample | null;
+  right: HoldSample | null;
+  left_retry: number | null;
+  right_retry: number | null;
+}
+
+export interface CompareResult {
+  left: ReplayRun;
+  right: ReplayRun;
+  aligned: boolean;
+  alignment_note: string;
+  left_sync_at: string | null;
+  right_sync_at: string | null;
+  threshold: number;
+  required_intervals: number;
+  rows: CompareRow[];
+  left_verdict: CompareVerdict | null;
+  right_verdict: CompareVerdict | null;
+}
+
+export interface CompareVerdict {
+  revision_applied: string;
+  cause_removed: string;
+  symptom: string;
+  hold: string;
+  closure: string;
+  lifecycle: Lifecycle;
+  next_action: string;
+  evidence_ids: string[];
+}
+
+/* ---------------- Platform health ---------------- */
+
+export interface HealthComponent {
+  key: string;
+  name: string;
+  kind: "api" | "worker" | "collector" | "backend" | "model" | "database" | "balancer" | "heartbeat";
+  status: "ready" | "degraded" | "down" | "unknown";
+  detail: string;
+  last_ok_at: string | null;
+  checked_at: string;
+  evidence: string;
+}
+
+export interface PlatformAlert {
+  name: string;
+  state: "firing" | "clear" | "pending";
+  condition: string;
+  clear_condition: string;
+  transitions: { at: string; state: "firing" | "clear"; value: string }[];
+  evidence: string;
+}
+
+export interface PlatformHealth {
+  observed_at: string;
+  adapter_mode: string;
+  last_sync_at: string | null;
+  last_event_seq: number;
+  components: HealthComponent[];
+  worker: { state: string; queue_age_s: number | null; backlog: number; last_heartbeat_at: string | null };
+  alerts: PlatformAlert[];
+  platform_slo: { objective: number; good: number; total: number; window: string };
+  source_profile: SourceProfile;
+}
+
+/* ---------------- Read result wrapper ---------------- */
+
+export type ReadResult<T> =
+  | { ok: true; data: T; fetchedAt: string }
+  | { ok: false; kind: "denied" | "missing" | "unavailable" | "invalid"; status: number | null; message: string; fetchedAt: string };
+
+/* ---------------- Overview dashboard ---------------- */
+
+export type OverviewRange = "1h" | "6h" | "24h" | "72h";
+export type SloStatus = "good" | "warning" | "serious" | "critical";
+
+export interface OverviewPoint {
+  t: string;
+  requests: number | null;
+  failures: number | null;
+  error_rate: number | null;
+  covered: boolean;
+}
+
+export interface Overview {
+  range: OverviewRange;
+  service: string | null;
+  observed_at: string;
+  window: TimeWindow;
+  bucket_minutes: number;
+  source_profile: SourceProfile;
+  /** True when traffic/error series are simulated rather than measured. */
+  simulated_series: boolean;
+  kpis: {
+    success_rate: number | null;
+    requests: number;
+    failures: number;
+    open_incidents: number;
+    by_severity: Record<Severity, number>;
+    needs_human: number;
+    escalated: number;
+    resolved: number;
+    mtta_min: number | null;
+    mttr_min: number | null;
+    mtta_n: number;
+    mttr_n: number;
+    agent_steps: number;
+    agent_rejected: number;
+    agent_tokens: number;
+    kill_switch: boolean;
+  };
+  series: OverviewPoint[];
+  lifecycle: { key: string; label: string; count: number }[];
+  causes: { key: string; count: number }[];
+  guards: { name: GuardName; count: number }[];
+  slos: { service: string; journey: string; objective: number; budget_remaining: number; burn_rate: number; status: SloStatus; sparkline: number[] }[];
+  queue: { id: string; title: string; severity: Severity | null; lifecycle: Lifecycle; next_decision: string; held: boolean; service: string }[];
+  services: string[];
+}
+
+/* ---------------- Suggested API (pset_final/docs/API.md) ---------------- */
+
+export interface ServiceEntry {
+  id: string;
+  name: string;
+  owner: string;
+  edge_path: boolean;
+  note: string;
+  slo: { objective: number; window_days: number; budgeting_method: string; measured_at: string } | null;
+  config_objects: string[];
+}
+export interface ServiceDirectory {
+  source: string;
+  edge_path: (string | string[])[];
+  declared_emergency_pattern: string;
+  services: ServiceEntry[];
+  objects: { object: string; kind: string; note: string }[];
+  repositories: { repo: string; contents: string; controller: string }[];
+}
+
+export interface ScenarioRef {
+  id: string;
+  title: string;
+  part: "I" | "II";
+  reading: string;
+}
+
+export interface ConfigChange {
+  at: string;
+  actor: Actor;
+  changes: string[];
+  rationale: string;
+}
+
+export interface ExclusionRule {
+  id: string;
+  enabled: boolean;
+  description: string;
+  match: Record<string, unknown>;
+}
+
+export interface SloView {
+  scenario: { id: string; title: string; reading: string; corrections: string[]; window: { start: string; end: string; requests_per_second: number }; rows: number };
+  service: string;
+  config: {
+    objective: number;
+    window_days: number;
+    budgeting_method: string;
+    measured_at: string;
+    exclusions: ExclusionRule[];
+    ladder: { tier: number; long: string; short: string; factor: number; action: string }[];
+    declared_history: boolean;
+  };
+  indicator: number | null;
+  raw_indicator: number | null;
+  eligible: number;
+  failures: number;
+  raw_total: number;
+  raw_failures: number;
+  single_window: { window: string; error_rate: number | null; burn: number | null };
+  amplification: { attempts: number; attempt_errors: number; user_requests: number; factor: number | null; internal_error_rate: number | null };
+  exclusions: (ExclusionRule & {
+    removed: number;
+    removed_errors: number;
+    removed_by_route: { route: string; n: number }[];
+    indicator_without: number | null;
+    errors_without: number;
+    total_without: number;
+  })[];
+  ladder: { tier: number; long: string; short: string; factor: number; action: string; long_burn: number | null; short_burn: number | null; long_basis: string; short_basis: string; status: "firing" | "clear" | "short-only" | "insufficient-history" }[];
+  decision: { page: boolean; tier: number | null; reason: string };
+  budget: { window_days: number; allowed_failures: number; consumed_by_window: number; remaining: number };
+  routes: { route: string; requests: number; errors: number; excluded: number }[];
+  timeline: { t: string; requests: number; errors: number; excluded: number; error_rate: number | null }[];
+  history: ConfigChange[];
+  can_edit: boolean;
+  edit_reason: string | null;
+}
+
+export interface MetricSeries {
+  id: string;
+  name: string;
+  labels: Record<string, string>;
+  window_start: string;
+  window_end: string;
+  value: number;
+  type?: string;
+}
+export interface LogLine {
+  id: string;
+  timestamp: string;
+  service: string;
+  level: string;
+  message: string;
+  trace_id: string | null;
+  response_flags?: string | null;
+  upstream_cluster?: string | null;
+  request_id?: string | null;
+  reporter?: string | null;
+}
+export interface TraceSpan {
+  id: string;
+  trace_id: string;
+  span_id: string;
+  parent_span_id: string | null;
+  service: string;
+  span_kind: string;
+  status_code: string;
+  attributes: Record<string, string | number | boolean | null>;
+}
+export interface ObservationsView {
+  scenario: { id: string; title: string; reading: string; window: { start: string; end: string; requests_per_second: number }; rows: number; mean_latency_ms: number };
+  context: Record<string, unknown> & { services?: { id: string; owner: string; edge_path: boolean }[] };
+  requests: { route: string; service: string; outcome: string; n: number; retry: number; canary: number; mesh_rejected: number }[];
+  metrics: MetricSeries[];
+  logs: LogLine[];
+  spans: TraceSpan[];
+}
+
+export interface Revision {
+  id: string;
+  /** Fixture scenarios this change appears in. */
+  scenarios: string[];
+  source: "git" | "gitops" | "k8s_audit" | "feature_flag";
+  repository: string;
+  path: string | null;
+  object: string | null;
+  field: string | null;
+  previous_value: string | null;
+  current_value: string | null;
+  commit_sha: string | null;
+  author: string | null;
+  committed_at: string;
+  merged_at: string | null;
+  synced_at: string | null;
+  message: string | null;
+  is_emergency: boolean;
+  human: boolean;
+  signed?: boolean | null;
+  merged_by?: string | null;
+  change_record?: string | null;
+}
+export interface RevisionList {
+  total: number;
+  repositories: string[];
+  revisions: Revision[];
+}
+
+export interface HistoryItem extends IncidentEvent {
+  incident_id: string | null;
+  incident_title?: string;
+}
+export interface HistoryFeed {
+  total: number;
+  types: string[];
+  items: HistoryItem[];
+}
+export interface EntityHistory {
+  entity_id: string;
+  items: HistoryItem[];
+}
+
+export interface AgentConfig {
+  reasoning: { adapter: "rules" | "llm" | "fault"; llm: { provider: string; model: string; endpoint: string; timeout_seconds: number } };
+  autonomy: { default: Autonomy; per_action: Record<string, Autonomy>; kill_switch: boolean };
+  tools: { read: string[]; propose: string[]; write: string[] };
+  budgets: Record<string, number>;
+  approvals: { timeout_minutes: number; on_timeout: string };
+}
+export interface AgentView {
+  config: AgentConfig;
+  levels: { id: Autonomy; label: string; detail: string }[];
+  adapters: { id: "rules" | "llm" | "fault"; label: string; status: "ready" | "standby" | "unreachable"; detail: string }[];
+  usage: {
+    steps: number;
+    rejected: number;
+    tokens: number;
+    max_steps_used: number;
+    actions_last_hour: number;
+    per_incident: { incident_id: string; title: string; steps: number; rejected: number; tokens: number; autonomy: Autonomy; lifecycle: Lifecycle }[];
+  };
+  guardrail_layers: { id: string; label: string; detail: string }[];
+  history: ConfigChange[];
+  can_edit: boolean;
+  edit_reason: string | null;
+}
+export interface FaultReplayResult {
+  purpose: string;
+  adapter: string;
+  budgets: Record<string, number>;
+  results: { id: string; fault: string; expected: string; layer: string | null; outcome: "rejected" | "passed-to-approval" | "not-run"; reason: string; matches: boolean; step: number; raw: string }[];
+}
