@@ -112,6 +112,8 @@ export function TimeSeriesChart({
   const ticksY = [0, yMax / 2, yMax];
   const nX = Math.max(2, Math.min(7, Math.floor(geom.iw / 110)));
   const ticksX = Array.from({ length: nX + 1 }, (_, k) => t0 + ((t1 - t0) * k) / nX);
+  // A short window gives several ticks inside one minute; a label is drawn once, not repeated.
+  const tickLabels = ticksX.map((t) => timeDhaka(new Date(t).toISOString(), false));
   const last = points.length - 1;
   const primary = series[0]!;
   const lastVal = val(points[last]!, primary.key);
@@ -169,7 +171,7 @@ export function TimeSeriesChart({
         ))}
         {ticksX.map((t, i) => (
           <text key={i} x={x(t)} y={height - 8} textAnchor={i === 0 ? "start" : i === nX ? "end" : "middle"} className={styles.tick}>
-            {timeDhaka(new Date(t).toISOString(), false)}
+            {i > 0 && tickLabels[i] === tickLabels[i - 1] ? "" : tickLabels[i]}
           </text>
         ))}
         {gaps.map(({ p, i }) => (

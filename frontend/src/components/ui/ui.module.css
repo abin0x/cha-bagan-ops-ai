@@ -63,8 +63,9 @@
 .metricFoot { font-size: var(--fs-xs); color: var(--ink-3); }
 
 .diff { font-family: var(--font-mono); font-size: 12px; display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
-.diffOld { background: var(--diff-before); color: var(--red-ink); padding: 0 5px; border-radius: 3px; text-decoration: line-through; }
-.diffNew { background: var(--diff-after); color: var(--ok-ink); padding: 0 5px; border-radius: 3px; font-weight: 600; }
+/* A change is shown neutrally: the previous value is not "bad" and the new one is not "good". Whether a change is the cause is said in words beside it. */
+.diffOld { background: var(--surface-3); color: var(--ink-3); padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); text-decoration: line-through; }
+.diffNew { background: var(--surface); color: var(--ink); padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line-strong); font-weight: 500; }
 
 .empty { padding: 28px 16px; text-align: center; color: var(--ink-3); font-size: var(--fs-sm); }
 .toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
