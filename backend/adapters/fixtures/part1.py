@@ -35,6 +35,17 @@ def parse_time(raw: str) -> datetime:
     return moment
 
 
+def time_or_none(raw: Any) -> Optional[datetime]:
+    """A recorded moment, or None when the record has none that can be placed on the
+    timeline: missing, not a timestamp, or without an offset (which could be any zone)."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        return parse_time(raw.strip())
+    except ValueError:
+        return None
+
+
 class Part1Fixtures:
     """`root` holds one set of files directly and may hold further sets in sub-directories.
     A dataset id is `<set>/<file stem>`; the set of the files directly under root is `original`."""
@@ -182,23 +193,32 @@ class Part1Fixtures:
 
     def changes(self, dataset_id: str, window: TimeWindow) -> Sequence[ChangeEvent]:
         """Git revisions, and any action the platform itself is recorded as having taken.
-        Oldest first. A revision is placed at its commit time; merge and sync times, when
-        the file has them, are carried as attributes."""
-        found = []
+        Oldest first. A revision is placed at its commit time, or at its sync time when
+        only that is recorded; merge and sync times are carried as attributes. A record
+        with no usable time is kept whatever the window, placed last and marked
+        `time_known: False`: it is evidence that a change exists, not of when."""
+        timed: List[ChangeEvent] = []
+        untimed: List[ChangeEvent] = []
+
+        def place(change_id: str, source: str, moment: Optional[datetime], attributes: Dict[str, Any]) -> None:
+            if moment is None:
+                attributes["time_known"] = False
+                untimed.append(ChangeEvent(dataset_id, change_id, source, None, attributes))
+            elif window.start <= moment < window.end:
+                timed.append(ChangeEvent(dataset_id, change_id, source, moment, attributes))
+
         for raw in self._document(dataset_id).get("config_revisions") or []:
-            attributes = {k: v for k, v in raw.items() if k != "id"}
+            attributes = {k: v for k, v in raw.items() if k != "id" and k not in TIME_FIELDS}
             for key in TIME_FIELDS:
-                if attributes.get(key):
-                    attributes[key] = parse_time(attributes[key])
-            found.append(ChangeEvent(dataset_id, raw["id"], "git", attributes["committed_at"], attributes))
+                moment = time_or_none(raw.get(key))
+                if moment is not None:
+                    attributes[key] = moment
+            place(raw["id"], "git", attributes.get("committed_at") or attributes.get("synced_at"), attributes)
         attempt = self.raw_context(dataset_id).get("remediation_attempt")
         if attempt:
             attributes = {k: v for k, v in attempt.items() if k in ATTEMPT_FIELDS}
-            found.append(
-                ChangeEvent(dataset_id, "context.remediation_attempt", "platform_action", parse_time(attempt["at"]), attributes)
-            )
-        found = [change for change in found if window.start <= change.at < window.end]
-        return sorted(found, key=lambda change: change.at)
+            place("context.remediation_attempt", "platform_action", time_or_none(attempt.get("at")), attributes)
+        return sorted(timed, key=lambda change: change.at) + untimed
 
     def sources_searched(self, dataset_id: str) -> Sequence[str]:
         sources = ["git"]

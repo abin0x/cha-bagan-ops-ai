@@ -709,14 +709,24 @@ def attribute(bundle: Bundle, table: MechanismTable) -> Attribution:
                 members = next(iter(groups.values()))
                 deltas = tuple(changes.delta(change, mechanism.id) for change in members)
                 where = "" if members[0].source == "git" else f" (made outside Git, seen in {members[0].source})"
-                cause = Cause("configuration", deltas[0].object, mechanism.id, deltas, mechanism.scope,
-                              f"{mechanism.id}: {len(deltas)} field(s) changed in one change{where}")
-                cause_evidence = refs + [EvidenceRef(data, d.change_id, "change") for d in deltas]
-                change_status = "identified"
                 if any(d.effective_at is None for d in deltas):
-                    gaps.append("the change carries no time: it cannot be placed before or after the start of the failures")
+                    # Unordered evidence: the change fits by field and direction, but nothing
+                    # says it came before the failures. It is shown and asked about, not named.
+                    gaps.append("the change that fits carries no time: it cannot be placed before or after the "
+                                "start of the failures, so it is listed as a candidate and not named as the cause")
                     question = "When did " + ", ".join(d.change_id for d in deltas) + " take effect?"
                     change_status = "ambiguous"
+                    unexplained.append(mechanism.id)
+                    cause_evidence = cause_evidence or refs
+                    for change, delta in zip(members, deltas):
+                        candidates.append(Candidate(
+                            change.id, change.source, delta.object, changes.actor(change), None,
+                            f"{delta.field} {delta.previous_value} -> {delta.current_value}"))
+                else:
+                    cause = Cause("configuration", deltas[0].object, mechanism.id, deltas, mechanism.scope,
+                                  f"{mechanism.id}: {len(deltas)} field(s) changed in one change{where}")
+                    cause_evidence = refs + [EvidenceRef(data, d.change_id, "change") for d in deltas]
+                    change_status = "identified"
             elif len(groups) > 1:
                 question = f"{len(groups)} changes fit {mechanism.id}; which one took effect before the failures began?"
                 gaps.append(f"{mechanism.id}: more than one change fits and nothing tells them apart")
