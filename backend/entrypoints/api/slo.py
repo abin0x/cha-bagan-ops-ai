@@ -5,7 +5,8 @@ GET /api/datasets/<set>/<name>/slo      indicator, exclusions and ladder for one
         ?objective=0.99                 evaluate the stored telemetry under another objective
         ?as_of=<ISO time>               what was known at an earlier moment in the window
 GET /api/datasets/<set>/<name>/services one entry per service in the directory: its SLO, or its internal metrics
-GET /api/datasets/<set>/<name>/diagnosis severity, attribution with evidence and gaps, amplification, proposal
+GET /api/datasets/<set>/<name>/diagnosis severity, attribution with evidence and gaps, amplification, proposal,
+                                        and the safety chain's answer for the action the diagnosis leads to
 GET /                                   the same report as a page
 """
 from datetime import datetime
@@ -19,11 +20,23 @@ from adapters.live_telemetry import TelemetryUnavailable
 from config.container import container
 from core.decision.time_base import DecisionRefused
 from core.reasoning.contract import build_request, check_output
+from core.safety.facts import Runtime
 from core.slo.policy import PolicyError
 
 
 class BadRequest(ValueError):
     pass
+
+
+def _kill_switch():
+    """The kill switch as it stands now, or None when its state cannot be read: the
+    autonomy guard then holds rather than assume it is off."""
+    try:
+        from adapters.persistence import automation
+
+        return bool(automation.paused())
+    except Exception:
+        return None
 
 
 def _evaluate(dataset_id, params):
@@ -156,4 +169,5 @@ def dataset_diagnosis(request, group, name):
             },
             "note": "A proposal only. Nothing is executed from this endpoint.",
         }
-    return JsonResponse(presenters.diagnosis(result, proposal))
+    assessment = box.assess_safety(bundle, result, Runtime(kill_switch=_kill_switch()))
+    return JsonResponse(presenters.diagnosis(result, proposal, presenters.safety(assessment, box.safety_policy())))

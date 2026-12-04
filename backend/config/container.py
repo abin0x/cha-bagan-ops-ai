@@ -12,6 +12,7 @@ from django.conf import settings
 from adapters.clock.clocks import FixtureClock, SystemClock
 from adapters.config.mechanisms_file import load_mechanisms
 from adapters.config.ports_file import PortsConfig, load_ports
+from adapters.config.safety_file import load_safety
 from adapters.config.slo_file import load_slo
 from adapters.config.store import ConfigStore
 from adapters.fixtures.catalog import FixtureCatalog
@@ -25,8 +26,11 @@ from adapters.reasoning.rules import RulesReasoning
 from core.attribution.evidence import Bundle
 from core.ports import AuditStore, ChangeEventSource, Clock, LogQuery, MetricsQuery, Reasoning, TraceQuery
 from core.reasoning.contract import ReasoningRequest
+from core.safety.facts import Runtime
+from core.safety.policy import SafetyPolicy
 from core.slo.policy import SloPolicy
 from core.usecases.diagnose import Diagnosis, diagnosis_snapshot
+from core.usecases.safety import Assessment, assess
 from core.usecases.slo import SloEvaluation, evaluate_dataset, evaluate_services
 
 
@@ -36,6 +40,7 @@ configuration = ConfigStore()
 configuration.register("ports", lambda: settings.PORTS_CONFIG, load_ports, reload=False)
 configuration.register("slo", lambda: settings.SLO_CONFIG, load_slo)
 configuration.register("mechanisms", lambda: settings.MECHANISMS_CONFIG, load_mechanisms)
+configuration.register("safety", lambda: settings.SAFETY_CONFIG, load_safety)
 
 
 @dataclass(frozen=True)
@@ -57,6 +62,16 @@ class Container:
 
     def mechanisms(self):
         return configuration.get("mechanisms")
+
+    def safety_policy(self) -> SafetyPolicy:
+        return configuration.get("safety")
+
+    def assess_safety(
+        self, bundle: Bundle, result: Diagnosis, runtime: Optional[Runtime] = None, action: Optional[str] = None,
+    ) -> Assessment:
+        """The guards' answer for the action this diagnosis leads to, computed now: the
+        policy file and the moment's facts are read on every call."""
+        return assess(bundle, result, self.safety_policy(), self.mechanisms(), runtime or Runtime(), action)
 
     def decision_clock(self, at: datetime, dataset_id: str = "") -> Clock:
         """The cached container can serve overlapping replays at different cutoffs."""

@@ -314,7 +314,55 @@ def amplification(value) -> Dict[str, Any]:
     }
 
 
-def diagnosis(value, proposal) -> Dict[str, Any]:
+def _guard(value, position=None) -> Dict[str, Any]:
+    body = {
+        "guard": value.guard, "outcome": value.outcome, "reason": value.reason, "evidence": list(value.evidence),
+        "cleared_by": value.cleared_by, "details": dict(value.details),
+    }
+    return body if position is None else {"position": position, **body}
+
+
+def safety(value, policy) -> Dict[str, Any]:
+    """The safety assessment of the action a diagnosis leads to. `action.offered` is false
+    for an action that was considered and may not be shown as an option."""
+    subject = value.subject
+    rule = policy.action(subject.action) if subject is not None else None
+    return {
+        "applicable": value.applicable,
+        "action": None if subject is None else {
+            "action": subject.action, "offered": value.offered, "target": subject.target,
+            "level": rule.level if rule else None, "path": rule.path if rule else None,
+            "changes": [{"field": c.field, "to_value": c.to_value, "undoes": c.undoes} for c in subject.changes],
+            "plan_key": subject.plan_key,
+        },
+        "decision_time": None if subject is None else subject.decision_time.isoformat(),
+        "rollback_target": None if value.target_check is None else _guard(value.target_check),
+        "chain_run": value.chain_run,
+        "guards": [_guard(result, position) for position, result in enumerate(value.results, 1)],
+        "deciding_guard": value.deciding_guard,
+        "outcome": value.outcome,
+        "status": value.status,
+        "reason": value.reason,
+        "error_code": value.error_code,
+        "autonomy": {"configured_level": policy.level, "level": value.level, "kill_switch": value.kill_switch},
+        "policy": {
+            "order": list(policy.order),
+            "human_recency_window_minutes": policy.recency_window.total_seconds() / 60,
+            "human_recency_at_exactly_window": policy.recency_at_exactly_window,
+            "emergency_pattern": policy.emergency_pattern,
+        },
+        "note": "An assessment only. Nothing is executed from this endpoint.",
+    }
+
+
+def diagnosis(value, proposal, safety=None) -> Dict[str, Any]:
+    body = _diagnosis(value, proposal)
+    if safety is not None:
+        body["safety"] = safety
+    return body
+
+
+def _diagnosis(value, proposal) -> Dict[str, Any]:
     return {
         "dataset_id": value.report.dataset_id,
         "decision_time": value.time_base.decision_time.isoformat(),
