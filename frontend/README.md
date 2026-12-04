@@ -7,10 +7,12 @@ Next.js 16 App Router · React 19 · strict TypeScript · CSS Modules · Playwri
 ```console
 cd frontend
 npm ci
-npm run build            # succeeds with the API stopped
-npm run dev:api          # terminal 1: team-generated dev API stub on :8000
-npm run start            # terminal 2: console on http://localhost:3000
+npm run dev              # mock API on :8000 (backend contracts, dummy data) + console on http://localhost:3000
 ```
+
+`npm run dev` starts both processes (`scripts/dev.mjs`). To run them separately: `npm run dev:api` and `npm run dev:web`. For a production build: `npm run build && npm run start`.
+
+The mock API (`mock-api/`) answers the same paths and shapes as the Django backend, from the fixture data in `mock-api/data/`. Switching to the real backend is a configuration change, not a code change: set `CHABAGAN_API_ORIGIN` (below).
 
 ### Against the Django backend (how judges run it)
 
@@ -56,9 +58,36 @@ Stop any old servers on :3000 and :8000 first. Playwright reuses an existing ser
 - **Without HAProxy (default):** `next.config.ts` rewrites `/api/*` to `CHABAGAN_API_ORIGIN` (default `http://127.0.0.1:8000`). Rewrites are fixed at build time.
 - **Fixture mode is explicit:** it means pointing the console at the dev stub. Every projection carries `source_profile`, shown on every screen. A failed live read shows *denied / missing / unavailable / invalid*; it never falls back to fixtures.
 
-## Layout
+## Architecture
 
-`src/app/` routes (overview dashboard at `/`, queue, incident workspace, replays, compare, platform health, loading/error/not-found) · `src/features/overview|incidents|replays|platform-health/` · `src/components/` shared tags, dialog, time, `charts/` (TimeSeriesChart, ColumnChart, SegmentedBar, BarList, Sparkline, StatTile, ChartCard with Chart/Table toggle) · `src/lib/api/` server-only reader, browser command client, contract types, adapter · `mock-api/` stub + fixtures · `tests/e2e/`.
+```text
+frontend/
+├─ src/
+│  ├─ app/                     routes only (thin: read, then hand to a feature)
+│  │  ├─ layout.tsx            document shell: fonts, theme, metadata
+│  │  ├─ not-found.tsx
+│  │  └─ (console)/            route group with the app shell
+│  │     ├─ layout.tsx         sidebar, top bar, session, kill switch
+│  │     ├─ loading.tsx        skeleton · error.tsx route error
+│  │     └─ overview/ incidents/ diagnosis/ observations/ revisions/ audit/
+│  │        services/ slo/ agent/ replays/ platform-health/
+│  ├─ features/<domain>/       screens and their parts (incidents/workspace, slo, diagnosis, …)
+│  ├─ components/
+│  │  ├─ ui/                   design-system primitives: Page, Card, Icon, StatusTags, Dialog, Time
+│  │  ├─ layout/               shell: NavLinks, CommandPalette (Ctrl/⌘ K), SessionControls, KillSwitch, ThemeToggle
+│  │  ├─ charts/               TimeSeriesChart, ColumnChart, SegmentedBar, BarList, Sparkline, StatTile, ChartCard
+│  │  ├─ feedback/             StateMessage (denied / missing / not served / invalid), AutoRefresh, page states
+│  │  └─ filters/              DatasetPicker
+│  ├─ config/                  site identity and navigation (one list feeds sidebar, breadcrumbs, palette)
+│  ├─ lib/api/                 server reader, browser command client, contract types, validators
+│  ├─ lib/format.ts            numbers and times (UTC stored, UTC+6 shown)
+│  └─ styles/tokens.css        every colour, size and shadow; light and dark
+├─ mock-api/                   development API on the backend contracts, with dummy data
+├─ scripts/dev.mjs             one-command local run
+└─ tests/e2e/                  Playwright, values read from the API, never hard-coded
+```
+
+Data flow: a route (server component) reads through `lib/api/server.ts`, which validates the response in `adapt.ts` and returns a typed result (`ok` or `denied / missing / not-served / unavailable / invalid`). The feature renders it; failures render through `StateMessage`, never with substitute data. Commands go through `lib/api/client.ts` with an idempotency key and CSRF token.
 
 Key behaviours: server-rendered first view with `no-store` reads; one 5 s refresh loop that pauses when hidden, aborts overlaps and rejects older event sequences; deep-linkable `?evidence=`; stable idempotency key per intent with reconcile-on-lost-response; no optimistic "applied/closed"; plan drafts detect upstream revision changes; times stored UTC, shown UTC+6 deterministically.
 
@@ -78,7 +107,8 @@ The console follows [pset_final/docs/API.md](https://github.com/LotifurShabbir/p
 
 ## UI system
 
-- App shell: dark sidebar navigation, a top bar with page context, theme toggle (light / dark / system, kept in the `cb_theme` cookie so the first paint is correct), session switcher and kill switch.
+- App shell: dark sidebar with workspace and environment, search and jump (Ctrl/⌘ K), a top bar with breadcrumbs, live indicator, theme toggle (light / dark / system, kept in the `cb_theme` cookie so the first paint is correct), kill switch and a user menu to switch demo role.
+- Page states: skeleton while loading, a route error card that confirms no command was sent, and a 404 page.
 - Every colour is a token in `src/styles/tokens.css`. Dark mode uses its own selected steps.
 - `/overview` (`GET /overview?range=1h|6h|24h|72h&service=`): payment success hero, incident KPIs, error-rate and request-volume charts, lifecycle split, cause classes, guard outcomes, per-service error budget, and the decision queue. Traffic and error series are **simulated** and are labelled that way in every figure. Incident-derived figures come from the incident projections.
 - Charts: one axis, 2px lines, gaps hatched (never interpolated), crosshair tooltip, keyboard reading (←/→), and a table view for every chart.

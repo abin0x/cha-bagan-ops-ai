@@ -1,0 +1,17 @@
+/* Full-page states: not found, route error, loading skeleton. */
+.center { min-height: 100vh; display: grid; place-items: center; padding: 32px 16px; background: radial-gradient(900px 500px at 50% -10%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 60%), var(--canvas); }
+.inline { display: grid; place-items: center; padding: 64px 16px; }
+.card { width: min(480px, 100%); display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding: 36px 32px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow-pop); }
+.code { font-size: 56px; font-weight: 800; letter-spacing: -0.04em; line-height: 1; background: linear-gradient(135deg, var(--accent), #3b82f6); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; }
+.iconRed { background: var(--red-bg); color: var(--red-ink); }
+.card h1 { font-size: 20px; letter-spacing: -0.02em; }
+.card p { color: var(--ink-3); font-size: 14px; max-width: 360px; }
+.actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; justify-content: center; }
+.ref { font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-3); background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; }
+
+.skel { display: flex; flex-direction: column; gap: 18px; }
+.skelHead { display: flex; flex-direction: column; gap: 10px; }
+.skelGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.skelRow { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 900px) { .skelGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .skelRow { grid-template-columns: minmax(0, 1fr); } }
