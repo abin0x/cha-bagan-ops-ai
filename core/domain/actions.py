@@ -1,0 +1,54 @@
+"""Commands sent through the Remediation and Reasoning ports, and their results."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Mapping, Optional
+
+
+@dataclass(frozen=True)
+class ActionCommand:
+    """One remediation step. The idempotency key identifies the intended effect."""
+
+    action: str
+    target: str
+    idempotency_key: str
+    arguments: Mapping[str, Any] = field(default_factory=dict)
+    dry_run: bool = False
+
+    def __post_init__(self) -> None:
+        if not self.idempotency_key:
+            raise ValueError("every action needs an idempotency key")
+
+
+@dataclass(frozen=True)
+class ActionResult:
+    applied: bool
+    replayed: bool
+    before: Optional[Mapping[str, Any]]
+    after: Optional[Mapping[str, Any]]
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class ReasoningRequest:
+    task: str
+    context: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class ReasoningOutput:
+    """Raw text from a reasoning adapter. It is untrusted until the guardrails accept it."""
+
+    adapter: str
+    available: bool
+    raw: str
+    tokens_used: int = 0
+    failure: str = ""
+
+
+@dataclass(frozen=True)
+class Notice:
+    kind: str
+    subject: str
+    body: str
+    data: Mapping[str, Any] = field(default_factory=dict)
