@@ -54,7 +54,7 @@ def find_violations(root: Path) -> List[Violation]:
     found: List[Violation] = []
     for path in sorted(root.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for line, module in _imported_modules(tree):
+        for line, module in sorted(_imported_modules(tree)):
             top = module.split(".")[0]
             if not module.startswith("dynamic import") and (top in stdlib or top in ALLOWED_FIRST_PARTY):
                 continue

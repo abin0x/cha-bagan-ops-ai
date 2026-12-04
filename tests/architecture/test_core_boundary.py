@@ -34,25 +34,17 @@ def test_checker_catches_imports_inside_functions(tmp_path):
 
 
 def test_checker_catches_dynamic_imports(tmp_path):
-    (tmp_path / "dynamic.py").write_text(
-        "import importlib
-"
-        "from importlib import import_module
-"
-        "a = importlib.import_module('django.db')
-"
-        "b = import_module('json')
-"
-        "c = __import__('psycopg')
-"
-        "name = 'requ' + 'ests'
-"
-        "d = __import__(name)
-"
-        "e = importlib.import_module(name)
-",
-        encoding="utf-8",
-    )
+    lines = [
+        "import importlib",
+        "from importlib import import_module",
+        "a = importlib.import_module('django.db')",
+        "b = import_module('json')",
+        "c = __import__('psycopg')",
+        "name = 'requ' + 'ests'",
+        "d = __import__(name)",
+        "e = importlib.import_module(name)",
+    ]
+    (tmp_path / "dynamic.py").write_text("\n".join(lines) + "\n", encoding="utf-8")
     found = [(v.line, v.module) for v in find_violations(tmp_path)]
     assert found == [
         (3, "dynamic import of django.db"),
