@@ -113,6 +113,32 @@ test("revisions: the dataset revisions, filtered by object on the backend", asyn
   }
 });
 
+test("diagnosis: severity, alert, amplification and attribution as the backend returned them", async ({ page, request }) => {
+  type Diag = {
+    severity: { level: string | null; reasons: string[] };
+    alert: { route: string };
+    indicator: { error_rate_text: string };
+    attribution: { confidence: string };
+    amplification: { failed_attempt_rate_text: string; attempts_per_failed_request: number | null; load_amplification_text: string };
+    proposal: unknown;
+  };
+  await signIn(page, "sre");
+  for (const dataset of await firstDataset(request)) {
+    const d = await api<Diag>(request, `/api/datasets/${dataset}/diagnosis`);
+    await page.goto(`/diagnosis?dataset=${encodeURIComponent(dataset)}`);
+    const sev = page.getByTestId("diag-severity");
+    await expect(sev).toHaveAttribute("data-level", d.severity.level ?? "none");
+    for (const r of d.severity.reasons) await expect(sev).toContainText(r);
+    await expect(page.getByTestId("diag-alert")).toHaveAttribute("data-route", d.alert.route);
+    await expect(page.getByTestId("diag-error-rate")).toHaveText(d.indicator.error_rate_text);
+    await expect(page.getByTestId("amp-failed-rate")).toHaveText(d.amplification.failed_attempt_rate_text);
+    await expect(page.getByTestId("amp-per-failed")).toHaveText(String(d.amplification.attempts_per_failed_request ?? "undefined"));
+    await expect(page.getByTestId("amp-load")).toHaveText(d.amplification.load_amplification_text);
+    await expect(page.getByTestId("attr-confidence")).toContainText(d.attribution.confidence);
+    if (!d.proposal) await expect(page.getByTestId("proposal-none")).toBeVisible();
+  }
+});
+
 test("audit: entity history for an incident", async ({ page }) => {
   await signIn(page, "sre");
   await page.goto("/audit");

@@ -14,7 +14,7 @@ import http from "node:http";
 import { randomBytes, randomUUID } from "node:crypto";
 import { buildWorld, ROLES, ACTORS, CASE_INDEX, digestOf, iso, gitSteps } from "./fixtures.mjs";
 import { overview } from "./overview.mjs";
-import { datasets as backendDatasets, datasetSlo as backendDatasetSlo, datasetServices as backendDatasetServices, contractServices, contractRevisions, contractSlo, contractObservations, BackendError } from "./backend.mjs";
+import { datasets as backendDatasets, datasetSlo as backendDatasetSlo, datasetServices as backendDatasetServices, datasetDiagnosis as backendDatasetDiagnosis, contractServices, contractRevisions, contractSlo, contractObservations, BackendError } from "./backend.mjs";
 import { ROUTES, DETAIL, internalBody, routeOf } from "./rest.mjs";
 import { agentView, updateAgent, faultReplay, resetConfig, config } from "./platform.mjs";
 
@@ -774,7 +774,7 @@ const server = http.createServer(async (req, res) => {
     if (process.env.DEV_API_BACKEND_ONLY === "1" && path !== "/__reset") {
       const served =
         method === "GET" &&
-        (["/healthz", "/readyz", "/status", "/datasets", "/services", "/revisions", "/slo", "/observations"].includes(path) || /^\/datasets\/[^/]+\/[^/]+\/(slo|services)$/.test(path));
+        (["/healthz", "/readyz", "/status", "/datasets", "/services", "/revisions", "/slo", "/observations"].includes(path) || /^\/datasets\/[^/]+\/[^/]+\/(slo|services|diagnosis)$/.test(path));
       if (!served) {
         res.writeHead(404, { "content-type": "text/html; charset=utf-8" });
         return res.end("<h1>Not Found</h1><p>The requested resource was not found on this server.</p>");
@@ -799,11 +799,11 @@ const server = http.createServer(async (req, res) => {
       }
     }
     {
-      const ds = path.match(/^\/datasets\/([^/]+)\/([^/]+)\/(slo|services)$/);
+      const ds = path.match(/^\/datasets\/([^/]+)\/([^/]+)\/(slo|services|diagnosis)$/);
       if (ds && method === "GET") {
         try {
           const [set, name] = [decodeURIComponent(ds[1]), decodeURIComponent(ds[2])];
-          const body = ds[3] === "slo" ? backendDatasetSlo(set, name, url.searchParams) : backendDatasetServices(set, name);
+          const body = ds[3] === "slo" ? backendDatasetSlo(set, name, url.searchParams) : ds[3] === "services" ? backendDatasetServices(set, name) : backendDatasetDiagnosis(set, name);
           return send(res, 200, body, { "x-instance": "dev-api-stub" });
         } catch (err) {
           if (err instanceof BackendError) return send(res, err.status, { error: err.code, message: err.message });

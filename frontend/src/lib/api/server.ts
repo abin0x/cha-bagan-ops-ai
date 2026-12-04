@@ -107,6 +107,10 @@ export const getContractServices = (dataset: string) => read<import("./types").C
 export const getContractRevisions = (dataset: string, object?: string) => read<import("./types").ContractRevisions>(`/revisions${q({ dataset, object })}`, v.contractRevisions, BACKEND_ORIGIN);
 export const getContractSlo = (dataset?: string, objective?: string) => read<import("./types").ContractSlo>(`/slo${q({ dataset, objective })}`, v.contractSlo, BACKEND_ORIGIN);
 export const getContractObservations = (dataset: string) => read<import("./types").ContractObservations>(`/observations${q({ dataset })}`, v.contractObservations, BACKEND_ORIGIN);
+export const getBackendDiagnosis = (datasetId: string) => {
+  const [set, name] = datasetId.split("/");
+  return read<import("./types").BackendDiagnosis>(`/api/datasets/${encodeURIComponent(set ?? "")}/${encodeURIComponent(name ?? "")}/diagnosis`, v.backendDiagnosis, BACKEND_ORIGIN);
+};
 export const getAgent = () => read<AgentView>("/agent", v.agent);
 
 /**

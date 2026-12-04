@@ -43,3 +43,4 @@ export const contractServices = (b: unknown): b is import("./types").ContractSer
 export const contractRevisions = (b: unknown): b is import("./types").ContractRevisions => has(b, ["dataset_id", "revisions", "total"]) && Array.isArray((b as Rec).revisions);
 export const contractSlo = (b: unknown): b is import("./types").ContractSlo => has(b, ["objective_text", "exclusions", "ladder", "tier_comparison"]) && Array.isArray((b as Rec).ladder);
 export const contractObservations = (b: unknown): b is import("./types").ContractObservations => has(b, ["dataset_id", "requests", "metrics", "logs", "spans"]);
+export const backendDiagnosis = (b: unknown): b is import("./types").BackendDiagnosis => has(b, ["dataset_id", "severity", "alert", "attribution", "amplification"]);

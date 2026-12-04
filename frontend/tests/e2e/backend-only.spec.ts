@@ -40,6 +40,9 @@ test("served contract paths render from the backend", async ({ page, request }) 
   await expect(page.getByTestId("obs-requests")).toBeVisible();
   await page.goto(`${WEB}/revisions?dataset=${encodeURIComponent(dataset)}`);
   await expect(page.getByTestId("revision-table")).toBeVisible();
+  await page.goto(`${WEB}/diagnosis?dataset=${encodeURIComponent(dataset)}`);
+  await expect(page.getByTestId("diag-severity")).toBeVisible();
+  await expect(page.getByTestId("diag-amplification")).toBeVisible();
   await page.goto(`${WEB}/platform-health`);
   await expect(page.getByTestId("backend-ready")).toHaveText("Ready");
 });

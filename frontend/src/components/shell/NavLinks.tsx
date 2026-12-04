@@ -22,6 +22,7 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "Investigate",
     items: [
+      { href: "/diagnosis", label: "Diagnosis", icon: "layers" },
       { href: "/observations", label: "Observations", icon: "search" },
       { href: "/revisions", label: "Revisions", icon: "git" },
       { href: "/audit", label: "Audit trail", icon: "history" },

@@ -409,3 +409,79 @@ export function contractObservations(params) {
     spans: (scenario.trace_spans ?? []).map((s) => ({ id: s.id, trace_id: s.trace_id, span_id: s.span_id, parent_span_id: s.parent_span_id ?? null, service: s.service ?? "", span_kind: s.span_kind ?? "", status_code: s.status_code ?? "", attributes: s.attributes ?? {} })),
   };
 }
+
+/* ---- GET /api/datasets/<set>/<name>/diagnosis (backend/core/usecases/diagnose.py) ----
+   Severity (core/decision/severity.py) and amplification (core/slo/amplification.py) are
+   mirrored. The attribution engine is not: the stub reports UNATTRIBUTED with that gap,
+   and offers no proposal, rather than inventing a cause. */
+
+function severityOf(alert, attribution) {
+  const unattributed = attribution.status === "UNATTRIBUTED" || attribution.status === "NEEDS_REVIEW";
+  if (attribution.status === "NO_FAILURE") return { level: null, reasons: ["no failed requests"], unattributed: false };
+  const reasons = [];
+  let level = "SEV-3";
+  if (alert.route === "page") {
+    level = "SEV-1";
+    reasons.push("paging tier firing: " + alert.page_tiers.map((t) => `tier ${t}`).join(", "));
+  } else if (alert.route === "ticket") {
+    level = "SEV-2";
+    reasons.push("ticket tier firing: " + alert.ticket_tiers.map((t) => `tier ${t}`).join(", "));
+  }
+  if (!reasons.length) reasons.push("failed requests present, no tier firing");
+  return { level, reasons, unattributed };
+}
+
+export function datasetDiagnosis(group, name) {
+  const report = datasetSlo(group, name, new URLSearchParams());
+  const scenario = DATA.scenarios.find((s) => `corrected/scenario-${s.id}` === `${group}/${name}`);
+  const ix = Object.fromEntries(scenario.counts_columns.map((c, i) => [c, i]));
+  let attempts = 0, failed = 0, first = 0, failedFirst = 0;
+  for (const r of scenario.counts) {
+    const n = r[ix.n];
+    const isError = r[ix.outcome] === "error";
+    attempts += n;
+    if (isError) failed += n;
+    if (!r[ix.retry]) {
+      first += n;
+      if (isError) failedFirst += n;
+    }
+  }
+  const retries = attempts - first;
+  const failedRate = attempts ? failed / attempts : null;
+  const perFailed = failedFirst ? (failedFirst + retries) / failedFirst : null;
+  const load = first ? attempts / first : null;
+  const attribution = {
+    status: report.raw.errors === 0 ? "NO_FAILURE" : "UNATTRIBUTED",
+    confidence: "unknown",
+    cause: null,
+    mechanisms: [],
+    amplifiers: [],
+    ruled_out: [],
+    evidence: [],
+    gaps: report.raw.errors === 0 ? [] : ["the dev stub does not run the attribution engine; run the backend for attribution"],
+    question: null,
+    blast_radius: null,
+    prior_remediation: null,
+    rollback_target: null,
+    repeat_allowed: true,
+    sources_searched: [],
+  };
+  const alert = report.ladder.alert;
+  return {
+    dataset_id: report.dataset_id,
+    decision_time: report.decision_time,
+    severity: severityOf(alert, attribution),
+    alert: { route: alert.route, text: alert.text },
+    indicator: report.indicator,
+    attribution,
+    amplification: {
+      failed_attempt_rate: round(failedRate),
+      failed_attempt_rate_text: percent(failedRate),
+      attempts_per_failed_request: round(perFailed, 4),
+      load_amplification: round(load, 4),
+      load_amplification_text: times(load),
+      counters: { attempts, failed_attempts: failed, first_attempts: first, failed_first_attempts: failedFirst, retries },
+    },
+    proposal: null,
+  };
+}

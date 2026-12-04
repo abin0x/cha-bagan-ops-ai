@@ -870,3 +870,78 @@ export interface BackendServices {
   dataset_id: string;
   services: BackendServiceSlo[];
 }
+
+/* ---------------- Django backend: diagnosis (GET /api/datasets/<set>/<name>/diagnosis) ---------------- */
+
+export interface EvidenceRef {
+  dataset_id: string;
+  id: string;
+  kind: string;
+}
+export interface FieldDelta {
+  change_id: string;
+  object: string;
+  field: string;
+  previous_value: string | null;
+  current_value: string | null;
+  commit_sha: string | null;
+  author: string | null;
+  effective_at: string;
+  mechanism: string;
+}
+/** No probability anywhere: confidence is a class with the evidence behind it. */
+export type ConfidenceClass = "established" | "probable" | "possible" | "unknown";
+export interface BackendAttribution {
+  status: "ATTRIBUTED" | "NEEDS_REVIEW" | "UNATTRIBUTED" | "NO_FAILURE";
+  confidence: ConfidenceClass;
+  cause: { kind: string; object: string; mechanism: string; scope: string; summary: string; fields: FieldDelta[] } | null;
+  mechanisms: { id: string; role: string; kind: string; evidence: EvidenceRef[] }[];
+  amplifiers: FieldDelta[];
+  ruled_out: { change_id: string; reason: string }[];
+  evidence: EvidenceRef[];
+  gaps: string[];
+  question: string | null;
+  blast_radius: { affected: number; total: number; unit: string } | null;
+  prior_remediation: { action: string; target: string; applied_value: string | null; at: string; outcome: string; error_rate_before_text: string; error_rate_after_text: string } | null;
+  rollback_target: { valid: boolean; reasons: string[] } | null;
+  repeat_allowed: boolean;
+  sources_searched: string[];
+}
+/** Three separate numbers, each with the counters it came from. */
+export interface BackendAmplification {
+  failed_attempt_rate: number | null;
+  failed_attempt_rate_text: string;
+  attempts_per_failed_request: number | null;
+  load_amplification: number | null;
+  load_amplification_text: string;
+  counters: { attempts: number; failed_attempts: number; first_attempts: number; failed_first_attempts: number; retries: number };
+}
+export interface BackendProposal {
+  adapter: string;
+  available: boolean;
+  failure: string | null;
+  accepted: boolean;
+  violations: { layer: string; code: string; detail: string }[];
+  plan: {
+    ladder_level: string;
+    action: string;
+    target: string;
+    field: string | null;
+    to_value: string | null;
+    additional_changes: string[];
+    evidence: string[];
+    rationale: string;
+    idempotency_key: string;
+  } | null;
+  note: string;
+}
+export interface BackendDiagnosis {
+  dataset_id: string;
+  decision_time: string;
+  severity: { level: string | null; reasons: string[]; unattributed: boolean };
+  alert: { route: "page" | "ticket" | "none"; text: string };
+  indicator: BackendSlo["indicator"];
+  attribution: BackendAttribution;
+  amplification: BackendAmplification;
+  proposal: BackendProposal | null;
+}
