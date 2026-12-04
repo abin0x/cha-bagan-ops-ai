@@ -5,9 +5,18 @@
 .segment button.segOn { background: var(--surface); color: var(--ink); font-weight: 650; box-shadow: var(--shadow-card); }
 .search { display: flex; gap: 6px; min-width: 280px; }
 .tablePanel { padding: 0; }
-.table th[scope="row"] { font-weight: 400; min-width: 260px; }
+.table th[scope="row"] { font-weight: 400; min-width: 280px; max-width: 380px; }
+.table tbody tr > :first-child { box-shadow: inset 3px 0 0 transparent; }
+.table tbody tr[data-sev="SEV-1"] > :first-child { box-shadow: inset 3px 0 0 var(--red-ink); }
+.table tbody tr[data-sev="SEV-2"] > :first-child { box-shadow: inset 3px 0 0 var(--amber-ink); }
+.table tbody tr[data-sev="SEV-3"] > :first-child { box-shadow: inset 3px 0 0 var(--ink-4); }
+.owner { white-space: nowrap; }
+.status { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.next { min-width: 220px; }
+.impact { min-width: 170px; }
+.impact strong { font-size: 14px; }
 .rowLink { display: inline-flex; gap: 6px; align-items: center; font-weight: 600; font-family: var(--font-mono); font-size: 12.5px; }
-.title { font-weight: 600; margin-top: 2px; }
+.title { font-weight: 600; margin-top: 4px; line-height: 1.4; color: var(--ink); }
 .heldRow { background: var(--tint-held); }
 .kbdHint { }
 @media (max-width: 900px) {

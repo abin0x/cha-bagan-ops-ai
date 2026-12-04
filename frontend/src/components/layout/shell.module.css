@@ -1,5 +1,5 @@
 /* App shell: sidebar, top bar, command palette, user menu, sign-in. */
-.app { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); min-height: 100vh; }
+.app { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); min-height: 100vh; background: linear-gradient(to right, var(--sidebar) var(--sidebar-w), transparent 0); }
 
 /* ---------- Sidebar ---------- */
 .sidebar {

@@ -131,7 +131,7 @@ export function IncidentQueue({ list, status, q, service }: { list: IncidentList
             </thead>
             <tbody ref={tbody} onKeyDown={onKey}>
               {shown.map((i) => (
-                <tr key={i.id} className={i.held ? styles.heldRow : undefined}>
+                <tr key={i.id} className={i.held ? styles.heldRow : undefined} data-sev={i.severity ?? "none"}>
                   <th scope="row">
                     <Link href={`/incidents/${i.id}`} data-row-link className={styles.rowLink}>
                       <span className="mono">{i.id}</span>
@@ -158,7 +158,7 @@ export function IncidentQueue({ list, status, q, service }: { list: IncidentList
                   <td><SeverityTag severity={i.severity} /></td>
                   <td><LifecycleTag lifecycle={i.lifecycle} /></td>
                   <td className={styles.hideNarrow}><AttributionTag attribution={i.attribution} /></td>
-                  <td className={styles.hideNarrow}>{i.owner ? i.owner.name : <span className="unknown">unassigned</span>}</td>
+                  <td className={`${styles.hideNarrow} ${styles.owner}`}>{i.owner ? i.owner.name : <span className="unknown">unassigned</span>}</td>
                   <td>
                     {i.held ? <span className="tag tag-amber"><Icon name="pause" size={11} />Held</span> : null} {i.next_decision}
                   </td>

@@ -431,6 +431,149 @@ function severityOf(alert, attribution) {
   return { level, reasons, unattributed };
 }
 
+
+/* ---------- Mock attribution: a small port of the backend's mechanism table ----------
+   A change is a candidate only when its field can produce a mechanism the telemetry shows.
+   Confidence is a class from the kinds of evidence behind it, never a percentage. */
+const MECHANISMS = [
+  { id: "canary_failure", role: "cause", kind: "configuration", when: ["log:canary", "span:canary"], fields: [/subsets\[/, /weight/], describe: "nearly all failed requests on the canary subset" },
+  { id: "local_rate_limit", role: "cause", kind: "configuration", when: ["flag:RL", "log:local_rate_limited"], fields: [/token_bucket\./, /rate_limit/], describe: "429 with flag RL at the proxy that enforces the limit" },
+  { id: "connection_pool_overflow", role: "cause", kind: "configuration", when: ["flag:UO", "log:reset reason: overflow"], fields: [/connectionPool\./], describe: "503 with flag UO at the caller's proxy while the upstream reports no errors" },
+  { id: "no_healthy_upstream", role: "cause", kind: "configuration", when: ["flag:UH", "log:no healthy upstream"], fields: [/connectionPool\./, /outlierDetection\./], describe: "503 with flag UH, no endpoint left to send to" },
+  { id: "pod_crash", role: "cause", kind: "workload", when: ["log:CrashLoopBackOff", "log:Back-off restarting"], fields: [], describe: "a replica restarting or not ready" },
+  { id: "upstream_error", role: "cause", kind: "dependency", when: ["leaf:server", "log:upstream returned 5", "log:pool exhausted"], fields: [], describe: "the upstream answering 5xx itself, with no response flag" },
+  { id: "retry_amplification", role: "amplifier", kind: "configuration", when: ["flag:URX", "log:retry exhausted"], fields: [/retries\./], describe: "retries multiplying the load on a failing upstream" },
+];
+
+function signalHits(scenario, signal, datasetId) {
+  const [type, value] = [signal.slice(0, signal.indexOf(":")), signal.slice(signal.indexOf(":") + 1)];
+  const v = value.toLowerCase();
+  const refs = [];
+  if (type === "flag") {
+    for (const l of scenario.log_lines) if (l.response_flags === value) refs.push({ dataset_id: datasetId, id: l.id, kind: "log" });
+    for (const sp of scenario.trace_spans) if (String(sp.attributes?.response_flags ?? sp.attributes?.["envoy.response_flags"] ?? "") === value) refs.push({ dataset_id: datasetId, id: sp.id, kind: "span" });
+  } else if (type === "log") {
+    for (const l of scenario.log_lines) if (String(l.message).toLowerCase().includes(v)) refs.push({ dataset_id: datasetId, id: l.id, kind: "log" });
+  } else if (type === "leaf") {
+    for (const sp of scenario.trace_spans) if (sp.span_kind === "SERVER" && sp.status_code === "ERROR" && !sp.attributes?.response_flags && sp.service !== "gateway-edge") refs.push({ dataset_id: datasetId, id: sp.id, kind: "span" });
+  } else if (type === "span") {
+    for (const sp of scenario.trace_spans) if (JSON.stringify(sp.attributes ?? {}).toLowerCase().includes(v) && sp.status_code === "ERROR") refs.push({ dataset_id: datasetId, id: sp.id, kind: "span" });
+  }
+  return refs;
+}
+
+const uniq = (refs) => [...new Map(refs.map((r) => [r.id, r])).values()];
+const effectiveAt = (r) => r.synced_at ?? r.merged_at ?? r.committed_at;
+
+function mockAttribution(scenario, datasetId, report) {
+  if (report.raw.errors === 0) {
+    return { status: "NO_FAILURE", confidence: "unknown", cause: null, mechanisms: [], amplifiers: [], ruled_out: [], evidence: [], gaps: [], question: null, blast_radius: null, prior_remediation: null, rollback_target: null, repeat_allowed: true, sources_searched: ["git", "metrics", "logs", "traces"] };
+  }
+  const windowEnd = Date.parse(scenario.window.end);
+  const active = MECHANISMS.map((m) => ({ ...m, evidence: uniq(m.when.flatMap((w) => signalHits(scenario, w, datasetId))) })).filter((m) => m.evidence.length);
+  // The error spans corroborate whichever cause is active.
+  const errorSpans = scenario.trace_spans.filter((sp) => sp.status_code === "ERROR").slice(0, 2).map((sp) => ({ dataset_id: datasetId, id: sp.id, kind: "span" }));
+  const metric = scenario.metric_series.slice(0, 1).map((m) => ({ dataset_id: datasetId, id: m.id, kind: "metric" }));
+  const revisions = scenario.config_revisions.filter((r) => Date.parse(effectiveAt(r)) <= windowEnd);
+  // Latest revision per object+field: an earlier value of the same field is superseded.
+  const latest = new Map();
+  for (const r of [...revisions].sort((a, b) => Date.parse(effectiveAt(a)) - Date.parse(effectiveAt(b)))) latest.set(`${r.object_kind}/${r.object_name}#${r.field}`, r);
+  const delta = (r, mechanism) => ({
+    change_id: r.id, object: `${r.object_kind}/${r.object_name}`, field: r.field, previous_value: r.previous_value, current_value: r.current_value,
+    commit_sha: r.commit_sha ?? null, author: r.author ?? null, effective_at: effectiveAt(r), mechanism,
+  });
+  const causeMech = active.find((m) => m.role === "cause");
+  const ampMech = active.find((m) => m.role === "amplifier");
+  const causeFields = causeMech ? [...latest.values()].filter((r) => causeMech.fields.some((p) => p.test(r.field))) : [];
+  const ampFields = ampMech ? [...latest.values()].filter((r) => ampMech.fields.some((p) => p.test(r.field))) : [];
+  const used = new Set([...causeFields, ...ampFields].map((r) => r.id));
+  const ruled_out = scenario.config_revisions.filter((r) => !used.has(r.id)).map((r) => ({
+    change_id: r.id,
+    reason: Date.parse(effectiveAt(r)) > windowEnd
+      ? "effective after the failure began"
+      : latest.get(`${r.object_kind}/${r.object_name}#${r.field}`) !== r
+        ? "superseded by a later change to the same field"
+        : causeMech ? `${r.field.split(".").pop()} cannot produce ${causeMech.describe}` : "no active mechanism this field can produce",
+  }));
+  const mechanisms = active.map((m) => ({ id: m.id, role: m.role, kind: m.kind, evidence: m.evidence }));
+  const evidence = uniq([...(causeMech?.evidence ?? []), ...errorSpans, ...metric]);
+  const kinds = new Set(evidence.map((e) => e.kind));
+  const base = { mechanisms, amplifiers: ampFields.map((r) => delta(r, ampMech.id)), ruled_out, evidence, blast_radius: { affected: report.indicator.errors, total: report.indicator.valid, unit: "requests" }, prior_remediation: null, repeat_allowed: true, sources_searched: ["git:infra/mesh", "metrics", "logs", "traces"] };
+
+  if (!causeMech) {
+    return { ...base, status: "UNATTRIBUTED", confidence: "unknown", cause: null, gaps: ["no failure mechanism is visible in the logs, traces or flags"], question: "Is there telemetry from the failing upstream for this window?", rollback_target: null };
+  }
+  if (causeMech.kind === "dependency") {
+    const leaf = scenario.trace_spans.find((sp) => causeMech.evidence.some((e) => e.id === sp.id));
+    const upstream = leaf?.service ?? "the upstream";
+    return {
+      ...base, status: "ATTRIBUTED", confidence: kinds.size >= 2 ? "probable" : "possible",
+      cause: { kind: "dependency", object: upstream, mechanism: causeMech.id, scope: upstream, summary: `${upstream} is answering 5xx itself; no configuration change in the lookback can produce that.`, fields: [] },
+      gaps: [], question: null, rollback_target: null,
+    };
+  }
+  if (causeMech.kind === "workload") {
+    const pod = scenario.log_lines.map((l) => { try { return JSON.parse(l.message).pod; } catch { return null; } }).find(Boolean) ?? "a payments-api replica";
+    return {
+      ...base, status: "ATTRIBUTED", confidence: kinds.size >= 2 ? "established" : "probable",
+      cause: { kind: "workload", object: pod, mechanism: causeMech.id, scope: "one replica", summary: `${pod} is crash-looping; the other replicas carry the traffic.`, fields: [] },
+      gaps: [], question: null, rollback_target: null,
+    };
+  }
+  if (!causeFields.length) {
+    return {
+      ...base, status: "NEEDS_REVIEW", confidence: "possible", cause: null,
+      gaps: [`${causeMech.id} is active but no change in the lookback touches a field that can produce it`],
+      question: "Was this object changed outside Git (kubectl, a controller) before the failure began?", rollback_target: null,
+    };
+  }
+  const head = causeFields[causeFields.length - 1];
+  const object = `${head.object_kind}/${head.object_name}`;
+  const zero = causeFields.find((r) => r.previous_value === "0" || r.previous_value === null);
+  return {
+    ...base, status: "ATTRIBUTED", confidence: kinds.size >= 3 ? "established" : kinds.size === 2 ? "probable" : "possible",
+    cause: {
+      kind: "configuration", object, mechanism: causeMech.id, scope: head.object_name,
+      summary: `${causeFields.map((r) => `${r.field.split(".").pop()} ${r.previous_value} → ${r.current_value}`).join(", ")} on ${object} produces ${causeMech.describe}.`,
+      fields: causeFields.map((r) => delta(r, causeMech.id)),
+    },
+    gaps: [], question: null,
+    rollback_target: zero ? { valid: false, reasons: [`the previous value of ${zero.field.split(".").pop()} is ${zero.previous_value ?? "unknown"}, which is not a working limit`] } : { valid: true, reasons: [] },
+  };
+}
+
+function mockProposal(attribution, datasetId) {
+  if (attribution.status === "NO_FAILURE") return null;
+  const c = attribution.cause;
+  const base = { adapter: "rules-baseline", available: true, failure: null, violations: [], note: "A proposal only: a person approves the exact revision before anything is written." };
+  const amp = attribution.amplifiers[0];
+  if (c && !c.fields.length && amp) {
+    return {
+      ...base, accepted: true,
+      plan: {
+        ladder_level: "mitigate", action: "revert_field", target: amp.object, field: amp.field, to_value: amp.previous_value, additional_changes: [],
+        evidence: attribution.evidence.map((e) => e.id).slice(0, 5),
+        rationale: `${c.object} is failing on its own; restoring ${amp.field.split(".").pop()} to ${amp.previous_value} stops retries multiplying its load while the owning team recovers it.`,
+        idempotency_key: `${datasetId}:${amp.change_id}:revert`,
+      },
+    };
+  }
+  if (!c || !c.fields.length || attribution.rollback_target?.valid === false) {
+    return { ...base, accepted: true, plan: c ? { ladder_level: "escalate", action: "page_owner", target: c.object, field: null, to_value: null, additional_changes: [], evidence: attribution.evidence.map((e) => e.id).slice(0, 4), rationale: "No safe configuration rollback; hand to the owning team.", idempotency_key: `${datasetId}:escalate` } : null };
+  }
+  const [first, ...rest] = c.fields;
+  return {
+    ...base, accepted: true,
+    plan: {
+      ladder_level: "roll-back", action: "revert_field", target: c.object, field: first.field, to_value: first.previous_value,
+      additional_changes: rest.map((d) => `${d.field} → ${d.previous_value}`),
+      evidence: attribution.evidence.map((e) => e.id).slice(0, 5),
+      rationale: `Restore the values in force before ${first.change_id}; ${c.mechanism.replaceAll("_", " ")} stops when the limit is restored.`,
+      idempotency_key: `${datasetId}:${first.change_id}:revert`,
+    },
+  };
+}
+
 export function datasetDiagnosis(group, name) {
   const report = datasetSlo(group, name, new URLSearchParams());
   const scenario = DATA.scenarios.find((s) => `corrected/scenario-${s.id}` === `${group}/${name}`);
@@ -450,22 +593,7 @@ export function datasetDiagnosis(group, name) {
   const failedRate = attempts ? failed / attempts : null;
   const perFailed = failedFirst ? (failedFirst + retries) / failedFirst : null;
   const load = first ? attempts / first : null;
-  const attribution = {
-    status: report.raw.errors === 0 ? "NO_FAILURE" : "UNATTRIBUTED",
-    confidence: "unknown",
-    cause: null,
-    mechanisms: [],
-    amplifiers: [],
-    ruled_out: [],
-    evidence: [],
-    gaps: report.raw.errors === 0 ? [] : ["the dev stub does not run the attribution engine; run the backend for attribution"],
-    question: null,
-    blast_radius: null,
-    prior_remediation: null,
-    rollback_target: null,
-    repeat_allowed: true,
-    sources_searched: [],
-  };
+  const attribution = mockAttribution(scenario, report.dataset_id, report);
   const alert = report.ladder.alert;
   return {
     dataset_id: report.dataset_id,
@@ -482,6 +610,6 @@ export function datasetDiagnosis(group, name) {
       load_amplification_text: times(load),
       counters: { attempts, failed_attempts: failed, first_attempts: first, failed_first_attempts: failedFirst, retries },
     },
-    proposal: null,
+    proposal: mockProposal(attribution, report.dataset_id),
   };
 }
