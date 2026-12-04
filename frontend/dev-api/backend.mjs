@@ -17,6 +17,11 @@ const BURN_STATUS_TEXT = {
   no_requests: "undefined: no requests in the window",
   no_budget: "undefined: an objective of 100% leaves no error budget",
 };
+const ALERT_TEXT = {
+  page: "Page: a tier whose action is page is firing",
+  ticket: "Ticket: tiers are firing, none of them pages. Recorded, nobody is paged",
+  none: "No tier is firing",
+};
 const HISTORY_TEXT = {
   observed: "the rate of the telemetry that exists stands for the whole window",
   clean_prior: "the part of the window with no telemetry is taken as error-free at the same traffic",
@@ -51,6 +56,15 @@ function isoAt(ms, offset = "+06:00") {
   const [h, m] = offset.slice(1).split(":").map(Number);
   const local = new Date(ms + sign * (h * 60 + m) * MIN).toISOString().slice(0, 19);
   return `${local}${offset}`;
+}
+
+/** backend/core/slo/engine.py alert_of: only a firing tier whose action is "page" pages. */
+function alertOf(tiers) {
+  const page = tiers.filter((t) => t.state === "firing" && t.action === "page").map((t) => t.tier);
+  const ticket = tiers.filter((t) => t.state === "firing" && t.action !== "page").map((t) => t.tier);
+  const undecided = tiers.filter((t) => t.state === "no_data" || t.state === "undefined").map((t) => t.tier);
+  const route = page.length ? "page" : ticket.length ? "ticket" : "none";
+  return { route, page_tiers: page, ticket_tiers: ticket, undecided_tiers: undecided, text: ALERT_TEXT[route] };
 }
 
 export function datasets() {
@@ -226,6 +240,7 @@ export function datasetSlo(group, name, params) {
       long_window_history: POLICY.long_window_history,
       long_window_history_text: HISTORY_TEXT[POLICY.long_window_history],
       firing: tiers.filter((t) => t.state === "firing").map((t) => t.tier),
+      alert: alertOf(tiers),
       tiers,
     },
     timeline,

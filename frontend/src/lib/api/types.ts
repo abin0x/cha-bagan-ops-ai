@@ -879,6 +879,8 @@ export interface BackendSlo {
     long_window_history: "observed" | "clean_prior";
     long_window_history_text: string;
     firing: number[];
+    /** Added by the backend in “Page on tier 1 only”; optional for older backends. */
+    alert?: { route: "page" | "ticket" | "none"; page_tiers: number[]; ticket_tiers: number[]; undecided_tiers: number[]; text: string };
     tiers: { tier: number; factor: number | null; factor_text: string; action: string; state: "firing" | "quiet" | "no_data" | "undefined"; long: BackendWindow; short: BackendWindow }[];
   };
   timeline: { start: string; label: string; valid: number; errors: number; excluded: number; error_rate: number | null; error_rate_text: string; burn: BackendBurn }[];

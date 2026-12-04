@@ -39,13 +39,19 @@ test("SLO backend engine: Django contract, what-if objective and as-of re-evalua
   await expect(page.getByTestId("backend-indicator")).toContainText("14.2%");
   await expect(page.getByTestId("backend-burn")).toHaveText("142×");
   await expect(page.getByTestId("backend-firing")).toHaveText("4 of 4");
-  await expect(page.getByTestId("backend-decision")).toContainText("Page: tier 1, 2, 3, 4 firing");
+  await expect(page.getByTestId("backend-decision")).toContainText("Page · tier 1");
+  await expect(page.getByTestId("backend-decision")).toHaveAttribute("data-route", "page");
+  await expect(page.getByTestId("backend-ladder").locator('tr[data-tier="2"]')).toContainText("ticket");
 
   await page.getByTestId("backend-dataset").selectOption("corrected/scenario-B");
   await page.getByTestId("backend-apply").click();
   await expect(page).toHaveURL(/dataset=corrected%2Fscenario-B/);
   await expect(page.getByTestId("backend-removed-canary-route")).toContainText("4,242");
   await expect(page.getByTestId("backend-decision")).toContainText("No tier firing");
+
+  await page.goto("/slo?dataset=corrected/scenario-C");
+  await expect(page.getByTestId("backend-decision")).toHaveAttribute("data-route", "ticket");
+  await expect(page.getByTestId("backend-decision")).toContainText("nobody is paged");
 
   await page.goto("/slo?dataset=corrected/scenario-A&objective=0.99");
   await expect(page.getByTestId("backend-objective-text")).toHaveText("99%");

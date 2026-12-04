@@ -28,7 +28,9 @@ export function BackendSloView({ r, datasets, objectiveInput, asOfInput }: { r: 
     groups.set(set, [...(groups.get(set) ?? []), id]);
   }
   const firing = r.ladder.firing;
-  const page = firing.length > 0;
+  // Older backends had no alert block: any firing tier then meant a page.
+  const alert = r.ladder.alert ?? { route: firing.length ? "page" : "none", page_tiers: firing, ticket_tiers: [], undecided_tiers: [], text: firing.length ? "Page" : "No tier is firing" };
+  const route = alert.route;
   const tiersTotal = r.ladder.tiers.length;
   const budget = r.objective === null ? null : 1 - r.objective;
   const whatIf = objectiveInput !== "" || asOfInput !== "";
@@ -105,10 +107,26 @@ export function BackendSloView({ r, datasets, objectiveInput, asOfInput }: { r: 
         </section>
       </div>
 
-      <div className={`${styles.decision} ${page ? styles.decisionPage : ""}`} role="status" data-testid="backend-decision">
-        <Icon name={page ? "alert" : "check"} size={16} />
+      <div
+        className={`${styles.decision} ${route === "page" ? styles.decisionPage : route === "ticket" ? styles.decisionTicket : ""}`}
+        role="status"
+        data-route={route}
+        data-testid="backend-decision"
+      >
+        <Icon name={route === "none" ? "check" : "alert"} size={16} />
         <span>
-          <strong>{page ? `Page: tier ${firing.join(", ")} firing` : "No tier firing"}</strong> · long windows read as “{r.ladder.long_window_history_text}” (comparator {r.ladder.comparison})
+          <strong>
+            {route === "page"
+              ? `Page · tier ${alert.page_tiers.join(", ")}`
+              : route === "ticket"
+                ? `Ticket · tier ${alert.ticket_tiers.join(", ")} (nobody is paged)`
+                : "No tier firing"}
+          </strong>
+          {route === "page" && alert.ticket_tiers.length ? ` · ticket also for tier ${alert.ticket_tiers.join(", ")}` : ""}
+          {alert.undecided_tiers.length ? ` · undecided: tier ${alert.undecided_tiers.join(", ")}` : ""}
+          <span className={styles.basis}>
+            {alert.text}. Long windows read as “{r.ladder.long_window_history_text}” (comparator {r.ladder.comparison}).
+          </span>
         </span>
       </div>
 
@@ -183,7 +201,9 @@ export function BackendSloView({ r, datasets, objectiveInput, asOfInput }: { r: 
                         {st.label}
                       </span>
                     </td>
-                    <td className="small">{t.action}</td>
+                    <td>
+                      <span className={`tag ${t.action === "page" ? "tag-red" : "tag-amber"}`}>{t.action}</span>
+                    </td>
                   </tr>
                 );
               })}
