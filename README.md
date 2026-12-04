@@ -66,9 +66,9 @@ Open http://localhost:8080/ for the indicator page: pick a dataset and see the u
 
 ### Changing the SLO
 
-Edit `config/slo.yaml` (objective, exclusion rules, ladder tiers, `tier_comparison`, `long_window_history`) and reload the page. The stored telemetry is evaluated again under the new values; nothing is ingested again, no code changes and no restart is needed. The file is mounted into the containers.
+Edit `backend/config/slo.yaml` (objective, exclusion rules, ladder tiers, `tier_comparison`, `long_window_history`) and reload the page. The stored telemetry is evaluated again under the new values; nothing is ingested again, no code changes and no restart is needed. The file is mounted into the containers.
 
-`config/ports.yaml` chooses the adapter behind each port. After changing it, run `docker compose restart api1 api2 worker`.
+`backend/config/ports.yaml` chooses the adapter behind each port. After changing it, run `docker compose restart api1 api2 worker`.
 
 Stop with `docker compose down`. Add `-v` to delete the database volume as well.
 
@@ -84,9 +84,10 @@ Inside the container, with the stack running:
 docker compose run --rm --no-deps api1 pytest -q
 ```
 
-From the host (Python 3.12), against the PostgreSQL started by compose. The settings read the same `.env` file, so no extra variables are needed.
+From the host (Python 3.12), against the PostgreSQL started by compose. The settings read the same `.env` file at the repository root, so no extra variables are needed.
 
 ```bash
+cd backend
 python -m venv .venv
 .venv/Scripts/pip install -r requirements-dev.txt    # .venv/bin/pip on Linux and macOS
 .venv/Scripts/python -m pytest -q
@@ -94,7 +95,7 @@ python -m venv .venv
 
 Add `-m "not slow"` to skip the test that regenerates the fixtures with another seed.
 
-The architecture test (`tests/architecture/`) fails if anything under `core/` imports a framework, a driver or an adapter, or uses a dynamic import.
+The architecture test (`backend/tests/architecture/`) fails if anything under `backend/core/` imports a framework, a driver or an adapter, or uses a dynamic import.
 
 ### Killing an instance
 
@@ -126,6 +127,8 @@ These are choices the challenge statement leaves open. Each is a configuration v
 
 | Path | Content |
 |---|---|
+| `frontend/` | Next.js operator console (see `frontend/README.md`) |
+| `backend/` | Django API, worker, domain core, fixtures and tests (paths below are inside it) |
 | `core/` | Domain records and port interfaces. Standard library only |
 | `adapters/` | Implementations of the ports (clock, event store, fixture telemetry, configuration) |
 | `entrypoints/` | The HTTP API and the worker process |
@@ -149,6 +152,7 @@ The telemetry fixtures and three scripts come unchanged from the official challe
 Check them, or regenerate with another seed (Python 3.10+, standard library only):
 
 ```bash
+cd backend
 python tools/check_fixtures.py
 python tools/check_cases.py
 python tools/make_fixtures.py --seed 7 --out var/fixtures-seed7

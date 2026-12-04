@@ -3,15 +3,15 @@
 # Operator entry point: http://localhost:8080   HAProxy status page: http://localhost:8404
 
 x-app: &app
-  build: .
+  build: ./backend
   image: cha-bagan-ops:local
   env_file: .env
   environment: &app-env
     DB_HOST: postgres
     DB_PORT: "5432"
   volumes:
-    - ./config/slo.yaml:/app/config/slo.yaml:ro      # edit the policy without rebuilding
-    - ./config/ports.yaml:/app/config/ports.yaml:ro  # swap an adapter, then restart
+    - ./backend/config/slo.yaml:/app/config/slo.yaml:ro      # edit the policy without rebuilding
+    - ./backend/config/ports.yaml:/app/config/ports.yaml:ro  # swap an adapter, then restart
   restart: unless-stopped
 
 services:

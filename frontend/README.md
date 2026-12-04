@@ -46,7 +46,7 @@ Key behaviours: server-rendered first view with `no-store` reads; one 5 s refres
 
 ## Suggested API and organiser data
 
-The console follows [pset_final/docs/API.md](https://github.com/LotifurShabbir/pset_final/blob/main/docs/API.md); see [docs/API_MAPPING.md](docs/API_MAPPING.md). The dev stub serves it from the organiser fixtures (`dev-api/data/fixtures.json`, built from this repo with `node dev-api/tools/ingest.mjs ..`) and config files mirroring `starter/config/*.example.yaml`.
+The console follows [pset_final/docs/API.md](https://github.com/LotifurShabbir/pset_final/blob/main/docs/API.md); see [docs/API_MAPPING.md](docs/API_MAPPING.md). The dev stub serves it from the organiser fixtures (`dev-api/data/fixtures.json`, built from this repo with `node dev-api/tools/ingest.mjs ../backend`) and config files mirroring `starter/config/*.example.yaml`.
 
 | Screen | What a judge can check |
 |---|---|

@@ -7,7 +7,9 @@ from config.env import load_env_file, required
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-load_env_file(Path(os.environ.get("ENV_FILE", BASE_DIR / ".env")))
+# On the host, .env sits at the repository root (beside docker-compose.yml) or in backend/.
+_ENV_DEFAULT = BASE_DIR / ".env" if (BASE_DIR / ".env").is_file() else BASE_DIR.parent / ".env"
+load_env_file(Path(os.environ.get("ENV_FILE", _ENV_DEFAULT)))
 
 SECRET_KEY = required("DJANGO_SECRET_KEY")
 DEBUG = os.environ.get("DJANGO_DEBUG", "0") == "1"
