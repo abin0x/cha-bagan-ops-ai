@@ -1,0 +1,19 @@
+.compareForm { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.compareForm .field { min-width: 260px; }
+.scrubber { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
+.scrubber input[type="range"] { flex: 1; min-width: 160px; accent-color: var(--accent); }
+.compareHead { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-4); }
+@media (max-width: 900px) { .compareHead { grid-template-columns: 1fr; } }
+.verdict dl { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.verdict dl > div { display: grid; grid-template-columns: 170px 1fr; gap: 8px; font-size: var(--fs-sm); }
+.verdict dt { color: var(--ink-3); }
+.verdict dd { margin: 0; }
+.verdict { border-radius: var(--r-md); padding: 10px 12px; border: 1px solid var(--line); }
+.verdictOk { border-left: 4px solid var(--accent); }
+.verdictBad { border-left: 4px solid var(--red-ink); }
+.cOk { color: var(--ok-ink); background: var(--ok-bg); }
+.cBad { color: var(--red-ink); background: var(--red-bg); }
+.cGap { color: var(--unknown-ink); background: repeating-linear-gradient(45deg, var(--unknown-bg) 0 6px, var(--surface-3) 6px 12px); font-style: italic; }
+.syncRow th, .syncRow td { border-top: 2px solid var(--ink-2); }
+.bar { display: inline-block; width: 90px; height: 8px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 2px; vertical-align: middle; overflow: hidden; }
+.bar span { display: block; height: 100%; background: var(--ink-3); }
