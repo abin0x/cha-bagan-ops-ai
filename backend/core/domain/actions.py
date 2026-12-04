@@ -1,4 +1,5 @@
-"""Commands sent through the Remediation and Reasoning ports, and their results."""
+"""Commands sent through the Remediation and Notification ports, and their results.
+The Reasoning port has its own records in core/reasoning/contract.py."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -27,23 +28,6 @@ class ActionResult:
     before: Optional[Mapping[str, Any]]
     after: Optional[Mapping[str, Any]]
     detail: str = ""
-
-
-@dataclass(frozen=True)
-class ReasoningRequest:
-    task: str
-    context: Mapping[str, Any]
-
-
-@dataclass(frozen=True)
-class ReasoningOutput:
-    """Raw text from a reasoning adapter. It is untrusted until the guardrails accept it."""
-
-    adapter: str
-    available: bool
-    raw: str
-    tokens_used: int = 0
-    failure: str = ""
 
 
 @dataclass(frozen=True)

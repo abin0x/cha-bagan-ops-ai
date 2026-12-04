@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from core.domain.actions import ReasoningOutput, ReasoningRequest
+from core.reasoning.contract import ReasoningOutput, ReasoningRequest
 
 
 class Reasoning(Protocol):
