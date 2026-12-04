@@ -9,7 +9,7 @@
 .verdict dt { color: var(--ink-3); }
 .verdict dd { margin: 0; }
 .verdict { border-radius: var(--r-md); padding: 10px 12px; border: 1px solid var(--line); }
-.verdictOk { border-left: 4px solid var(--accent); }
+.verdictOk { border-left: 4px solid var(--ok-ink); }
 .verdictBad { border-left: 4px solid var(--red-ink); }
 .cOk { color: var(--ok-ink); background: var(--ok-bg); }
 .cBad { color: var(--red-ink); background: var(--red-bg); }

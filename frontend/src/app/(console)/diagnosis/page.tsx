@@ -32,7 +32,7 @@ export default async function DiagnosisPage({ searchParams }: { searchParams: Pr
     <div className="stack" data-testid="diagnosis-page">
       <PageHeader
         title="Diagnosis"
-        description="Severity, attribution with its evidence, retry amplification and the agent's proposal."
+        description="How bad it is, and what likely caused it."
         endpoints={["GET /api/datasets/{set}/{name}/diagnosis"]}
       />
       <DatasetPicker action="/diagnosis" choice={choice} />
@@ -142,7 +142,7 @@ function DiagnosisBody({ d }: { d: BackendDiagnosis }) {
         </section>
       </div>
 
-      <Card title="Retry amplification" subtitle="Three separate numbers, each from the counters shown; none stands in for another." testId="diag-amplification">
+      <Card title="Retry amplification" subtitle="How much retries multiplied the load." testId="diag-amplification">
         <div className={ui.grid3}>
           <div className={ui.metric}>
             <span className={ui.metricLabel}>Failed-attempt rate</span>
@@ -295,7 +295,7 @@ function DiagnosisBody({ d }: { d: BackendDiagnosis }) {
         </div>
       </Card>
 
-      <Card title="Reasoning proposal" subtitle="What the reasoning adapter proposed and whether the output check accepted it. A proposal only." testId="diag-proposal">
+      <Card title="Reasoning proposal" subtitle="What the model proposed. Nothing runs without approval." testId="diag-proposal">
         {!d.proposal ? (
           <p className="small muted" data-testid="proposal-none">
             No proposal: the backend asks the adapter only when there is a failure with evidence.

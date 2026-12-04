@@ -81,7 +81,7 @@ export function AgentConsole({ a }: { a: AgentView }) {
         </div>
       ) : null}
 
-      <Card title="Reasoning adapter" subtitle="Swappable by configuration. If the model is unavailable, inputs are preserved and the incident routes to manual review." testId="agent-adapters">
+      <Card title="Reasoning adapter" subtitle="If the model is down, the incident goes to manual review." testId="agent-adapters">
         <div className={styles.adapters} role="radiogroup" aria-label="Reasoning adapter">
           {a.adapters.map((ad) => (
             <button
@@ -184,7 +184,7 @@ export function AgentConsole({ a }: { a: AgentView }) {
 
         <Card
           title="Fault replay: scenario R"
-          subtitle="Replays fixtures/agentic/llm-faults.json through the guardrail layers. Each faulty model output must be rejected by the expected layer; none is ever executed."
+          subtitle="Feeds known-bad model outputs through the guards. Each must be rejected."
           testId="fault-replay"
           actions={
             <button type="button" className="btn btn-primary btn-sm" onClick={runReplay} disabled={replaying} data-testid="run-fault-replay">

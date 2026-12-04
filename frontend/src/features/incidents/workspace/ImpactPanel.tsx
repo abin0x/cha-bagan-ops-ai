@@ -170,8 +170,9 @@ export function ImpactPanel({ impact }: { impact: Impact }) {
 
         <ImpactTrend impact={impact} />
 
-        <div>
-          <h3 className={styles.h3}>Burn-rate tiers (both windows must qualify, comparator ≥)</h3>
+        <details className={styles.more}>
+          <summary>Burn rate details</summary>
+          <h3 className={styles.h3}>Burn-rate tiers (both windows must qualify)</h3>
           <div className="table-wrap">
             <table className="table" data-testid="burn-tiers">
               <thead>
@@ -204,12 +205,10 @@ export function ImpactPanel({ impact }: { impact: Impact }) {
               </tbody>
             </table>
           </div>
-        </div>
 
         {impact.objective_preview.length ? (
           <div data-testid="objective-preview">
-            <h3 className={styles.h3}>Objective preview (read-only, same observations)</h3>
-            <p className="xs muted">Counts stay fixed; only the allowance and burn change. Changing the policy is a separate authorized command.</p>
+            <h3 className={styles.h3}>What if the objective were different?</h3>
             <table className="table">
               <thead>
                 <tr>
@@ -234,6 +233,7 @@ export function ImpactPanel({ impact }: { impact: Impact }) {
             </table>
           </div>
         ) : null}
+        </details>
 
         <dl className={styles.kv} data-testid="budget">
           <div>

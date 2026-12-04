@@ -16,7 +16,7 @@ export default async function IncidentsPage({ searchParams }: { searchParams: SP
   const list = await listIncidents();
   return (
     <div className="stack">
-      <PageHeader title="Incidents" description="Open incidents ranked by customer impact, with the next decision each one is waiting on." endpoints={["GET /incidents"]} />
+      <PageHeader title="Incidents" description="Worst customer impact first, with the decision each one needs." endpoints={["GET /incidents"]} />
       {list.ok ? (
         <Suspense>
           <IncidentQueue list={list.data} status={parseStatus(sp.status)} q={one(sp.q)} service={one(sp.service)} />

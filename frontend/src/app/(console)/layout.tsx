@@ -4,6 +4,7 @@ import { CommandPalette } from "@/components/layout/CommandPalette";
 import { KillSwitch } from "@/components/layout/KillSwitch";
 import { NavLinks, PageContext } from "@/components/layout/NavLinks";
 import { SessionGate, SessionSwitcher } from "@/components/layout/SessionControls";
+import { SidebarToggle } from "@/components/layout/SidebarToggle";
 import { ThemeToggle, type ThemePref } from "@/components/layout/ThemeToggle";
 import { ReadFailure } from "@/components/feedback/StateMessage";
 import { Icon } from "@/components/ui/Icon";
@@ -16,8 +17,10 @@ import styles from "@/components/layout/shell.module.css";
 export const dynamic = "force-dynamic";
 
 export default async function ConsoleLayout({ children }: { children: React.ReactNode }) {
-  const raw = (await cookies()).get("cb_theme")?.value;
+  const jar = await cookies();
+  const raw = jar.get("cb_theme")?.value;
   const theme: ThemePref = raw === "light" || raw === "dark" ? raw : "system";
+  const collapsed = jar.get("cb_sidebar")?.value === "collapsed";
   const session = await getSession();
   const needsSession = !session.ok && session.kind === "denied";
   // The backend does not serve sessions yet: run read-only, every page states what is not served.
@@ -28,35 +31,28 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
   return (
     <>
       <a href="#main" className="skip-link">Skip to content</a>
-      <div className={styles.app}>
+      <div className={styles.app} data-sidebar={collapsed ? "collapsed" : "open"}>
         <aside className={styles.sidebar} aria-label="Console">
-          <Link href="/overview" className={styles.brand}>
-            <span className={styles.logo} aria-hidden="true"><Icon name="leaf" size={18} /></span>
+          <Link href="/overview" className={styles.brand} title={SITE.name}>
+            <span className={styles.logo} aria-hidden="true"><Icon name="leaf" size={16} /></span>
             <span className={styles.brandText}>
               <strong>{SITE.name}</strong>
-              <span>{SITE.product}</span>
+              <span>{SITE.organisation} · {SITE.environment}</span>
             </span>
           </Link>
-          <div className={styles.workspace}>
-            <Icon name="building" size={14} />
-            <span>{SITE.organisation}</span>
-            <span className={styles.envPill}>{SITE.environment}</span>
-          </div>
           <CommandPalette />
           {session.ok || readOnly ? <NavLinks /> : null}
-          <div className={styles.sideFoot}>
+          <div className={styles.sideFoot} title={readOnly ? "Read-only: the backend does not serve sessions yet" : "Connected to the API"}>
             <span className={`${styles.envDot} ${readOnly ? styles.envDotAmber : ""}`} aria-hidden="true" />
-            <span>
-              <strong>{readOnly ? "Backend · read-only" : "All systems operational"}</strong>
-              <span>{readOnly ? "Sessions not served yet" : "Demo environment"}</span>
-            </span>
+            <span className={styles.sideFootText}>{readOnly ? "Read-only" : "Connected"}</span>
           </div>
         </aside>
         <div className={styles.column}>
           <header className={styles.header}>
+            <SidebarToggle initial={collapsed} />
             <PageContext />
             <div className={styles.right}>
-              <span className={styles.live} title="Pages refresh from the API as incidents change">
+              <span className={styles.live} title="Pages refresh as incidents change">
                 <span className={styles.liveDot} aria-hidden="true" />
                 Live
               </span>
@@ -68,7 +64,7 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
                 </>
               ) : readOnly ? (
                 <span className="tag tag-neutral" data-testid="read-only" title="The backend does not serve GET /session yet, so no command can be sent.">
-                  Read-only · no operator session
+                  Read-only
                 </span>
               ) : null}
             </div>
@@ -76,7 +72,7 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
           {session.ok && session.data.kill_switch.enabled ? (
             <div className={styles.banner} role="status" data-testid="kill-banner">
               <Icon name="stop" />
-              Global stop active: all agent writes stopped, every incident at L0.
+              Global stop: all agent writes are stopped, every incident at L0.
               {session.data.kill_switch.changed_by ? (
                 <span style={{ fontWeight: 400 }}>
                   Set by {session.data.kill_switch.changed_by.name} at <Time iso={session.data.kill_switch.changed_at} tz />.
@@ -88,7 +84,7 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
             {!session.ok && !readOnly ? (
               <ReadFailure result={session} what="operator session">
                 <p className="small" style={{ marginTop: 6 }}>
-                  The console needs the API to establish who you are. Nothing below is shown until it answers.
+                  The console needs the API to know who you are.
                 </p>
               </ReadFailure>
             ) : (

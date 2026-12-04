@@ -14,6 +14,7 @@ import { FindingsPanel } from "./FindingsPanel";
 import { AlertLinks, HistoryPanel } from "./HistoryPanel";
 import { ImpactPanel } from "./ImpactPanel";
 import { VerificationPanel } from "./VerificationPanel";
+import { WorkflowSteps } from "./WorkflowSteps";
 import styles from "./workspace.module.css";
 
 const POLL_MS = 5000;
@@ -156,7 +157,7 @@ export function IncidentWorkspace({
           <div className={styles.headerMain}>
             <p className="mono small muted">
               {d.id}
-              {d.case_label ? ` · scenario ${d.case_label}` : ""} · {d.environment}
+              {d.case_label ? ` · scenario ${d.case_label}` : ""} · {d.environment} · clock <Time iso={d.scenario_clock} withDate tz />
             </p>
             <h1 className={styles.title}>{d.title}</h1>
             <p className="small">
@@ -176,7 +177,6 @@ export function IncidentWorkspace({
             <div><dt>Attribution</dt><dd><AttributionTag attribution={d.attribution} /></dd></div>
             <div><dt>Owner</dt><dd>{d.owner?.name ?? <span className="unknown">unassigned</span>}</dd></div>
             <div><dt>Last observation</dt><dd><Time iso={d.last_observation_at} tz /></dd></div>
-            <div><dt>Scenario clock</dt><dd><Time iso={d.scenario_clock} withDate tz /></dd></div>
             <div><dt>Source</dt><dd><SourceBadge profile={d.source_profile} /></dd></div>
             <div>
               <dt>{readOnly ? "Mode" : "Freshness"}</dt>
@@ -194,6 +194,8 @@ export function IncidentWorkspace({
             </div>
           </dl>
         </header>
+
+        <WorkflowSteps lifecycle={d.lifecycle} attribution={d.attribution} next={d.next_decision || null} />
 
         <div className={styles.grid}>
           <div className={styles.areaImpact}>

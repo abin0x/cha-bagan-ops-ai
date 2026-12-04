@@ -12,7 +12,7 @@ export default async function AgentPage() {
     <div className="stack" data-testid="agent-page">
       <PageHeader
         title="Agent & guardrails"
-        description="Reasoning adapter, autonomy per action, tool allowlist and budgets. Each guard layer is proven by fault replay."
+        description="What the agent may do on its own, and the guards that stop it."
         endpoints={["GET /agent", "PUT /agent", "POST /agent/fault-replay"]}
       />
       <a href="/operator" className="btn">Open Investigator findings and recovery proposals</a>

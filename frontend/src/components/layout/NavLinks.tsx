@@ -18,7 +18,7 @@ export function NavLinks() {
               const active = isActive(pathname, l.href);
               return (
                 <li key={l.href}>
-                  <Link href={l.href} aria-current={active ? "page" : undefined} className={active ? styles.active : undefined}>
+                  <Link href={l.href} aria-current={active ? "page" : undefined} className={active ? styles.active : undefined} data-tip={l.label}>
                     <Icon name={l.icon} size={16} />
                     <span>{l.label}</span>
                   </Link>

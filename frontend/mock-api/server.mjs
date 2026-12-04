@@ -847,7 +847,7 @@ const server = http.createServer(async (req, res) => {
     if (path === "/session" && method === "GET") {
       return send(res, 200, {
         actor: s.actor, role: s.role, role_label: s.label, scope: s.scope, demo: true,
-        kill_switch: { enabled: killSwitch.enabled, allowed: s.role === "platform", reason: s.role === "platform" ? undefined : "Only a platform engineer operates the kill switch.", changed_by: killSwitch.changed_by, changed_at: killSwitch.changed_at },
+        kill_switch: { enabled: killSwitch.enabled, allowed: s.role === "sre", reason: s.role === "sre" ? undefined : "Only the on-call SRE operates the kill switch.", changed_by: killSwitch.changed_by, changed_at: killSwitch.changed_at },
       });
     }
     if (path === "/session" && method === "DELETE") {
@@ -892,7 +892,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (path === "/control/kill-switch" && method === "POST") {
-      if (s.role !== "platform") return problem(res, 403, "forbidden", "Only a platform engineer operates the kill switch.");
+      if (s.role !== "sre") return problem(res, 403, "forbidden", "Automation controls require a named SRE.");
       const body = await readBody(req);
       if (!body || typeof body.enabled !== "boolean" || !body.rationale) return problem(res, 422, "invalid", "enabled and rationale are required.");
       killSwitch.enabled = body.enabled;

@@ -14,7 +14,7 @@ export default async function PlatformHealthPage() {
     <div className="stack">
       <PageHeader
         title="Platform health"
-        description="The commander's own health, kept separate from the payment journey it watches."
+        description="Is the console itself healthy?"
         endpoints={["GET /healthz", "GET /readyz", "GET /status"]}
       />
       <AutoRefresh />

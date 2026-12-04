@@ -27,7 +27,7 @@ export default async function ServicesPage({ searchParams }: { searchParams: Pro
     <div className="stack" data-testid="services-page">
       <PageHeader
         title="Services"
-        description="Owning teams, the edge request path and the declared emergency pattern."
+        description="Who owns what, and how a payment flows."
         endpoints={["GET /services?dataset={id}"]}
       />
       <DatasetPicker action="/services" choice={choice} />
