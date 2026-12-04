@@ -205,9 +205,12 @@ def test_a_stream_with_no_lifecycle_record_or_a_forged_step_does_not_rebuild():
 # --- the flow assigns its state in one place --------------------------------------
 
 def trees():
+    """The code that can reach an incident row: the persistence package and whatever imports it."""
     for folder in ("adapters", "entrypoints"):
         for path in sorted((BACKEND / folder).rglob("*.py")):
-            yield path, ast.parse(path.read_text(encoding="utf-8"))
+            text = path.read_text(encoding="utf-8")
+            if "persistence" in path.parts or "adapters.persistence" in text:
+                yield path, ast.parse(text)
 
 
 def enclosing_functions(tree):

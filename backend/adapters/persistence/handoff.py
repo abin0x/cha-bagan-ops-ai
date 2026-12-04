@@ -313,12 +313,12 @@ def review(incident_id, *, actor, role, services, decision, finding_revision, ev
         if decision == "decline":
             change_phase(incident, "NEEDS_REVIEW", reason=rationale)
         elif rules or manual:
-            change_phase(incident, "REVIEWED", reason=rationale)
+            change_phase(incident, "REVIEWED")
         else:
             ReasoningJob.objects.create(
                 incident=incident, task="planner", input_revision=incident.finding_revision, priority=incident.priority
             )
-            change_phase(incident, "PLANNING", reason=rationale)
+            change_phase(incident, "PLANNING")
         incident.save(update_fields=["finding", "finding_revision", "review", "state", "priority", "proposal"])
         receipt.incident = incident
         review_event = {
