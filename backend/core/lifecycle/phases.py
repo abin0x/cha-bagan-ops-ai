@@ -25,7 +25,7 @@ S, T = Status, Trigger
 PHASES: Mapping[str, Optional[Status]] = {
     "INVESTIGATING": S.ATTRIBUTING,        # the investigator is reading the evidence
     "AWAITING_REVIEW": S.ATTRIBUTED,       # a cause is named; a reviewer has not confirmed it
-    "REVIEWED": S.ATTRIBUTED,              # confirmed by a reviewer; this run has no planner
+    "REVIEWED": S.ATTRIBUTED,              # confirmed by a reviewer in a run that does not plan
     "NEEDS_REVIEW": S.NEEDS_REVIEW,
     "DEGRADED": S.NEEDS_REVIEW,            # reasoning failed; the evidence waits for a person
     "PLANNING": S.PLANNING,
@@ -66,6 +66,7 @@ MOVES: Dict[Tuple[Optional[str], str], Tuple[Trigger, ...]] = {
     ("AWAITING_REVIEW", "PLANNING"): (T.START_PLANNING,),
     ("AWAITING_REVIEW", "REVIEWED"): (),
     ("AWAITING_REVIEW", "NEEDS_REVIEW"): (T.REQUEST_REVIEW,),
+    ("REVIEWED", "PLANNING"): (T.START_PLANNING,),   # a finding that rested unplanned is corrected in a rules run
     ("REVIEWED", "NEEDS_REVIEW"): (T.REQUEST_REVIEW,),
     ("NEEDS_REVIEW", "REVIEWED"): _REVIEW_SUPPLIED,
     ("NEEDS_REVIEW", "PLANNING"): _REVIEW_SUPPLIED + (T.START_PLANNING,),

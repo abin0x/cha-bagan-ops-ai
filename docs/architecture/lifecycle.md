@@ -8,10 +8,10 @@ The statement names ten incident statuses. They and the allowed transitions betw
 |---|---|---|
 | `INVESTIGATING` | `ATTRIBUTING` | The investigator (hosted model, rules or fault replay) is reading the evidence. |
 | `AWAITING_REVIEW` | `ATTRIBUTED` | A cause is named with evidence. A reviewer has not confirmed it yet. |
-| `REVIEWED` | `ATTRIBUTED` | A reviewer confirmed or replaced the finding. Rules and manual runs have no planner, so the flow stops here. |
+| `REVIEWED` | `ATTRIBUTED` | A reviewer replaced the finding of a manual run. A manual run has no planner, so the flow stops here. |
 | `NEEDS_REVIEW` | `NEEDS_REVIEW` | The evidence is thin, the reviewer declined, the planner withheld a plan, or the fault replay stopped. |
 | `DEGRADED` | `NEEDS_REVIEW` | Reasoning failed after its retries. The saved evidence waits for a person. |
-| `PLANNING` | `PLANNING` | The planner is working on the reviewed finding. |
+| `PLANNING` | `PLANNING` | The planner (hosted model, or the rules adapter in a rules run) is working on the reviewed finding. |
 | `PROPOSED` | `AWAITING_APPROVAL` | A plan waits for the platform engineer to release it. |
 | `PREPARING_PR` | `EXECUTING` | The released plan is being opened as a pull request. |
 | `AWAITING_H2` | `AWAITING_APPROVAL` | The open pull request waits for approval to merge. |
@@ -27,7 +27,7 @@ The statement names ten incident statuses. They and the allowed transitions betw
 
 - **`NO_INCIDENT` has no status.** The investigation found nothing to attribute, so the record is not an incident. None of the ten statuses says that: `RESOLVED` requires a verified recovery and a closure, and `ESCALATED` means a person was called. The API reports `"status": null` with `"phase": "NO_INCIDENT"`. The lifecycle events of such a record stop at `ATTRIBUTING`, where the investigation left them.
 - **`DETECTED` is never a resting state.** Starting an investigation opens the incident as `DETECTED` and begins attribution in the same event, so no running state maps to it.
-- **`REVIEWED` is a dead end of the running flow, not of the table.** It is `ATTRIBUTED` because planning never starts in rules and manual runs.
+- **`REVIEWED` is a dead end of the running flow, not of the table.** It is `ATTRIBUTED` because planning never starts in a manual run. A rules run plans after its review; a rules finding that was left in `REVIEWED` earlier moves to `PLANNING` on its next correction.
 - **`DEGRADED` in a rules run has no finding to review.** It is still `NEEDS_REVIEW`: a person has to look, but the review route cannot be used for it.
 - **`RECOVERY_HELD` is `ESCALATED` with nothing that resumes it.** The table has `ESCALATED → PLANNING` (resume). The running flow does not use it yet.
 - **The fault replay ends in `NEEDS_REVIEW`**, although its event is called `fault_replay_escalated`. The state was kept as it is.
@@ -44,6 +44,7 @@ Every move the flow makes is declared with the triggers it stands for. A move wi
 | `INVESTIGATING` | `NO_INCIDENT` | none (leaves the lifecycle) |
 | `AWAITING_REVIEW` | `PLANNING` | `start_planning` |
 | `AWAITING_REVIEW` | `REVIEWED` | none |
+| `REVIEWED` | `PLANNING` | `start_planning` |
 | `AWAITING_REVIEW`, `REVIEWED` | `NEEDS_REVIEW` | `request_review` |
 | `NEEDS_REVIEW`, `DEGRADED` | `REVIEWED` | `supply_review`, `attribute_cause` |
 | `NEEDS_REVIEW` | `PLANNING` | `supply_review`, `attribute_cause`, `start_planning` |

@@ -358,13 +358,16 @@ def test_scoped_operator_reviews_dependency_replay_from_the_workspace(provider_w
     platform = signed_in("platform-engineer", "platform")
     blocked = command(platform, url + "/actions", "forbidden-action", plan_revision=1, plan_digest="a" * 64)
     assert blocked.status_code == 409 and blocked.json()["error"] == "target-out-of-scope"
+    assert sre.get(url).json()["state"] == "PLANNING"
     call_command("run_worker", once=True)
     saved = sre.get(url).json()
-    assert saved["state"] == "REVIEWED"
+    assert saved["state"] == "PROPOSED"
     assert saved["review"]["actor"] == "payments-owner" and saved["review"]["decision"] == "confirm"
     assert saved["diagnosis"] == snapshot["diagnosis"]
-    assert saved["proposal"] is None and saved["recovery"] is None
-    assert [job["task"] for job in saved["jobs"]] == ["investigator"]
+    assert saved["proposal"]["action"] == "escalate" and saved["proposal"]["patch"] == []
+    assert saved["proposal"]["review"] == saved["review"] and saved["recovery"] is None
+    assert [job["task"] for job in saved["jobs"]] == ["investigator", "planner"]
+    assert b"Saved rules-based proposal" in owner.get(page).content
     assert not ControlledRecovery.objects.exists() and not provider_wire
 
 

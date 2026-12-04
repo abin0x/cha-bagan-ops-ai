@@ -172,6 +172,18 @@ def test_the_stored_moves_rebuild_through_the_core_reducer():
     assert [event.sequence for event in incident.history] == list(range(1, len(incident.history) + 1))
 
 
+def test_a_reviewed_finding_that_rests_without_a_plan_can_still_be_planned():
+    move = decide("REVIEWED", "PLANNING")
+    assert [step.trigger for step in move.steps] == [Trigger.START_PLANNING] and not move.needs_reason
+    path = [None, "INVESTIGATING", "AWAITING_REVIEW", "REVIEWED", "PLANNING", "PROPOSED"]
+    events = [stored(version, "moved", target, describe(decide(source, target)))
+              for version, (source, target) in enumerate(zip(path, path[1:]), start=1)]
+    incident, phase = replay("INC-SYNTHETIC-6", events)
+    assert (incident.status, phase) == (Status.AWAITING_APPROVAL, "PROPOSED")
+    assert [event.trigger for event in incident.history[1:]] == [
+        "start_attribution", "attribute_cause", "start_planning", "request_approval"]
+
+
 def test_an_escalated_stream_rebuilds_with_its_reason():
     events = [stored(1, "queued", "INVESTIGATING", describe(decide(None, "INVESTIGATING"))),
               stored(2, "found", "AWAITING_REVIEW", describe(decide("INVESTIGATING", "AWAITING_REVIEW"))),
