@@ -19,11 +19,14 @@ exclusions:                   # each rule's removed count, and the indicator wit
     enabled: true
     match: { attempt_number_gt: 1 }
 
-burn_rate_ladder:             # a tier fires only when its long AND its short window reach the factor
+# A tier fires only when its long AND its short window reach the factor.
+# action: page    wakes someone, and is the only thing that can make an incident SEV-1
+#         ticket  a recorded, visible decision; nobody is paged
+burn_rate_ladder:
   - { tier: 1, long: 1h,  short: 5m,  factor: 14.4, action: page }
-  - { tier: 2, long: 6h,  short: 30m, factor: 6,    action: page }
-  - { tier: 3, long: 1d,  short: 2h,  factor: 3,    action: page }
-  - { tier: 4, long: 3d,  short: 6h,  factor: 1,    action: page }
+  - { tier: 2, long: 6h,  short: 30m, factor: 6,    action: ticket }
+  - { tier: 3, long: 1d,  short: 2h,  factor: 3,    action: ticket }
+  - { tier: 4, long: 3d,  short: 6h,  factor: 1,    action: ticket }
 
 # How a burn is compared with a tier factor: ">=" or ">".
 tier_comparison: ">="

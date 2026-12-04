@@ -269,3 +269,61 @@ def test_policy_rejects_unknown_keys_and_bad_ladders():
         parse_policy({**base, "tier_comparison": "~"})
     with pytest.raises(PolicyError):
         parse_policy({**base, "exclusions": [{"id": "x", "enabled": True, "match": {"no_such_field": True}}]})
+
+
+# --- which firing tier pages, and which only opens a ticket --------------------------
+
+def with_actions(policy, actions):
+    return replace(policy, tiers=tuple(replace(t, action=actions.get(t.tier, t.action)) for t in policy.tiers))
+
+
+def test_shipped_policy_pages_on_the_fast_tier_only(policy):
+    assert {t.tier: t.action for t in policy.tiers} == {1: "page", 2: "ticket", 3: "ticket", 4: "ticket"}
+
+
+def test_fast_tier_firing_is_a_page(report_for):
+    alert = report_for("original/scenario-A").alert
+    assert alert.route == "page"
+    assert alert.page_tiers == (1,)
+    assert alert.ticket_tiers == (2, 3, 4)
+
+
+def test_at_99_the_same_data_moves_from_page_to_ticket(report_for, policy):
+    alert = report_for("original/scenario-A", using=policy.with_objective("0.99")).alert
+    assert alert.route == "ticket"
+    assert alert.page_tiers == ()
+    assert alert.ticket_tiers == (2, 3, 4)
+
+
+def test_b_original_is_below_the_page_threshold_but_still_recorded(report_for):
+    alert = report_for("original/scenario-B").alert
+    assert alert.route == "ticket"
+    assert alert.ticket_tiers == (2, 3, 4)
+
+
+def test_b_corrected_raises_nothing(report_for):
+    alert = report_for("corrected/scenario-B").alert
+    assert alert.route == "none"
+    assert alert.page_tiers == alert.ticket_tiers == ()
+
+
+def test_the_action_of_a_tier_is_configuration(report_for, policy):
+    paging = with_actions(policy, {2: "page"})
+    assert report_for("original/scenario-B", using=paging).alert.route == "page"
+    silent = with_actions(policy, {1: "ticket"})
+    assert report_for("original/scenario-A", using=silent).alert.route == "ticket"
+
+
+def test_unknown_tier_action_is_rejected():
+    base = {
+        "services": {"s": {"edge_path": True, "measured_at": "edge", "objective": 0.999, "window_days": 30}},
+        "burn_rate_ladder": [{"tier": 1, "long": "1h", "short": "5m", "factor": 14.4, "action": "shout"}],
+    }
+    with pytest.raises(PolicyError):
+        parse_policy(base)
+
+
+def test_undefined_burn_raises_no_alert_but_says_so(report_for, policy):
+    alert = report_for("original/scenario-A", using=policy.with_objective("1")).alert
+    assert alert.route == "none"
+    assert alert.undecided_tiers == (1, 2, 3, 4)

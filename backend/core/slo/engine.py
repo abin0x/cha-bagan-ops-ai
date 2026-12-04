@@ -91,6 +91,24 @@ class TierResult:
 
 
 @dataclass(frozen=True)
+class Alert:
+    """What the firing tiers add up to. A page needs a firing tier whose action is "page";
+    firing tiers with the action "ticket" are recorded and shown, and wake no one."""
+
+    route: str                        # page | ticket | none
+    page_tiers: Tuple[int, ...]
+    ticket_tiers: Tuple[int, ...]
+    undecided_tiers: Tuple[int, ...]  # tiers with no data or an undefined burn
+
+
+def alert_of(tiers: Sequence[TierResult]) -> Alert:
+    page = tuple(t.tier for t in tiers if t.state == "firing" and t.action == "page")
+    ticket = tuple(t.tier for t in tiers if t.state == "firing" and t.action != "page")
+    undecided = tuple(t.tier for t in tiers if t.state in ("no_data", "undefined"))
+    return Alert("page" if page else "ticket" if ticket else "none", page, ticket, undecided)
+
+
+@dataclass(frozen=True)
 class Bucket:
     start: datetime
     valid: int
@@ -123,6 +141,7 @@ class SloReport:
     comparison: str
     long_window_history: str
     tiers: Tuple[TierResult, ...]
+    alert: Alert
     timeline: Tuple[Bucket, ...]
 
 
@@ -281,5 +300,6 @@ def evaluate(
         comparison=policy.comparison,
         long_window_history=policy.long_window_history,
         tiers=tiers,
+        alert=alert_of(tiers),
         timeline=timeline,
     )

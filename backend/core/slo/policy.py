@@ -15,6 +15,8 @@ from core.domain.telemetry import RequestObservation
 
 COMPARISONS = (">=", ">")
 HISTORIES = ("observed", "clean_prior")
+# What a firing tier does. "page" wakes someone; "ticket" is a recorded, visible decision.
+ACTIONS = ("page", "ticket")
 TOP_LEVEL_KEYS = {
     "services", "exclusions", "burn_rate_ladder", "tier_comparison", "long_window_history",
     "timeline_bucket", "safety", "timezone",
@@ -129,7 +131,10 @@ def _parse_tier(raw: Any) -> Tier:
         raise PolicyError(f"tier {raw['tier']}: factor is not a number") from exc
     if factor <= 0:
         raise PolicyError(f"tier {raw['tier']}: factor must be positive")
-    return Tier(int(raw["tier"]), long, short, factor, str(raw.get("action", "page")))
+    action = str(raw.get("action", "ticket"))
+    if action not in ACTIONS:
+        raise PolicyError(f"tier {raw['tier']}: action must be one of {ACTIONS}, got {action!r}")
+    return Tier(int(raw["tier"]), long, short, factor, action)
 
 
 def parse_policy(data: Mapping[str, Any], service: Optional[str] = None) -> SloPolicy:

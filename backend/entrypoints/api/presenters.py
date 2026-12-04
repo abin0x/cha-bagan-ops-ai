@@ -16,6 +16,11 @@ BURN_STATUS_TEXT = {
     "no_requests": "undefined: no requests in the window",
     "no_budget": "undefined: an objective of 100% leaves no error budget",
 }
+ALERT_TEXT = {
+    "page": "Page: a tier whose action is page is firing",
+    "ticket": "Ticket: tiers are firing, none of them pages. Recorded, nobody is paged",
+    "none": "No tier is firing",
+}
 HISTORY_TEXT = {
     "observed": "the rate of the telemetry that exists stands for the whole window",
     "clean_prior": "the part of the window with no telemetry is taken as error-free at the same traffic",
@@ -120,6 +125,13 @@ def report(value: SloReport) -> Dict[str, Any]:
             "long_window_history": value.long_window_history,
             "long_window_history_text": HISTORY_TEXT[value.long_window_history],
             "firing": [tier.tier for tier in value.tiers if tier.state == "firing"],
+            "alert": {
+                "route": value.alert.route,
+                "page_tiers": list(value.alert.page_tiers),
+                "ticket_tiers": list(value.alert.ticket_tiers),
+                "undecided_tiers": list(value.alert.undecided_tiers),
+                "text": ALERT_TEXT[value.alert.route],
+            },
             "tiers": [
                 {
                     "tier": tier.tier,

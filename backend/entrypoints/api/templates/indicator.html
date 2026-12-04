@@ -66,6 +66,7 @@
   <div class="card"><span>Burn rate</span><b>{{ report.indicator.burn.text }}</b><span>error rate ÷ error budget</span></div>
   <div class="card"><span>Raw, before exclusions</span><b>{{ report.raw.error_rate_text }}</b><span>{{ report.raw.errors }} of {{ report.raw.requests }}; {{ report.indicator.excluded }} excluded</span></div>
   <div class="card"><span>Tiers firing</span><b>{% if report.ladder.firing %}{{ report.ladder.firing|join:", " }}{% else %}none{% endif %}</b><span>of {{ report.ladder.tiers|length }}</span></div>
+  <div class="card"><span>Alert route</span><b>{{ report.ladder.alert.route }}</b><span>{{ report.ladder.alert.text }}</span></div>
 </div>
 
 <h2>Exclusions</h2>
