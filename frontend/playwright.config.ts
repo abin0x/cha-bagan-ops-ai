@@ -8,6 +8,10 @@ import { defineConfig, devices } from "@playwright/test";
  */
 const API_PORT = 8000; // must match CHABAGAN_API_ORIGIN used at build time
 const WEB_PORT = Number(process.env.WEB_PORT ?? 3000);
+// Judge setup: the console against only what the Django backend serves today (no stub fallback).
+// Server-side reads follow CHABAGAN_API_ORIGIN at run time, so the same build serves both.
+const BACKEND_ONLY_API_PORT = 8001;
+const BACKEND_ONLY_WEB_PORT = Number(process.env.BACKEND_ONLY_WEB_PORT ?? 3001);
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -37,6 +41,18 @@ export default defineConfig({
       command: `npx next start -p ${WEB_PORT}`,
       url: `http://localhost:${WEB_PORT}/api/readyz`,
       env: { NEXT_TELEMETRY_DISABLED: "1" },
+      reuseExistingServer: !process.env.CI,
+    },
+    {
+      command: "node dev-api/server.mjs",
+      url: `http://127.0.0.1:${BACKEND_ONLY_API_PORT}/readyz`,
+      env: { DEV_API_PORT: String(BACKEND_ONLY_API_PORT), DEV_API_BACKEND_ONLY: "1" },
+      reuseExistingServer: !process.env.CI,
+    },
+    {
+      command: `npx next start -p ${BACKEND_ONLY_WEB_PORT}`,
+      url: `http://localhost:${BACKEND_ONLY_WEB_PORT}/slo`,
+      env: { NEXT_TELEMETRY_DISABLED: "1", CHABAGAN_API_ORIGIN: `http://127.0.0.1:${BACKEND_ONLY_API_PORT}` },
       reuseExistingServer: !process.env.CI,
     },
   ],

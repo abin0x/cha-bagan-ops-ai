@@ -579,7 +579,7 @@ export interface PlatformHealth {
 
 export type ReadResult<T> =
   | { ok: true; data: T; fetchedAt: string }
-  | { ok: false; kind: "denied" | "missing" | "unavailable" | "invalid"; status: number | null; message: string; fetchedAt: string };
+  | { ok: false; kind: "denied" | "missing" | "unavailable" | "invalid" | "not-served"; status: number | null; message: string; fetchedAt: string };
 
 /* ---------------- Overview dashboard ---------------- */
 

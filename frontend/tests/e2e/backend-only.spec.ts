@@ -1,0 +1,45 @@
+import { expect, test } from "@playwright/test";
+
+/**
+ * The console as judges run it: only the Django backend, no stub fallback. Paths the
+ * backend does not serve yet must say so; nothing may be filled in from elsewhere.
+ */
+const WEB = `http://localhost:${process.env.BACKEND_ONLY_WEB_PORT ?? 3001}`;
+const API = "http://127.0.0.1:8001";
+
+test("without a session endpoint the console runs read-only and lands on a served page", async ({ page }) => {
+  await page.goto(`${WEB}/`);
+  await expect(page).toHaveURL(/\/slo/);
+  await expect(page.getByTestId("read-only")).toBeVisible();
+  await expect(page.getByTestId("backend-indicator")).toBeVisible();
+  await expect(page.getByTestId("slo-policy")).toBeVisible();
+});
+
+test("paths the backend does not serve show 'not available yet', never stub data", async ({ page }) => {
+  for (const [path, endpoint] of [
+    ["/incidents", "/incidents"],
+    ["/overview", "/overview"],
+    ["/audit", "/history"],
+    ["/agent", "/agent"],
+    ["/replays", "/replays"],
+  ] as const) {
+    await page.goto(`${WEB}${path}`);
+    const notServed = page.getByTestId("read-not-served").first();
+    await expect(notServed, path).toBeVisible();
+    await expect(notServed).toContainText(`GET ${endpoint}`);
+  }
+});
+
+test("served contract paths render from the backend", async ({ page, request }) => {
+  const { datasets } = (await (await request.get(`${API}/api/datasets`)).json()) as { datasets: string[] };
+  const dataset = datasets[0]!;
+  const svc = (await (await request.get(`${API}/services?dataset=${encodeURIComponent(dataset)}`)).json()) as { services: unknown[] };
+  await page.goto(`${WEB}/services?dataset=${encodeURIComponent(dataset)}`);
+  await expect(page.getByTestId("service-table").locator("tbody tr")).toHaveCount(svc.services.length);
+  await page.goto(`${WEB}/observations?dataset=${encodeURIComponent(dataset)}`);
+  await expect(page.getByTestId("obs-requests")).toBeVisible();
+  await page.goto(`${WEB}/revisions?dataset=${encodeURIComponent(dataset)}`);
+  await expect(page.getByTestId("revision-table")).toBeVisible();
+  await page.goto(`${WEB}/platform-health`);
+  await expect(page.getByTestId("backend-ready")).toHaveText("Ready");
+});

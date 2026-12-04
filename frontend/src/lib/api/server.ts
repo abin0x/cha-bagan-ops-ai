@@ -59,6 +59,10 @@ async function read<T>(path: string, validate: Validator<T>, origin: string = AP
     const b = body as { message?: string; detail?: string; error?: unknown } | null;
     const nested = b && typeof b.error === "object" ? (b.error as { message?: string }).message : undefined;
     const message = [b?.message ?? nested ?? `HTTP ${res.status}`, b?.detail].filter(Boolean).join(" ");
+    // A 404 without the API error body means the path itself is not served (yet): say so, never fall back.
+    if (res.status === 404 && !(b && typeof b.error === "string")) {
+      return { ok: false, kind: "not-served", status: 404, message: `The backend does not serve GET ${path.split("?")[0]} yet.`, fetchedAt };
+    }
     const kind = res.status === 401 || res.status === 403 ? "denied" : res.status === 404 ? "missing" : "unavailable";
     return { ok: false, kind, status: res.status, message, fetchedAt };
   }

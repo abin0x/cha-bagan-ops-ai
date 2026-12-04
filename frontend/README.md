@@ -12,17 +12,21 @@ npm run dev:api          # terminal 1: team-generated dev API stub on :8000
 npm run start            # terminal 2: console on http://localhost:3000
 ```
 
-### Against the Django backend
+### Against the Django backend (how judges run it)
+
+Only the backend runs; `dev-api` does not. Paths the backend serves (SLO, per-service SLOs, services, observations, revisions, health) are read from it. Every other page says **Not available yet** with the path it needs; nothing is filled in from the stub. Without `GET /session` the console runs read-only and opens on the SLO page.
 
 ```console
 cd ..                    # repository root
 docker compose up -d --build                     # backend: HAProxy on :8080 → api1, api2
 cd frontend
-npm run dev:api          # terminal 1: stub for the contract paths not built yet
-CHABAGAN_BACKEND_ORIGIN=http://localhost:8080 npm run start   # terminal 2
+CHABAGAN_API_ORIGIN=http://localhost:8080 npm run build   # the browser /api rewrite is fixed at build time
+CHABAGAN_API_ORIGIN=http://localhost:8080 npm run start
 ```
 
-The SLO page (`GET /api/datasets…`) and Platform health (`/healthz`, `/readyz`, `/status`) then read the backend; Platform health shows which instance answered each probe. `CHABAGAN_BACKEND_ORIGIN` is read at request time, so no rebuild is needed.
+Server-side reads follow `CHABAGAN_API_ORIGIN` at request time; the browser `/api` rewrite is fixed when building. Platform health shows which backend instance answered each probe.
+
+To check this setup without Python or Docker, run the stub in backend-only mode: it answers only the paths Django serves and a Django-style 404 for the rest (`DEV_API_BACKEND_ONLY=1 DEV_API_PORT=8001 npm run dev:api`, then `CHABAGAN_API_ORIGIN=http://127.0.0.1:8001 npx next start -p 3001`). `npm run test:e2e` runs this setup too (`tests/e2e/backend-only.spec.ts`).
 
 Open http://localhost:3000 and choose a demo role. The server creates the session, and you can switch roles from the header.
 

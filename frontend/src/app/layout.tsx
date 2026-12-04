@@ -39,6 +39,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const theme: ThemePref = raw === "light" || raw === "dark" ? raw : "system";
   const session = await getSession();
   const needsSession = !session.ok && session.kind === "denied";
+  // The backend does not serve sessions yet: run read-only, every page states what is not served.
+  const readOnly = !session.ok && session.kind === "not-served";
 
   return (
     <html lang="en" data-theme={theme === "system" ? undefined : theme} suppressHydrationWarning>
@@ -53,13 +55,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <span>OPS AI · incident commander</span>
               </span>
             </Link>
-            {session.ok ? <NavLinks /> : null}
+            {session.ok || readOnly ? <NavLinks /> : null}
             <div className={styles.sideFoot}>
               <span className={styles.envDot} aria-hidden="true" />
               <span>
-                <strong>Demo environment</strong>
+                <strong>{readOnly ? "Backend" : "Demo environment"}</strong>
                 <br />
-                Team-generated data
+                {readOnly ? "Read-only until sessions are served" : "Demo sessions"}
               </span>
             </div>
           </aside>
@@ -73,6 +75,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                     <SessionSwitcher session={session.data} />
                     <KillSwitch session={session.data} />
                   </>
+                ) : readOnly ? (
+                  <span className="tag tag-neutral" data-testid="read-only" title="The backend does not serve GET /session yet, so no command can be sent.">
+                    Read-only · no operator session
+                  </span>
                 ) : null}
               </div>
             </header>
@@ -89,7 +95,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             ) : null}
             {needsSession ? (
               <SessionGate />
-            ) : !session.ok ? (
+            ) : !session.ok && !readOnly ? (
               <main id="main" className={styles.main}>
                 <ReadFailure result={session} what="operator session">
                   <p className="small" style={{ marginTop: 6 }}>

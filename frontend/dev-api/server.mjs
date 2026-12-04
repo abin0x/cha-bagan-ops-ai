@@ -769,6 +769,18 @@ const server = http.createServer(async (req, res) => {
     if (path.startsWith("/api/")) path = path.slice(4); // tolerate direct calls with prefix
     const method = req.method ?? "GET";
 
+    // DEV_API_BACKEND_ONLY=1 answers only what the Django backend serves today, and answers
+    // everything else the way Django does (an HTML 404), so the console can be checked as judges run it.
+    if (process.env.DEV_API_BACKEND_ONLY === "1" && path !== "/__reset") {
+      const served =
+        method === "GET" &&
+        (["/healthz", "/readyz", "/status", "/datasets", "/services", "/revisions", "/slo", "/observations"].includes(path) || /^\/datasets\/[^/]+\/[^/]+\/(slo|services)$/.test(path));
+      if (!served) {
+        res.writeHead(404, { "content-type": "text/html; charset=utf-8" });
+        return res.end("<h1>Not Found</h1><p>The requested resource was not found on this server.</p>");
+      }
+    }
+
     // Health contract of backend/entrypoints/api/health.py, answered by this one stub instance.
     if (path === "/healthz") return send(res, 200, { status: "ok", instance: "dev-api-stub" }, { "x-instance": "dev-api-stub" });
 
