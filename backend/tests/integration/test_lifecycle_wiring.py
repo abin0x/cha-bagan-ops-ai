@@ -5,6 +5,7 @@ from datetime import timedelta
 import pytest
 from django.core.management import call_command
 
+from adapters.persistence.commands import DjangoIncidentCommand
 from adapters.persistence.event_store import PostgresAuditStore
 from adapters.persistence.models import EventRecord, HandoffIncident, HandoffReceipt
 from adapters.persistence.recovery import POLL_INTERVAL
@@ -51,6 +52,7 @@ def test_a_full_case_a_run_rebuilds_from_its_events_to_the_status_of_the_row(tar
     assert (closed["status"], closed["phase"], closed["state"]) == ("RESOLVED", "CLOSED", "CLOSED")
 
     incident, events = assert_stream_rebuilds_to_the_row(closed["id"])
+    assert list(DjangoIncidentCommand().history(closed["id"])) == events, "the port reads the same stream"
     assert incident.status is Status.RESOLVED and incident.closure.trigger == "close"
     assert [event.trigger for event in incident.history[1:]] == [
         "start_attribution", "attribute_cause", "start_planning", "request_approval", "approve",

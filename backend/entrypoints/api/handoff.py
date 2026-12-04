@@ -10,9 +10,14 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from adapters.fixtures.part1 import UnknownDataset
 from adapters.persistence import handoff, receipts, recovery
+from adapters.persistence.commands import DjangoIncidentCommand
 from config.container import container
 from core.decision.time_base import TimeBasesDiffer
+from core.ports import IncidentCommand
 from adapters.live_telemetry import TelemetryUnavailable
+
+# Every command of these routes goes through the driving port.
+commands: IncidentCommand = DjangoIncidentCommand()
 
 
 def _access(request):
@@ -173,8 +178,9 @@ def incidents(request, html=False):
         reuse_prior_review = data.get("reuse_prior_review") == "on" if html else data.get("reuse_prior_review", True)
         if type(reuse_prior_review) is not bool:
             raise ValueError("reuse_prior_review must be true or false.")
-        result = handoff.start(dataset, as_of=cutoff, actor=request.user.get_username(),
-                               idempotency_key=_key(request, data), reuse_prior_review=reuse_prior_review)
+        result = commands.start_investigation(dataset, request.user.get_username(), {
+            "as_of": cutoff, "idempotency_key": _key(request, data), "reuse_prior_review": reuse_prior_review,
+        })
     except UnknownDataset:
         return _error(request, html, "unknown-dataset", "Unknown fixture dataset.", 404)
     except TimeBasesDiffer as exc:
@@ -233,7 +239,8 @@ def fault_replay(request):
         return _error(request, False, "forbidden", "Only an on-call SRE can start Case R.", 403)
     try:
         body = _payload(request, False)
-        result = handoff.start(handoff.FAULT_DATASET, actor=request.user.get_username(), idempotency_key=_key(request, body))
+        result = commands.start_investigation(handoff.FAULT_DATASET, request.user.get_username(),
+                                              {"idempotency_key": _key(request, body)})
     except handoff.HandoffError as exc:
         return _handoff_error(request, False, exc)
     except ValueError as exc:
@@ -265,9 +272,11 @@ def attribution(request, incident_id, html=False):
             correction = json.loads(correction)
         if decision == "correct" and not isinstance(correction, dict):
             raise ValueError("A correction requires a complete finding.")
-        result = handoff.review(incident_id, actor=request.user.get_username(), role=role, services=services,
-                                decision=decision, finding_revision=revision, evidence_digest=digest,
-                                idempotency_key=_key(request, data), rationale=rationale, correction=correction)
+        result = commands.confirm_attribution(incident_id, request.user.get_username(), {
+            "role": role, "services": services, "decision": decision, "finding_revision": revision,
+            "evidence_digest": digest, "idempotency_key": _key(request, data), "rationale": rationale,
+            "correction": correction,
+        })
     except handoff.HandoffError as exc:
         return _handoff_error(request, html, exc)
     except ValueError as exc:
@@ -286,8 +295,9 @@ def _recovery_command(request, incident_id, html, role, command, arguments):
         return _error(request, html, "forbidden", message, 403)
     try:
         data = _payload(request, html)
-        result = command(incident_id, actor=request.user.get_username(), role=role,
-                         idempotency_key=_key(request, data), **arguments(data, html))
+        result = getattr(commands, command)(incident_id, request.user.get_username(), {
+            "role": role, "idempotency_key": _key(request, data), **arguments(data, html),
+        })
     except handoff.HandoffError as exc:
         return _handoff_error(request, html, exc)
     except ValueError as exc:
@@ -324,22 +334,22 @@ def _verification_arguments(data, html):
 @never_cache
 @require_POST
 def actions(request, incident_id, html=False):
-    return _recovery_command(request, incident_id, html, "platform", recovery.release, _release_arguments)
+    return _recovery_command(request, incident_id, html, "platform", "execute_action", _release_arguments)
 
 
 @never_cache
 @require_POST
 def approvals(request, incident_id, html=False):
-    return _recovery_command(request, incident_id, html, "platform", recovery.approve_merge, _merge_arguments)
+    return _recovery_command(request, incident_id, html, "platform", "decide_approval", _merge_arguments)
 
 
 @never_cache
 @require_POST
 def verification(request, incident_id, html=False):
-    return _recovery_command(request, incident_id, html, "sre", recovery.acknowledge, _verification_arguments)
+    return _recovery_command(request, incident_id, html, "sre", "record_verification", _verification_arguments)
 
 
 @never_cache
 @require_POST
 def closure(request, incident_id, html=False):
-    return _recovery_command(request, incident_id, html, "sre", recovery.close, _verification_arguments)
+    return _recovery_command(request, incident_id, html, "sre", "close_incident", _verification_arguments)
