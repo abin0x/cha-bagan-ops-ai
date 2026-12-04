@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
@@ -22,6 +22,7 @@ class ConfigError(ValueError):
 class PortsConfig:
     clock: str
     clock_at: Optional[datetime]
+    max_clock_skew: timedelta
     audit_store: str
 
 
@@ -52,7 +53,15 @@ def parse_ports(data: Mapping[str, Any]) -> PortsConfig:
             raise ConfigError(f"clock.at is not an ISO 8601 timestamp: {raw!r}") from exc
         if clock_at.utcoffset() is None:
             raise ConfigError("clock.at must carry a UTC offset")
-    return PortsConfig(clock=chosen["clock"], clock_at=clock_at, audit_store=chosen["audit_store"])
+    skew = data["clock"].get("max_skew_seconds", 300)
+    if isinstance(skew, bool) or not isinstance(skew, (int, float)) or skew < 0:
+        raise ConfigError("clock.max_skew_seconds must be a number of seconds, zero or more")
+    return PortsConfig(
+        clock=chosen["clock"],
+        clock_at=clock_at,
+        max_clock_skew=timedelta(seconds=skew),
+        audit_store=chosen["audit_store"],
+    )
 
 
 def load_ports(path: Path) -> PortsConfig:

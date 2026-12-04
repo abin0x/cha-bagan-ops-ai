@@ -58,3 +58,20 @@ def test_fixture_clock_config_needs_offset_aware_time():
 def test_unknown_or_missing_adapters_are_rejected(broken):
     with pytest.raises(ConfigError):
         parse_ports(broken)
+
+
+def test_the_shipped_configuration_uses_the_replay_clock():
+    from pathlib import Path
+
+    from adapters.config.ports_file import load_ports
+
+    ports = load_ports(Path(__file__).resolve().parents[2] / "config" / "ports.yaml")
+    assert ports.clock == "fixture"
+    assert ports.max_clock_skew == timedelta(seconds=300)
+
+
+def test_clock_skew_must_be_a_non_negative_number():
+    with pytest.raises(ConfigError):
+        parse_ports({**VALID, "clock": {"adapter": "system", "max_skew_seconds": -1}})
+    with pytest.raises(ConfigError):
+        parse_ports({**VALID, "clock": {"adapter": "system", "max_skew_seconds": "soon"}})

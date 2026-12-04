@@ -2,9 +2,14 @@
 # no code change is needed. Ports not listed yet are added as they are built.
 
 clock:
-  adapter: system          # system | fixture
-  # Used when adapter is "fixture": the moment the platform treats as "now".
+  # fixture: a replay clock. It starts at "at" and moves to the decision time of each
+  #          dataset that is loaded, so ages are measured against the telemetry.
+  # system:  the wall clock, for live telemetry only. Over fixtures the platform
+  #          refuses to decide, because the time bases differ.
+  adapter: fixture         # fixture | system
   at: "2026-12-03T02:05:00+06:00"
+  # Largest allowed distance between the platform clock and the telemetry.
+  max_skew_seconds: 300
 
 audit_store:
   adapter: postgres        # postgres | memory

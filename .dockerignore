@@ -2,7 +2,6 @@
 .venv
 _reference
 docs
-fixtures
 var
 node_modules
 **/__pycache__
