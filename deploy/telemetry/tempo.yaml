@@ -1,0 +1,39 @@
+server:
+  http_listen_address: "${TELEMETRY_BIND:-127.0.0.1}"
+  http_listen_port: 3200
+  grpc_listen_address: 127.0.0.1
+  grpc_listen_port: 9095
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        http:
+          endpoint: "${TELEMETRY_BIND:-127.0.0.1}:4328"
+
+ingester:
+  lifecycler:
+    address: 127.0.0.1
+    ring:
+      kvstore:
+        store: inmemory
+      replication_factor: 1
+
+storage:
+  trace:
+    backend: local
+    wal:
+      path: "${TEMPO_DATA_DIR:-./data/tempo}/wal"
+    local:
+      path: "${TEMPO_DATA_DIR:-./data/tempo}/blocks"
+
+compactor:
+  compaction:
+    block_retention: 24h
+
+memberlist:
+  bind_addr: ["127.0.0.1"]
+  bind_port: 17946
+
+usage_report:
+  reporting_enabled: false

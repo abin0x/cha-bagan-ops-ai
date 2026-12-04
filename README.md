@@ -98,6 +98,21 @@ python -m pytest -q -m live_openai
 Remove-Item Env:RUN_LIVE_OPENAI
 ```
 
+### Verify the local telemetry pipeline
+
+Run the standalone telemetry project from the repository root with Docker Compose and Python 3.10 or newer.
+
+```sh
+docker compose -f docker-compose.telemetry.yml up -d
+python tools/telemetry/check.py
+```
+
+The check waits for a baseline scrape and submits one synthetic request to the probe on port 18080. It expects a new counter value in Prometheus on port 9090, the matching OTLP log in Loki on port 3100 and the correlated span in Tempo on port 3200. The log and span must resolve to the same probe and trace IDs. Prometheus scrapes the Collector exporter, and the Collector scrapes the workload's `/metrics` endpoint. The workload sends logs and traces to the Collector's OTLP HTTP receiver on port 4318.
+
+This is a local Compose project with loopback host bindings and its own storage volumes. Inspect the services with `docker compose -f docker-compose.telemetry.yml logs` and stop them with `docker compose -f docker-compose.telemetry.yml down`. The check exits nonzero if a required signal is missing.
+
+On Windows, the same check can use the pinned native executables. Extract the Windows AMD64 releases under `backend/var/telemetry-runtime` and run `python tools/telemetry/check_native.py`. The runner starts all four services and the probe on loopback, saves logs under the runtime directory and shuts down its processes when the check finishes. [Collector Contrib 0.128.0](https://github.com/open-telemetry/opentelemetry-collector-releases/releases/tag/v0.128.0) · [Prometheus 3.5.0](https://github.com/prometheus/prometheus/releases/tag/v3.5.0) · [Loki 3.5.12](https://github.com/grafana/loki/releases/tag/v3.5.12) · [Tempo 2.8.2](https://github.com/grafana/tempo/releases/tag/v2.8.2)
+
 ### Run an advanced investigation
 
 1. Start PostgreSQL, Django and the worker. Sign in at `/operator` as an on-call SRE using the account setup above.

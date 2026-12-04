@@ -1,0 +1,74 @@
+name: cha-bagan-telemetry
+
+services:
+  probe:
+    image: python:3.12.10-slim
+    command: ["python", "-u", "/app/probe.py"]
+    environment:
+      PROBE_BIND: "0.0.0.0"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318
+    ports:
+      - "127.0.0.1:18080:18080"
+    volumes:
+      - ./tools/telemetry/probe.py:/app/probe.py:ro
+
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.128.0
+    command: ["--config=/etc/otelcol-contrib/pipeline.yaml"]
+    environment:
+      TELEMETRY_BIND: "0.0.0.0"
+      TELEMETRY_SCRAPE_TARGET: probe:18080
+      TELEMETRY_LOKI_URL: http://loki:3100/otlp
+      TELEMETRY_TEMPO_URL: http://tempo:4328
+    ports:
+      - "127.0.0.1:4318:4318"
+      - "127.0.0.1:13133:13133"
+    volumes:
+      - ./deploy/telemetry/collector.yaml:/etc/otelcol-contrib/pipeline.yaml:ro
+    depends_on:
+      - probe
+      - loki
+      - tempo
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=24h
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./deploy/telemetry/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    depends_on:
+      - collector
+
+  loki:
+    image: grafana/loki:3.5.12
+    command: ["-config.file=/etc/loki/pipeline.yaml", "-config.expand-env=true"]
+    environment:
+      TELEMETRY_BIND: "0.0.0.0"
+      LOKI_DATA_DIR: /loki
+    ports:
+      - "127.0.0.1:3100:3100"
+    volumes:
+      - ./deploy/telemetry/loki.yaml:/etc/loki/pipeline.yaml:ro
+      - loki-data:/loki
+
+  tempo:
+    image: grafana/tempo:2.8.2
+    command: ["-config.file=/etc/tempo/pipeline.yaml", "-config.expand-env=true", "-target=all"]
+    environment:
+      TELEMETRY_BIND: "0.0.0.0"
+      TEMPO_DATA_DIR: /var/tempo
+    ports:
+      - "127.0.0.1:3200:3200"
+    volumes:
+      - ./deploy/telemetry/tempo.yaml:/etc/tempo/pipeline.yaml:ro
+      - tempo-data:/var/tempo
+
+volumes:
+  prometheus-data:
+  loki-data:
+  tempo-data:
