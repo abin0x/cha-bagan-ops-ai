@@ -1,6 +1,6 @@
 # ADR 0002: PostgreSQL as event store and job queue, no Celery or Redis
 
-Status: accepted. This record describes the code at commit `62c79bd` (2026-12-05).
+Status: accepted. This record describes the code at commit `21e990d` (2026-12-05).
 
 ## Context
 
@@ -16,7 +16,7 @@ PostgreSQL is the only stateful component. It holds the event history, the job q
 
 **Jobs claimed with a lease and `SKIP LOCKED`.** `ReasoningJob` is the queue. A worker thread selects the next due job with `SELECT ... FOR UPDATE SKIP LOCKED`, marks it running, and gives it a random lease token that expires after 120 seconds (`_claim` in [`backend/adapters/persistence/handoff.py`](../../backend/adapters/persistence/handoff.py)). A job whose lease has expired can be claimed again. A unique constraint on (incident, task, input revision) means one reviewed finding produces one planner job, however many times the review is submitted. The controlled recovery uses the same pattern on `ControlledRecovery` rows ([`recovery.py`](../../backend/adapters/persistence/recovery.py)).
 
-**Events and jobs written in one transaction.** A command runs inside one `transaction.atomic()` block. That block stores the command receipt, updates the incident row, inserts the follow-up job and appends the event. Either all of it is committed or none is. This is the transactional outbox pattern with the job row in the role of the outbox message. A command that is refused raises inside the block, so its receipt is rolled back and the same idempotency key can be used again once the refusal is cleared.
+**Events and jobs written in one transaction.** A command runs inside one `transaction.atomic()` block. That block stores the command receipt, updates the incident row, inserts the follow-up job and appends the event. Either all of it is committed or none is. This is the transactional outbox pattern with the job row in the role of the outbox message. A command that is refused raises inside the block, so its receipt is rolled back and the same idempotency key can be used again once the refusal is cleared. The same holds for a state change the lifecycle table does not allow ([ADR 0001](0001-hexagonal-core.md)): it raises before anything is stored.
 
 **Model calls made outside the transaction.** `process_one` in `handoff.py` works in three steps. It claims the job and commits. It reserves the budget, records `reasoning_started`, and commits. It then calls the model with no transaction and no row lock held. A final transaction publishes the result only if the lease token still matches and has not expired; otherwise it records `reasoning_result_discarded`.
 
@@ -34,7 +34,7 @@ The costs:
 - **One database to operate, and one point of failure.** When PostgreSQL is unreachable, `/readyz` fails on both API instances, HAProxy takes both out of rotation and no command is accepted. There is one PostgreSQL instance and no replica.
 - **Slow recovery from a dead worker.** A job held by a worker that died is picked up only when its lease expires, up to 120 seconds later. A model answer that arrives after the lease expired is discarded, so that call is paid for and then repeated.
 - **Append-only is enforced in the model class.** `EventRecord.save` and `delete` refuse changes. There is no database trigger or permission that would stop an update made in bulk or from outside the application.
-- **The incident row is a projection that is updated in place.** `HandoffIncident` is written in the same transaction as each event. Nothing at this commit rebuilds that row from its event stream. The fold that rebuilds an incident from events exists in the core ([`backend/core/lifecycle/incident.py`](../../backend/core/lifecycle/incident.py), tested in [`backend/tests/replay/test_lifecycle_replay.py`](../../backend/tests/replay/test_lifecycle_replay.py)) and is not yet applied to the stored incidents.
+- **The incident row is a projection that is updated in place.** `HandoffIncident` is written in the same transaction as each event, and every read is answered from that row. Each event also records the lifecycle moves it made, and `replay` in [`backend/core/lifecycle/phases.py`](../../backend/core/lifecycle/phases.py) can rebuild an incident's lifecycle status from its stored events. Only tests call it ([`backend/tests/integration/test_lifecycle_wiring.py`](../../backend/tests/integration/test_lifecycle_wiring.py) checks that the rebuilt status equals the row's status after every event). The running platform never rebuilds a row from its stream, the findings, plans and recovery details in the row cannot be rebuilt that way, and incidents stored before commit `9247e65` carry no lifecycle records.
 - **No general outbox.** Only the two job tables are drained. No event is published to another system, and there is no notification adapter.
 - **Reads take a row lock.** The incident detail read locks the incident row so that the projection, jobs and history come from one version. Reads of one incident therefore queue behind a command on the same incident.
 

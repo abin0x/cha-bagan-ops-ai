@@ -1,6 +1,6 @@
 # ADR 0004: Decision time comes from the telemetry, not the wall clock
 
-Status: accepted. This record describes the code at commit `62c79bd` (2026-12-05).
+Status: accepted. This record describes the code at commit `21e990d` (2026-12-05).
 
 ## Context
 

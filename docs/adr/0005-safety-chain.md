@@ -1,6 +1,6 @@
 # ADR 0005: Safety chain as ordered guards with configuration
 
-Status: accepted for the rules; integration is partial. This record describes the code at commit `62c79bd` (2026-12-05).
+Status: accepted for the rules; integration is partial. This record describes the code at commit `21e990d` (2026-12-05).
 
 ## Context
 
