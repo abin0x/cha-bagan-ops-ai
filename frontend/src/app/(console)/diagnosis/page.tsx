@@ -98,6 +98,70 @@ function Deltas({ items, testId }: { items: FieldDelta[]; testId?: string }) {
   );
 }
 
+const ROUTE_WORDS: Record<string, string> = {
+  page: "Someone is paged now.",
+  ticket: "Recorded as a ticket; nobody is paged.",
+  none: "No alert is raised.",
+};
+const CONFIDENCE_WORDS: Record<string, string> = {
+  established: "Independent evidence agrees.",
+  probable: "Evidence points one way; not every source confirms it.",
+  possible: "One kind of evidence only; a human should confirm.",
+  unknown: "The evidence does not settle it.",
+};
+
+/** The three questions an operator asks, answered in one line each. Every value is the backend's; nothing is computed here. */
+function AtAGlance({ d }: { d: BackendDiagnosis }) {
+  const a = d.attribution;
+  const first = a.cause?.kind === "configuration" ? a.cause.fields[0] : undefined;
+  const more = a.cause?.kind === "configuration" ? a.cause.fields.length - 1 : 0;
+  const amplifier = a.amplifiers[0];
+  const plan = d.proposal?.plan ?? null;
+  return (
+    <section className={styles.glance} aria-label="Summary" data-testid="diag-glance">
+      <div className={styles.step}>
+        <span className={styles.stepLabel}><b>1</b> How bad</span>
+        <p className={styles.stepMain}>
+          {d.severity.level ?? "No incident"} · {d.indicator.error_rate_text} of requests failed
+        </p>
+        <p className="small muted">
+          {int(d.indicator.errors)} of {int(d.indicator.valid)} · burn {d.indicator.burn.text}. {ROUTE_WORDS[d.alert.route] ?? d.alert.text}
+        </p>
+      </div>
+      <div className={styles.step}>
+        <span className={styles.stepLabel}><b>2</b> Why</span>
+        {a.cause && first ? (
+          <p className={styles.stepMain}>
+            <span className="mono">{first.field.split(".").pop()}</span> changed <Diff from={first.previous_value} to={first.current_value} /> on <span className="mono">{first.object}</span>
+            {more > 0 ? ` (+${more} more field${more > 1 ? "s" : ""} in the same change)` : ""}
+          </p>
+        ) : a.cause ? (
+          <p className={styles.stepMain}>{a.cause.summary}</p>
+        ) : (
+          <p className={styles.stepMain}>{d.severity.level ? "No cause is established" : "Nothing is failing beyond the objective"}</p>
+        )}
+        <p className="small muted">
+          {a.cause ? (CONFIDENCE_WORDS[a.confidence] ?? "") : (a.question ?? "")}
+          {first?.author ? ` Changed by ${first.author}.` : ""}
+          {amplifier ? ` Made larger, not caused, by ${amplifier.field.split(".").slice(-2).join(".")} (${amplifier.previous_value ?? "∅"} → ${amplifier.current_value ?? "∅"}).` : ""}
+        </p>
+      </div>
+      <div className={styles.step}>
+        <span className={styles.stepLabel}><b>3</b> What next</span>
+        {plan ? (
+          <p className={styles.stepMain}>
+            <span className="mono">{plan.action}</span> on <span className="mono">{plan.target}</span>
+            {plan.field && plan.to_value ? <> · set back to <span className="mono">{plan.to_value}</span></> : null}
+          </p>
+        ) : (
+          <p className={styles.stepMain}>No action is proposed</p>
+        )}
+        <p className="small muted">{plan ? `${plan.rationale}. ` : ""}A proposal only: nothing is executed from this page.</p>
+      </div>
+    </section>
+  );
+}
+
 function DiagnosisBody({ d }: { d: BackendDiagnosis }) {
   const a = d.attribution;
   const amp = d.amplification;
@@ -105,6 +169,7 @@ function DiagnosisBody({ d }: { d: BackendDiagnosis }) {
   const sevTone = d.severity.level === "SEV-1" ? styles.sev1 : d.severity.level === "SEV-2" ? styles.sev2 : d.severity.level ? styles.sev3 : styles.sevNone;
   return (
     <>
+      <AtAGlance d={d} />
       <div className={styles.top}>
         <section className={`${styles.sev} ${sevTone}`} data-testid="diag-severity" data-level={d.severity.level ?? "none"}>
           <span className={styles.label}>Severity</span>
