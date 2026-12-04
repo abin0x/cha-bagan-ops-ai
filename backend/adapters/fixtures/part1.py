@@ -12,11 +12,16 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from core.domain.dataset import DatasetInfo, ServiceEntry
-from core.domain.telemetry import MetricSeries, RequestObservation, TimeWindow
+from core.domain.telemetry import ChangeEvent, LogLine, MetricSeries, RequestObservation, Span, TimeWindow
 
 # Commentary written for a human reader of the fixture. Never evidence.
 COMMENTARY_KEYS = frozenset({"errata", "corrections", "reading", "title", "scenario"})
 SUFFIX = ".compact.json"
+LOG_FIELDS = frozenset({"id", "timestamp", "service", "level", "message", "trace_id"})
+TIME_FIELDS = ("committed_at", "merged_at", "synced_at")
+# What a recorded platform action is: the act, not the remark attached to it for the reader.
+ATTEMPT_FIELDS = frozenset({"action", "target", "applied_value"})
+NOT_ENVIRONMENT = frozenset({"remediation_attempt", "decision_time"})
 
 
 class UnknownDataset(KeyError):
@@ -133,6 +138,77 @@ class Part1Fixtures:
             item for item in self.all_series(dataset_id, window)
             if item.name == name and all(item.labels.get(k) == v for k, v in (matchers or {}).items())
         ]
+
+    # --- logs and traces ---------------------------------------------------------------
+
+    def logs(
+        self, dataset_id: str, window: TimeWindow, service: Optional[str] = None, trace_id: Optional[str] = None
+    ) -> Sequence[LogLine]:
+        """Log text is kept exactly as written. It is evidence to quote, never a command."""
+        found = []
+        for raw in self._document(dataset_id).get("log_lines") or []:
+            moment = parse_time(raw["timestamp"])
+            if not (window.start <= moment < window.end):
+                continue
+            if service is not None and raw.get("service") != service:
+                continue
+            if trace_id is not None and raw.get("trace_id") != trace_id:
+                continue
+            extra = {k: v for k, v in raw.items() if k not in LOG_FIELDS}
+            found.append(
+                LogLine(
+                    dataset_id, raw["id"], moment, raw.get("service", ""), raw.get("level", ""),
+                    raw.get("message", ""), raw.get("trace_id"), extra,
+                )
+            )
+        return found
+
+    def spans(self, dataset_id: str, window: TimeWindow, trace_id: Optional[str] = None) -> Sequence[Span]:
+        """These files give spans no start time, so every span of the dataset is in its window."""
+        found = []
+        for raw in self._document(dataset_id).get("trace_spans") or []:
+            if trace_id is not None and raw.get("trace_id") != trace_id:
+                continue
+            found.append(
+                Span(
+                    dataset_id, raw["id"], raw["trace_id"], raw["span_id"], raw.get("parent_span_id"),
+                    raw.get("service", ""), raw.get("span_kind", ""), raw.get("status_code", ""),
+                    dict(raw.get("attributes") or {}),
+                )
+            )
+        return found
+
+    # --- changes -----------------------------------------------------------------------
+
+    def changes(self, dataset_id: str, window: TimeWindow) -> Sequence[ChangeEvent]:
+        """Git revisions, and any action the platform itself is recorded as having taken.
+        Oldest first. A revision is placed at its commit time; merge and sync times, when
+        the file has them, are carried as attributes."""
+        found = []
+        for raw in self._document(dataset_id).get("config_revisions") or []:
+            attributes = {k: v for k, v in raw.items() if k != "id"}
+            for key in TIME_FIELDS:
+                if attributes.get(key):
+                    attributes[key] = parse_time(attributes[key])
+            found.append(ChangeEvent(dataset_id, raw["id"], "git", attributes["committed_at"], attributes))
+        attempt = self.raw_context(dataset_id).get("remediation_attempt")
+        if attempt:
+            attributes = {k: v for k, v in attempt.items() if k in ATTEMPT_FIELDS}
+            found.append(
+                ChangeEvent(dataset_id, "context.remediation_attempt", "platform_action", parse_time(attempt["at"]), attributes)
+            )
+        found = [change for change in found if window.start <= change.at < window.end]
+        return sorted(found, key=lambda change: change.at)
+
+    def sources_searched(self, dataset_id: str) -> Sequence[str]:
+        sources = ["git"]
+        if self.raw_context(dataset_id).get("remediation_attempt"):
+            sources.append("platform_action")
+        return sources
+
+    def environment(self, dataset_id: str) -> Mapping[str, Any]:
+        """Declared facts: directory, edge path, controllers, pods, retry policy, emergency pattern."""
+        return {k: v for k, v in self.raw_context(dataset_id).items() if k not in NOT_ENVIRONMENT}
 
     def info(self, dataset_id: str) -> DatasetInfo:
         document = self._document(dataset_id)
