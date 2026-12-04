@@ -1,0 +1,10 @@
+.git
+.venv
+_reference
+docs
+fixtures
+var
+node_modules
+**/__pycache__
+.env
+*.md

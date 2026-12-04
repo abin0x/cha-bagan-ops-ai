@@ -1,0 +1,66 @@
+# The platform: PostgreSQL, two API instances, one worker, HAProxy in front.
+#   docker compose up -d --build
+# Operator entry point: http://localhost:8080   HAProxy status page: http://localhost:8404
+
+x-app: &app
+  build: .
+  image: cha-bagan-ops:local
+  env_file: .env
+  environment: &app-env
+    DB_HOST: postgres
+    DB_PORT: "5432"
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16.4-alpine
+    environment:
+      POSTGRES_DB: ${DB_NAME:-chabagan}
+      POSTGRES_USER: ${DB_USER:-chabagan}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-chabagan}
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    ports: ["55432:5432"]          # for running the tests from the host
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    restart: unless-stopped
+
+  migrate:
+    <<: *app
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  api1:
+    <<: *app
+    environment: { <<: *app-env, INSTANCE_ID: api1 }
+    ports: ["8001:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  api2:
+    <<: *app
+    environment: { <<: *app-env, INSTANCE_ID: api2 }
+    ports: ["8002:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  worker:
+    <<: *app
+    environment: { <<: *app-env, INSTANCE_ID: worker1 }
+    command: ["python", "manage.py", "run_worker"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  haproxy:
+    image: haproxy:3.0-alpine
+    volumes: ["./deploy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro"]
+    ports: ["8080:8080", "8404:8404"]
+    depends_on: [api1, api2]
+    restart: unless-stopped
+
+volumes:
+  pgdata: {}
