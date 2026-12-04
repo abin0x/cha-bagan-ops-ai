@@ -15,7 +15,7 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from core.domain.dataset import DatasetInfo
 from core.domain.events import require_aware
-from core.domain.telemetry import MetricSeries
+from core.domain.telemetry import MetricSeries, RequestObservation
 from core.ports import MetricsQuery
 from core.slo.engine import (
     Alert, Bucket, ExclusionCount, Sample, SloReport, TierResult, alert_of, burn_of, evaluate, ladder, rate_of,
@@ -130,10 +130,15 @@ def measure(
     metrics: MetricsQuery, policy: SloPolicy, dataset: DatasetInfo, as_of: Optional[datetime] = None
 ) -> SloReport:
     rows = metrics.requests(dataset.dataset_id, dataset.window)
-    if rows:
-        return evaluate(rows, policy, dataset, as_of=as_of)
-    series = metrics.all_series(dataset.dataset_id, dataset.window)
-    if any(item.kind == "counter" for item in series):
+    series = () if rows else metrics.all_series(dataset.dataset_id, dataset.window)
+    return measure_observations(rows, series, policy, dataset, as_of)
+
+
+def measure_observations(
+    rows: Sequence[RequestObservation], series: Sequence[MetricSeries], policy: SloPolicy,
+    dataset: DatasetInfo, as_of: Optional[datetime] = None,
+) -> SloReport:
+    if not rows and any(item.kind == "counter" for item in series):
         return from_series(series, policy, dataset, as_of)
     return evaluate(rows, policy, dataset, as_of=as_of)
 

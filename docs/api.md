@@ -25,8 +25,8 @@ Two groups of paths, both served by the same backend:
 | GET | `/observations?dataset=<id>` | Contract path: request counts by route, service and outcome (with retry, canary and shed counts), metric series, log lines, spans |
 | GET | `/` | The SLO report as a plain page. Fallback only; the console is the operator UI |
 | GET | `/healthz`, `/readyz`, `/status` | Liveness; readiness (503 only when the database is unreachable, other problems under `degraded`); adapters in use |
-| GET/POST | `/incidents` | List incidents visible to this operator, or start an investigation as an SRE with a compact `dataset_id` and optional timezone-qualified `as_of`. Advanced datasets are available through the read-only diagnosis endpoint. |
-| GET | `/incidents/{uuid}` | Snapshot, impact, priority, evidence IDs, finding, review, proposal and proposal digest, controlled recovery, jobs and event history. |
+| GET/POST | `/incidents` | List incidents visible to this operator, or start an investigation as an SRE with a fixture `dataset_id` and optional timezone-qualified `as_of`. Compact datasets use the hosted Investigator. Advanced and variant datasets use a rules diagnosis frozen at the selected cutoff. |
+| GET | `/incidents/{uuid}` | Snapshot, impact, priority, evidence IDs, gaps, finding, review, proposal and proposal digest, controlled recovery, jobs and event history. `investigation_mode` identifies the source. The advanced `diagnosis` appears after the worker publishes its validated result. |
 | POST | `/incidents/{uuid}/attribution` | Named H1 review. Supply `decision` (confirm, correct, decline), `finding_revision` and `evidence_digest`. Decline requires a rationale. Correct requires a rationale and a complete, supported replacement in `correction`. |
 | POST | `/incidents/{uuid}/actions` | Platform engineer releases a reviewed corrected Case A proposal to the opt-in controlled target with `plan_revision` and `plan_digest`. Queues one pull request. |
 | POST | `/incidents/{uuid}/approvals` | Platform engineer approves H2 with `decision=approve`, `stage=merge`, `pr_id`, `repository`, `target`, `plan_revision`, `base_sha`, `head_sha` and `diff_digest`. The worker requires matching CI and conditionally merges the actual Git refs. |
@@ -35,6 +35,8 @@ Two groups of paths, both served by the same backend:
 | GET | `/operator` | Django sign-in, incident list, H1 review, controlled Git recovery and measured closure forms. |
 
 The incident routes authenticate a named Django session (`cb_operator_session`). JSON writes use the `cb_operator_csrf` cookie with `X-CSRFToken` and an `Idempotency-Key`. First acceptance returns 202 and a receipt, replay returns 200, and a stale revision or conflicting key returns 409. Access follows the server-side `sre`, `owner:<service>` and `platform` groups. The browser forms handle these values automatically.
+
+For rules investigations, the worker records `AWAITING_REVIEW` for a supported finding, `NEEDS_REVIEW` for an unresolved result, and `NO_INCIDENT` for a measured result within the objective. H1 confirmation or a supported correction records `REVIEWED` and completes the advanced workflow. The saved diagnosis retains the original rules result alongside the named decision and evidence digest.
 
 The controlled `recovery` projection includes the stable `effect_id`, actual Git `pr` and `diff`, H2 `grant`, `ci`, `merge`, `applied` revision, and the measured `verification`, `acknowledgment` and `closure`. Recovery is enabled for corrected Case A when configured. Historical impact comes from the fixture and post-apply measurements come from the isolated synthetic workload.
 

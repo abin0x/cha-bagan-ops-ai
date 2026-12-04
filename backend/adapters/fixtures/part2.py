@@ -12,6 +12,7 @@ import json
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from threading import RLock
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from adapters.fixtures.part1 import UnknownDataset, parse_time
@@ -80,6 +81,7 @@ class Part2Fixtures:
     def __init__(self, root: Path, keep: int = 3) -> None:
         self.root = Path(root)
         self._keep = keep
+        self._cache_lock = RLock()
         self._documents: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
         self._series: "OrderedDict[str, List[MetricSeries]]" = OrderedDict()
         self._paths: Optional[Dict[str, Path]] = None
@@ -96,35 +98,37 @@ class Part2Fixtures:
         return '"step_seconds"' in head
 
     def _index(self) -> Dict[str, Path]:
-        if self._paths is None:
-            found: Dict[str, Path] = {}
-            for pattern in ("*/*.json", "*/*/*.json"):
-                for path in sorted(self.root.glob(pattern)):
-                    if path.stem in SKIP_STEMS or path.name.endswith(COMPACT_SUFFIX) or not self._is_stepped(path):
-                        continue
-                    found.setdefault(f"{path.parent.name}/{path.stem}", path)
-            self._paths = found
-        return self._paths
+        with self._cache_lock:
+            if self._paths is None:
+                found: Dict[str, Path] = {}
+                for pattern in ("*/*.json", "*/*/*.json"):
+                    for path in sorted(self.root.glob(pattern)):
+                        if path.stem in SKIP_STEMS or path.name.endswith(COMPACT_SUFFIX) or not self._is_stepped(path):
+                            continue
+                        found.setdefault(f"{path.parent.name}/{path.stem}", path)
+                self._paths = found
+            return self._paths
 
     def datasets(self) -> Sequence[str]:
         return list(self._index())
 
     def _document(self, dataset_id: str) -> Dict[str, Any]:
-        if dataset_id in self._documents:
-            self._documents.move_to_end(dataset_id)
-            return self._documents[dataset_id]
-        path = self._index().get(dataset_id)
-        if path is None:
-            raise UnknownDataset(dataset_id)
-        with open(path, encoding="utf-8") as handle:
-            document = json.load(handle)
-        for key in COMMENTARY_KEYS:
-            document.pop(key, None)
-        self._documents[dataset_id] = document
-        while len(self._documents) > self._keep:
-            dropped, _ = self._documents.popitem(last=False)
-            self._series.pop(dropped, None)
-        return document
+        with self._cache_lock:
+            if dataset_id in self._documents:
+                self._documents.move_to_end(dataset_id)
+                return self._documents[dataset_id]
+            path = self._index().get(dataset_id)
+            if path is None:
+                raise UnknownDataset(dataset_id)
+            with open(path, encoding="utf-8") as handle:
+                document = json.load(handle)
+            for key in COMMENTARY_KEYS:
+                document.pop(key, None)
+            self._documents[dataset_id] = document
+            while len(self._documents) > self._keep:
+                dropped, _ = self._documents.popitem(last=False)
+                self._series.pop(dropped, None)
+            return document
 
     # --- description -------------------------------------------------------------------
 
@@ -146,28 +150,33 @@ class Part2Fixtures:
 
     def all_series(self, dataset_id: str, window: TimeWindow) -> Sequence[MetricSeries]:
         """One sample per step. A sample of None is a scrape that did not happen."""
-        if dataset_id not in self._series:
+        with self._cache_lock:
             document = self._document(dataset_id)
             start = parse_time(document["window"]["start"])
-            step = timedelta(seconds=int(document["window"].get("step_seconds", 60)))
-            moments: List[datetime] = []
-            built = []
-            for position, raw in enumerate(document.get("counters") or [], 1):
-                values = raw.get("values") or []
-                while len(moments) < len(values):
-                    moments.append(start + len(moments) * step)
-                labels = {ATTRIBUTE_ALIASES.get(k, k): str(v) for k, v in (raw.get("labels") or {}).items()}
-                kind = "gauge" if raw.get("type") == "gauge" else "counter"
-                built.append(
-                    MetricSeries(dataset_id, f"SER-{position:03d}", raw["name"], labels, kind, tuple(zip(moments, values)))
-                )
-            self._series[dataset_id] = built
-        if window.start <= self.describe(dataset_id).window.start and window.end >= self.describe(dataset_id).window.end:
-            return list(self._series[dataset_id])
+            end = parse_time(document["window"]["end"])
+            series = self._series.get(dataset_id)
+            if series is None:
+                step = timedelta(seconds=int(document["window"].get("step_seconds", 60)))
+                moments: List[datetime] = []
+                series = []
+                for position, raw in enumerate(document.get("counters") or [], 1):
+                    values = raw.get("values") or []
+                    while len(moments) < len(values):
+                        moments.append(start + len(moments) * step)
+                    labels = {ATTRIBUTE_ALIASES.get(k, k): str(v) for k, v in (raw.get("labels") or {}).items()}
+                    kind = "gauge" if raw.get("type") == "gauge" else "counter"
+                    series.append(
+                        MetricSeries(dataset_id, f"SER-{position:03d}", raw["name"], labels, kind,
+                                     tuple(zip(moments, values)))
+                    )
+                if dataset_id in self._documents:
+                    self._series[dataset_id] = series
+        if window.start <= start and window.end >= end:
+            return list(series)
         return [
             MetricSeries(s.dataset_id, s.id, s.name, s.labels, s.kind,
                          tuple(p for p in s.points if window.start <= p[0] < window.end))
-            for s in self._series[dataset_id]
+            for s in series
         ]
 
     def series(

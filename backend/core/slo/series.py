@@ -59,7 +59,7 @@ class Activity:
 
 def activity(series: MetricSeries, start: datetime, end: datetime) -> Activity:
     """Activity in [start, end). A `window_total` series is one number for its window."""
-    if series.kind == "window_total" or len(series.points) < 2:
+    if series.kind == "window_total":
         value = series.points[-1][1] if series.points else None
         return Activity(value or 0, None, value or 0, None, None, False)
     if series.kind == "gauge":

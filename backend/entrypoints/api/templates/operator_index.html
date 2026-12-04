@@ -3,15 +3,27 @@
   <h1>Incidents</h1>
   {% if can_start %}
     <section class="panel">
-      <h2>Start a corrected A investigation</h2>
+      <h2>Start an investigation</h2>
       <form class="stack" method="post" action="{% url 'operator-index' %}">
         {% csrf_token %}
-        <input type="hidden" name="dataset_id" value="corrected/scenario-A">
         <input type="hidden" name="idempotency_key" value="{{ key }}">
-        <label for="as-of">Evidence cutoff</label>
-        <div><input id="as-of" name="as_of" type="text" value="2026-12-03T02:05:00+06:00" size="30" aria-describedby="as-of-hint" required></div>
-        <small id="as-of-hint">Choose a timestamp between 02:00 and 02:05 on December 3, 2026, including the UTC offset. The complete five-minute window closes at 02:05.</small>
-        <div><button type="submit">Start Investigator</button></div>
+        <label for="dataset">Fixture dataset
+          <select id="dataset" name="dataset_id" required>
+            {% if compact_datasets %}<optgroup label="Compact fixtures · hosted Investigator">
+              {% for dataset_id in compact_datasets %}
+                <option value="{{ dataset_id }}"{% if dataset_id == 'corrected/scenario-A' %} selected{% endif %}>{{ dataset_id }}</option>
+              {% endfor %}
+            </optgroup>{% endif %}
+            {% if series_datasets %}<optgroup label="Advanced fixtures · rules-based replay">
+              {% for dataset_id in series_datasets %}<option value="{{ dataset_id }}">{{ dataset_id }}</option>{% endfor %}
+            </optgroup>{% endif %}
+          </select>
+        </label>
+        <label for="as-of">Evidence cutoff (optional)
+          <input id="as-of" name="as_of" type="text" size="30" aria-describedby="as-of-hint">
+        </label>
+        <small id="as-of-hint">Leave blank to use the dataset’s decision time. For an earlier cutoff, enter an ISO 8601 timestamp with its UTC offset.</small>
+        <div><button type="submit">Start investigation</button></div>
       </form>
     </section>
   {% endif %}

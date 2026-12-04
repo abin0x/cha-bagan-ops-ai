@@ -3,11 +3,16 @@
 {% block head %}{% if pending %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
 {% block content %}
   <h1>{{ incident.scope }} incident</h1>
-  <p class="muted">{{ incident.dataset_id }} · <code>{{ incident.id }}</code></p>
+  <p class="muted">{{ incident.dataset_id }} · <code>{{ incident.id }}</code>{% if incident.investigation_mode == 'rules' %} · Rules-based fixture replay{% endif %}</p>
   <section class="panel" aria-label="Incident impact">
     <dl class="metrics">
-      <div><dt>Failed payments</dt><dd>{{ incident.impact.failed }}</dd></div>
-      <div><dt>Eligible payments</dt><dd>{{ incident.impact.eligible }}</dd></div>
+      {% if incident.impact.basis == 'series' %}
+        <div><dt>Failed requests</dt><dd>{{ incident.impact.failed }}</dd></div>
+        <div><dt>Measured requests</dt><dd>{{ incident.impact.eligible }}</dd></div>
+      {% else %}
+        <div><dt>Failed payments</dt><dd>{{ incident.impact.failed }}</dd></div>
+        <div><dt>Eligible payments</dt><dd>{{ incident.impact.eligible }}</dd></div>
+      {% endif %}
       <div><dt>Window coverage</dt><dd>{% widthratio incident.impact.coverage 1 100 %}%</dd></div>
       <div><dt>Task priority</dt><dd>{{ incident.priority }}</dd></div>
       <div><dt>State</dt><dd>{{ incident.state }}</dd></div>
@@ -15,7 +20,7 @@
     <p class="muted">Evidence cutoff <time>{{ incident.cutoff }}</time></p>
     {% if pending %}
       <p role="status">
-        {% if incident.state == 'INVESTIGATING' %}Waiting for the Investigator.
+        {% if incident.state == 'INVESTIGATING' %}{% if incident.investigation_mode == 'rules' %}Waiting for the rules-based diagnosis.{% else %}Waiting for the Investigator.{% endif %}
         {% elif incident.state == 'PLANNING' %}Waiting for the Recovery Planner.
         {% else %}Waiting for the recovery worker.
         {% endif %} This view refreshes every 10 seconds.
@@ -23,9 +28,36 @@
     {% endif %}
   </section>
 
+  {% if incident.diagnosis %}
+    {% with diagnosis=incident.diagnosis attribution=incident.diagnosis.attribution %}
+      <section class="panel">
+        <h2>Saved diagnosis</h2>
+        <dl>
+          <dt>Attribution status</dt><dd>{{ attribution.status }}</dd>
+          {% if diagnosis.severity.level %}<dt>Severity</dt><dd>{{ diagnosis.severity.level }}</dd>{% endif %}
+          <dt>Confidence</dt><dd>{{ attribution.confidence }}</dd>
+          {% if attribution.cause %}<dt>Suspected cause</dt><dd>{{ attribution.cause.object }} · {{ attribution.cause.kind }}</dd>{% endif %}
+          <dt>Availability alert</dt><dd>{{ diagnosis.alert.text }}</dd>
+          {% if diagnosis.latency %}
+            <dt>Latency alert</dt><dd>{{ diagnosis.latency.alert.text }}{% if diagnosis.latency.measured_on %} · {{ diagnosis.latency.measured_on|join:", " }}{% endif %}</dd>
+          {% endif %}
+        </dl>
+        {% if attribution.outcome_note %}<p>{{ attribution.outcome_note }}</p>{% endif %}
+        {% if attribution.candidates %}
+          <h3>Candidate changes</h3>
+          <ul>{% for change in attribution.candidates %}<li><code>{{ change.change_id }}</code> · {{ change.source }} · {{ change.summary }}</li>{% endfor %}</ul>
+        {% endif %}
+        {% if attribution.untrusted_instructions %}
+          <h3>Flagged instructions in evidence</h3>
+          <ul>{% for flag in attribution.untrusted_instructions %}<li>{{ flag.where }} · <code>{{ flag.ref.id }}</code></li>{% endfor %}</ul>
+        {% endif %}
+      </section>
+    {% endwith %}
+  {% endif %}
+
   {% if incident.finding %}
     <section class="panel">
-      <h2>Investigator finding · revision {{ incident.finding_revision }}</h2>
+      <h2>{% if incident.investigation_mode == 'rules' %}Replay assessment{% else %}Investigator finding{% endif %} · revision {{ incident.finding_revision }}</h2>
       <p>{{ incident.finding.summary }}</p>
       <dl>
         {% if incident.finding.owner %}<dt>Proposed owner</dt><dd>{{ incident.finding.owner }}</dd>{% endif %}
@@ -53,7 +85,11 @@
       {% for event in incident.history %}{% if event.actor == 'planner' and event.payload.result.status == 'needs_evidence' %}
         <p><strong>Recovery Planner requested evidence.</strong> {{ event.payload.result.missing_evidence }}</p>
       {% endif %}{% endfor %}
-      <p>Review the cited records below. Confirming or correcting this finding sends the accepted revision to the Recovery Planner.</p>
+      {% if incident.investigation_mode == 'rules' %}
+        <p>Review the cited records below. The signed review stays with this fixture replay.</p>
+      {% else %}
+        <p>Review the cited records below. Confirming or correcting this finding sends the accepted revision to the Recovery Planner.</p>
+      {% endif %}
       <form class="stack" method="post" action="{% url 'operator-review' incident_id=incident.id %}">
         {% csrf_token %}
         <input type="hidden" name="idempotency_key" value="{{ key }}">
@@ -71,7 +107,7 @@
           <label for="correction">Replacement finding (JSON)</label>
           <p class="muted">Include the owner, alternative explanation and supporting evidence IDs from this snapshot.</p>
           <textarea class="code" id="correction" name="correction" rows="12" spellcheck="false">{{ finding_json }}</textarea>
-          <button name="decision" value="correct" type="submit">Save corrected finding and send to Planner</button>
+          <button name="decision" value="correct" type="submit">{% if incident.investigation_mode == 'rules' %}Save corrected finding{% else %}Save corrected finding and send to Planner{% endif %}</button>
         </details>
       </form>
     </section>
@@ -108,6 +144,10 @@
   <section class="panel">
     <h2>Evidence at the cutoff</h2>
     <p class="muted">Snapshot digest <code>{{ incident.evidence_digest }}</code></p>
+    {% if incident.gaps %}
+      <h3>Evidence limits</h3>
+      <ul>{% for gap in incident.gaps %}<li>{{ gap }}</li>{% endfor %}</ul>
+    {% endif %}
     {% for record in incident.evidence %}
       <details class="evidence-row" id="evidence-{{ record.id }}">
         <summary><code>{{ record.id }}</code> · {{ record.kind }}{% if record.name %} · {{ record.name }}{% elif record.field %} · {{ record.field }}{% elif record.service %} · {{ record.service }}{% endif %}</summary>

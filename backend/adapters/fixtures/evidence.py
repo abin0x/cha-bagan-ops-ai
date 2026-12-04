@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import datetime, timedelta
 
+from adapters import presenters
 from adapters.fixtures.part1 import parse_time
 from config.container import container
 from core.decision.time_base import establish_time_base
 from core.domain.telemetry import TimeWindow
 from core.slo.engine import evaluate
+from core.slo.series import activity
 
 
 TECHNICAL_VALUE = re.compile(r"[\w./:|+=%-]{1,192}", re.ASCII)
@@ -20,6 +23,7 @@ SIGNAL_FIELDS = ("service", "source", "cluster", "reporter", "workload", "source
 LOOKBACK = timedelta(days=7)
 IMPACT_WINDOW = timedelta(minutes=5)
 PER_KIND_LIMIT = 24
+IMPACT_ID = "impact:eligible-payments"
 
 
 def _fields(raw, allowed):
@@ -34,11 +38,7 @@ def _fields(raw, allowed):
     return result
 
 
-def build_packet(dataset_id: str, as_of: datetime | str | None = None) -> dict:
-    box = container()
-    # The hosted packet derives impact from compact per-request observations.
-    source = box.compact_fixtures
-    dataset = source.describe(dataset_id)
+def _cutoff(dataset, as_of):
     if as_of is None:
         cutoff = dataset.decision_time
     elif isinstance(as_of, str):
@@ -49,6 +49,26 @@ def build_packet(dataset_id: str, as_of: datetime | str | None = None) -> dict:
         raise ValueError("as_of must be an offset-aware timestamp")
     if not dataset.window.start <= cutoff <= dataset.decision_time:
         raise ValueError("as_of must lie inside the telemetry window")
+    return cutoff
+
+
+def _append_records(packet, records, kind, project, required=()):
+    selected = {record.id for record in records[-PER_KIND_LIMIT:]}
+    selected.update(required)
+    included = [record for record in records if record.id in selected]
+    if len(included) < len(records):
+        packet["gaps"].append(f"{kind} results limited to {len(included)} of {len(records)} records.")
+    packet["evidence"].extend({"id": record.id, "kind": kind, **project(record)} for record in included)
+
+
+def build_packet(dataset_id: str, as_of: datetime | str | None = None) -> dict:
+    box = container()
+    dataset = box.metrics.describe(dataset_id)
+    cutoff = _cutoff(dataset, as_of)
+    if dataset_id not in box.compact_fixtures.datasets():
+        return _advanced_packet(box, dataset, cutoff)
+
+    source = box.compact_fixtures
     establish_time_base(box.decision_clock(cutoff).now(), dataset, box.ports.max_clock_skew)
 
     window = TimeWindow(dataset.window.start, cutoff)
@@ -62,39 +82,153 @@ def build_packet(dataset_id: str, as_of: datetime | str | None = None) -> dict:
         "coverage": available / IMPACT_WINDOW, "window_start": recent.start.isoformat(),
         "window_end": cutoff.isoformat(), "objective": float(policy.objective),
     }
-    evidence = [{"id": "impact:eligible-payments", "kind": "impact", "source": "request_observations", **impact}]
-    gaps = []
+    packet = {
+        "dataset_id": dataset_id, "cutoff": cutoff.isoformat(), "scope": policy.service, "impact": impact,
+        "directory": [{"service": item.id, "owner": item.owner} for item in source.services(dataset_id)],
+        "evidence": [{"id": IMPACT_ID, "kind": "impact", "source": "request_observations", **impact}],
+        "gaps": [],
+    }
     if available < IMPACT_WINDOW:
-        gaps.append("The five-minute impact window is only partially covered.")
+        packet["gaps"].append("The five-minute impact window is only partially covered.")
     if cutoff < dataset.window.end:
-        gaps.append("Full-window metric totals and undated compact spans are unavailable at this cutoff.")
-
-    def emit(records, kind, project):
-        if len(records) > PER_KIND_LIMIT:
-            gaps.append(f"{kind} results limited to the last {PER_KIND_LIMIT} of {len(records)} records.")
-        for record in records[-PER_KIND_LIMIT:]:
-            evidence.append({"id": record.id, "kind": kind, **project(record)})
+        packet["gaps"].append("Full-window metric totals and undated compact spans are unavailable at this cutoff.")
 
     changes = source.changes(dataset_id, TimeWindow(cutoff - LOOKBACK, cutoff))
-    emit(changes, "change", lambda rec: {
+    _append_records(packet, changes, "change", lambda rec: {
         "source": rec.source, **_fields(rec.attributes, (*CHANGE_FIELDS, "action", "target", "applied_value")),
     })
-    emit(source.all_series(dataset_id, window), "metric", lambda rec: {
+    _append_records(packet, source.all_series(dataset_id, window), "metric", lambda rec: {
         "name": rec.name, "labels": _fields(rec.labels, SIGNAL_FIELDS),
         "at": rec.points[-1][0].isoformat(), "value": rec.points[-1][1], "basis": rec.kind,
     })
-    emit(source.logs(dataset_id, window), "log", lambda rec: {
+    _append_records(packet, source.logs(dataset_id, window), "log", lambda rec: {
         "service": rec.service, "at": rec.timestamp.isoformat(), "trace_id": rec.trace_id,
         **_fields(rec.attributes, SIGNAL_FIELDS),
     })
-    emit(source.spans(dataset_id, window), "span", lambda rec: {
+    _append_records(packet, source.spans(dataset_id, window), "span", lambda rec: {
         "service": rec.service, "trace_id": rec.trace_id, "span_id": rec.span_id,
         "parent_span_id": rec.parent_span_id, "span_kind": rec.kind, "status": rec.status,
         "available_at": dataset.window.end.isoformat(), "timing": "undated compact span",
         **_fields(rec.attributes, SIGNAL_FIELDS),
     })
+    return packet
+
+
+def _series_impact(bundle, recent):
+    # Time-series samples are cumulative. A delta needs an adjacent sample on both ends
+    # and the whole interval must fit the five-minute impact window.
+    cadence = next((item.points[1][0] - item.points[0][0] for item in bundle.series if len(item.points) >= 2), None)
+    samples = {bucket.start: bucket for bucket in bundle.report.timeline}
+    covered = []
+    if cadence is not None:
+        for at, bucket in samples.items():
+            previous = at - cadence
+            if previous >= recent.start and (previous in samples or previous == bundle.dataset.window.start):
+                covered.append(bucket)
     return {
-        "dataset_id": dataset_id, "cutoff": cutoff.isoformat(), "scope": policy.service, "impact": impact,
-        "directory": [{"service": item.id, "owner": item.owner} for item in source.services(dataset_id)],
-        "evidence": evidence, "gaps": gaps,
+        "failed": sum(bucket.errors for bucket in covered),
+        "eligible": sum(bucket.valid for bucket in covered),
+        "excluded": 0,
+        "coverage": len(covered) * cadence / IMPACT_WINDOW if covered else 0.0,
+        "window_start": recent.start.isoformat(),
+        "window_end": recent.end.isoformat(),
+        "objective": float(bundle.report.objective),
+        "basis": "series",
     }
+
+
+def _required_records(attribution):
+    ids = {ref.id for ref in attribution.evidence}
+    ids.update(ref.id for mechanism in attribution.mechanisms for ref in mechanism.evidence)
+    ids.update(item.ref.id for item in attribution.untrusted_instructions)
+    for group in (attribution.ruled_out, attribution.candidates, attribution.latent_risks, attribution.amplifiers):
+        ids.update(item.change_id for item in group)
+    ids.update(field.change_id for phase in attribution.earlier for field in phase.fields)
+    if attribution.cause:
+        ids.update(field.change_id for field in attribution.cause.fields)
+    if attribution.prior_remediation:
+        ids.add(attribution.prior_remediation.change_id)
+    return ids
+
+
+def _rules_finding(result, impact, directory):
+    finding = result.attribution
+    cause = finding.cause
+    if finding.status == "ATTRIBUTED":
+        status = "finding"
+    elif finding.status in {"NO_FAILURE", "WITHIN_OBJECTIVE"} and impact["eligible"]:
+        status = "no_incident"
+    else:
+        status = "needs_evidence"
+    change_ids = [field.change_id for field in cause.fields] if status == "finding" and cause else []
+    missing = ""
+    if status == "needs_evidence":
+        missing = finding.question or next(iter(finding.gaps), "More covered observations are needed at this cutoff.")
+    summary = cause.summary if cause else " ".join(result.severity.reasons)
+    if status == "needs_evidence" and not result.report.valid and not finding.evidence:
+        summary = "No usable availability measurement is available at this cutoff."
+    return {
+        "status": status,
+        "summary": summary,
+        "owner": next((item["owner"] for item in directory if item["service"] == result.report.service), ""),
+        "evidence_ids": list(dict.fromkeys([IMPACT_ID, *(ref.id for ref in finding.evidence), *change_ids])),
+        "change_ids": list(dict.fromkeys(change_ids)),
+        "alternative": next((item.reason for item in finding.ruled_out), ""),
+        "missing_evidence": missing,
+    }
+
+
+def _advanced_packet(box, dataset, cutoff):
+    policy = box.slo_policy()
+    policy = replace(policy, timeline_span=max(policy.timeline_span, IMPACT_WINDOW * 2))
+    bundle, result = box.diagnosis_snapshot(dataset.dataset_id, policy=policy, as_of=cutoff)
+    recent = TimeWindow(max(dataset.window.start, cutoff - IMPACT_WINDOW), cutoff)
+    impact = _series_impact(bundle, recent)
+    directory = [{"service": item.id, "owner": item.owner} for item in box.metrics.services(dataset.dataset_id)]
+    packet = {
+        "mode": "rules", "dataset_id": dataset.dataset_id, "cutoff": cutoff.isoformat(),
+        "scope": result.report.service, "impact": impact, "directory": directory,
+        "evidence": [{"id": IMPACT_ID, "kind": "impact", "source": "counter_series", **impact}],
+        "gaps": list(result.attribution.gaps),
+        "diagnosis": presenters.diagnosis(result, proposal=None),
+        "rules_finding": _rules_finding(result, impact, directory),
+    }
+    if impact["coverage"] < 1:
+        packet["gaps"].append("Adjacent counter samples cover only part of the five-minute impact window.")
+    if not directory:
+        packet["gaps"].append("The fixture supplies no service directory or owner for this scope.")
+    required = _required_records(result.attribution)
+
+    def metric(record):
+        at, value = record.points[-1]
+        signal = activity(record, bundle.signal_start, cutoff)
+        return {
+            "name": record.name, "labels": _fields(record.labels, (*SIGNAL_FIELDS, "route", "le", "pod")),
+            "at": at.isoformat(), "value": value, "basis": record.kind,
+            "window_start": bundle.signal_start.isoformat(), "window_end": cutoff.isoformat(),
+            "window_activity": signal.total if signal.has_history else None,
+            "missing_samples": signal.no_data_steps,
+        }
+
+    def span(record):
+        available = (record.start + timedelta(milliseconds=record.duration_ms)
+                     if record.start is not None and record.duration_ms is not None else dataset.window.end)
+        return {
+            "service": record.service, "trace_id": record.trace_id, "span_id": record.span_id,
+            "parent_span_id": record.parent_span_id, "span_kind": record.kind, "status": record.status,
+            "start": record.start.isoformat() if record.start else None, "duration_ms": record.duration_ms,
+            "available_at": available.isoformat(), **_fields(record.attributes, SIGNAL_FIELDS),
+        }
+
+    _append_records(packet, tuple(item for item in bundle.series if item.points), "metric", metric, required)
+    _append_records(packet, bundle.logs, "log", lambda rec: {
+        "service": rec.service, "at": rec.timestamp.isoformat(), "trace_id": rec.trace_id,
+        "level": rec.level, "message_excerpt": rec.message[:320], **_fields(rec.attributes, SIGNAL_FIELDS),
+    }, required)
+    _append_records(packet, bundle.spans, "span", span, required)
+    _append_records(packet, bundle.changes, "change", lambda rec: {
+        "source": rec.source, "at": rec.at.isoformat() if rec.at else None,
+        **_fields(rec.attributes, (*CHANGE_FIELDS, "action", "target", "applied_value", "applied_revision",
+                                  "verb", "actor", "author", "merged_by", "resource", "flag", "time_known")),
+    }, required)
+    return packet

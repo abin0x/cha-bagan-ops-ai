@@ -10,6 +10,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from adapters.fixtures.part1 import UnknownDataset
 from adapters.persistence import handoff, recovery
+from config.container import container
 from core.decision.time_base import TimeBasesDiffer
 
 
@@ -107,9 +108,14 @@ def incidents(request, html=False):
     if request.method == "GET":
         items = handoff.list_incidents(services=_read_scope(roles, services))
         if html:
-            return render(request, "operator_index.html", {
-                "items": items, "can_start": "sre" in roles, "key": uuid.uuid4(),
-            })
+            context = {"items": items, "can_start": "sre" in roles, "key": uuid.uuid4()}
+            if context["can_start"]:
+                box = container()
+                compact = box.compact_fixtures.datasets()
+                compact_ids = set(compact)
+                context["compact_datasets"] = compact
+                context["series_datasets"] = [item for item in box.metrics.datasets() if item not in compact_ids]
+            return render(request, "operator_index.html", context)
         return JsonResponse({"items": items, "total": len(items)})
     if "sre" not in roles:
         return _error(request, html, "forbidden", "Only an on-call SRE can start an investigation.", 403)
@@ -126,7 +132,7 @@ def incidents(request, html=False):
         result = handoff.start(dataset, as_of=cutoff, actor=request.user.get_username(),
                                idempotency_key=_key(request, data))
     except UnknownDataset:
-        return _error(request, html, "unknown-dataset", "Unknown compact dataset.", 404)
+        return _error(request, html, "unknown-dataset", "Unknown fixture dataset.", 404)
     except TimeBasesDiffer as exc:
         return _error(request, html, exc.code, str(exc), 409)
     except handoff.HandoffError as exc:
@@ -146,14 +152,15 @@ def incident(request, incident_id, html=False):
         data = handoff.detail(incident_id, services=_read_scope(roles, services))
     except handoff.HandoffError as exc:
         return _error(request, html, exc.code, exc.message, exc.status)
+    rules_replay = data.get("investigation_mode") == "rules"
     data["operator"] = {
         "actor": request.user.get_username(),
         "roles": sorted(roles),
         "can_review": ("sre" in roles or data["scope"] in services)
         and data["state"] in {"AWAITING_REVIEW", "NEEDS_REVIEW"},
-        "can_release": "platform" in roles,
-        "can_approve_merge": "platform" in roles,
-        "can_close": "sre" in roles,
+        "can_release": not rules_replay and "platform" in roles,
+        "can_approve_merge": not rules_replay and "platform" in roles,
+        "can_close": not rules_replay and "sre" in roles,
     }
     if html:
         finding = {k: v for k, v in (data.get("finding") or {}).items() if k != "provider"}

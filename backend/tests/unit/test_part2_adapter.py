@@ -1,7 +1,9 @@
 """The time-series fixture reader: translation at the boundary, nothing guessed."""
 import builtins
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from threading import Barrier
 
 import pytest
 
@@ -75,6 +77,25 @@ def test_series_have_one_sample_per_step_and_a_missing_scrape_stays_missing(sour
     assert any(value is None for _, value in first.points), "the scrape gap is kept as None"
     assert {s.kind for s in series} == {"counter", "gauge"}
     assert len({s.id for s in series}) == len(series)
+
+
+def test_concurrent_case_reads_survive_fixture_cache_eviction():
+    reader = Part2Fixtures(FIXTURES, keep=1)
+    cases = reader.datasets()[:4]
+    ready = Barrier(len(cases))
+
+    def read(dataset_id):
+        window = reader.describe(dataset_id).window
+        cutoff = window.start + timedelta(minutes=3)
+        ready.wait(timeout=15)
+        return reader.all_series(dataset_id, TimeWindow(window.start, cutoff))
+
+    with ThreadPoolExecutor(max_workers=len(cases)) as pool:
+        observations = list(pool.map(read, cases))
+
+    for dataset_id, series in zip(cases, observations):
+        assert series
+        assert all(item.dataset_id == dataset_id and len(item.points) == 3 for item in series)
 
 
 def test_two_names_for_one_attribute_are_translated_and_unknown_names_are_kept(source):

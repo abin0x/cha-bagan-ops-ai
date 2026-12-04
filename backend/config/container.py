@@ -19,10 +19,11 @@ from adapters.fixtures.part2 import Part2Fixtures
 from adapters.persistence.event_store import MemoryAuditStore, PostgresAuditStore
 from adapters.reasoning.fault import FaultReasoning
 from adapters.reasoning.rules import RulesReasoning
+from core.attribution.evidence import Bundle
 from core.ports import AuditStore, ChangeEventSource, Clock, LogQuery, MetricsQuery, Reasoning, TraceQuery
 from core.reasoning.contract import ReasoningRequest
 from core.slo.policy import SloPolicy
-from core.usecases.diagnose import Diagnosis, diagnose
+from core.usecases.diagnose import Diagnosis, diagnosis_snapshot
 from core.usecases.slo import SloEvaluation, evaluate_dataset, evaluate_services
 
 
@@ -57,12 +58,19 @@ class Container:
             dataset_id, self.ports.max_clock_skew, as_of
         )
 
-    def diagnose(self, dataset_id: str, policy: Optional[SloPolicy] = None) -> Diagnosis:
+    def diagnose(
+        self, dataset_id: str, policy: Optional[SloPolicy] = None, *, as_of: Optional[datetime] = None,
+    ) -> Diagnosis:
+        return self.diagnosis_snapshot(dataset_id, policy, as_of=as_of)[1]
+
+    def diagnosis_snapshot(
+        self, dataset_id: str, policy: Optional[SloPolicy] = None, *, as_of: Optional[datetime] = None,
+    ) -> tuple[Bundle, Diagnosis]:
         dataset = self.metrics.describe(dataset_id)
-        clock = self.decision_clock(dataset.decision_time)
-        return diagnose(
+        clock = self.decision_clock(as_of or dataset.decision_time)
+        return diagnosis_snapshot(
             self.metrics, self.logs, self.traces, self.changes, clock, policy or self.slo_policy(),
-            load_mechanisms(settings.MECHANISMS_CONFIG), dataset_id, self.ports.max_clock_skew,
+            load_mechanisms(settings.MECHANISMS_CONFIG), dataset_id, self.ports.max_clock_skew, as_of=as_of,
         )
 
     def evaluate_service_slos(self, dataset_id: str):

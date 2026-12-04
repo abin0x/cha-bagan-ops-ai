@@ -6,6 +6,8 @@ Built for the AI Builders Hackathon 2026 Grand Finale (challenge "CHA-BAGAN OPS 
 
 The Investigator and Recovery Planner run as Django worker jobs. An on-call SRE or scoped service owner reviews the cited finding before the Planner can draft a recovery proposal. The Django operator workspace can also run an opt-in controlled Git recovery for corrected Case A.
 
+Advanced fixtures I–Q and the ten variants also support saved investigations. They use the local attribution rules and the same PostgreSQL-backed operator and worker workflow.
+
 ## Setup from a clean clone
 
 You need Git and Docker Desktop (or Docker Engine with the Compose plugin). Nothing else has to be installed to run the platform.
@@ -95,6 +97,15 @@ $env:RUN_LIVE_OPENAI = "1"
 python -m pytest -q -m live_openai
 Remove-Item Env:RUN_LIVE_OPENAI
 ```
+
+### Run an advanced investigation
+
+1. Start PostgreSQL, Django and the worker. Sign in at `/operator` as an on-call SRE using the account setup above.
+2. Select an `advanced/` or `variants/` dataset. An optional `as_of` timestamp selects the evidence cutoff. The default is the dataset's final decision time.
+3. Open the saved investigation after the worker finishes. Inspect its severity, evidence citations, candidate changes, availability and latency, and any evidence request. For example, J records a measured within-objective result, L identifies a dependency, and P asks for missing change evidence.
+4. Confirm a supported finding or record a cited correction or decline. The named review stays in the incident history. This rules workflow stops at investigation and review.
+
+The five-minute impact uses complete adjacent counter samples. The supplied series end one sample before the exclusive window end, so the final snapshot typically covers four of the five minutes. The longer diagnosis evaluates the recorded history separately. Use the PostgreSQL-backed `tests/integration/test_investigator_handoff.py` suite to exercise the saved path for all nine cases and ten variants.
 
 ### Run the controlled Case A recovery
 

@@ -43,7 +43,7 @@ SCHEMAS = {
 }
 
 
-def _check_fields(task, value):
+def _check_fields(task, value, *, statuses=None):
     fields = SCHEMAS[task]["properties"]
     if not isinstance(value, dict) or set(value) != set(fields):
         raise ReasoningFailure("invalid_output_fields")
@@ -54,9 +54,10 @@ def _check_fields(task, value):
                     or not all(isinstance(i, str) and 0 < len(i) <= 160 for i in item)
                     or len(set(item)) != len(item)):
                 raise ReasoningFailure("invalid_citations")
-        elif (not isinstance(item, str) or len(item) > 1600
-              or ("enum" in spec and item not in spec["enum"])):
-            raise ReasoningFailure("invalid_output_value")
+        else:
+            allowed = statuses if key == "status" and statuses is not None else spec.get("enum")
+            if not isinstance(item, str) or len(item) > 1600 or (allowed is not None and item not in allowed):
+                raise ReasoningFailure("invalid_output_value")
 
 
 def _check_current_changes(rows, selected, cutoff):
@@ -84,21 +85,45 @@ def _check_current_changes(rows, selected, cutoff):
             raise ReasoningFailure("superseded_or_ambiguous_change")
 
 
-def _references(value, context):
+def _references(value, context, *, require_applied_git=True):
     rows = {row["id"]: row for row in context["evidence"]}
     cited = set(value["evidence_ids"])
     changes = set(value["change_ids"])
     if not cited <= rows.keys() or not changes <= cited:
         raise ReasoningFailure("unknown_evidence")
-    _check_current_changes(rows, changes, context["cutoff"])
+    if require_applied_git:
+        _check_current_changes(rows, changes, context["cutoff"])
+    elif any(rows[item]["kind"] != "change" for item in changes):
+        raise ReasoningFailure("invalid_change_reference")
     if not value["summary"].strip():
         raise ReasoningFailure("missing_summary")
     if value["status"] == "needs_evidence":
         if not value["missing_evidence"].strip() or changes:
             raise ReasoningFailure("missing_evidence_question")
-    elif not changes or value["missing_evidence"].strip():
+    elif value["status"] == "no_incident":
+        if changes or value["missing_evidence"].strip():
+            raise ReasoningFailure("unsupported_no_incident")
+    elif (require_applied_git and not changes) or value["missing_evidence"].strip():
         raise ReasoningFailure("unsupported_change")
     return rows
+
+
+def _check_impact_citation(cited, context):
+    if not any(row["kind"] == "impact" and all(row.get(k) == v for k, v in context["impact"].items())
+               for row in cited):
+        raise ReasoningFailure("missing_impact_citation")
+
+
+def _check_finding_evidence(rows, value, context, *, allow_unknown_owner=False):
+    cited = [rows[item] for item in value["evidence_ids"]]
+    _check_impact_citation(cited, context)
+    affected = {context["scope"]} | {rows[item].get("object_name") for item in value["change_ids"]}
+    owners = {item["owner"] for item in context.get("directory", []) if item["service"] in affected}
+    owner_supported = value["owner"] in owners or (allow_unknown_owner and not value["owner"])
+    if not owner_supported or not value["alternative"].strip():
+        raise ReasoningFailure("unsupported_owner_or_alternative")
+    if not any(row["kind"] in {"metric", "log", "span"} for row in cited):
+        raise ReasoningFailure("missing_symptom_evidence")
 
 
 def validate_finding(value, context):
@@ -106,16 +131,20 @@ def validate_finding(value, context):
     _check_fields("investigator", value)
     rows = _references(value, context)
     if value["status"] == "finding":
-        cited = [rows[i] for i in value["evidence_ids"]]
-        if not any(row["kind"] == "impact" and all(row.get(k) == v for k, v in context["impact"].items())
-                   for row in cited):
-            raise ReasoningFailure("missing_impact_citation")
-        affected = {context["scope"]} | {rows[i].get("object_name") for i in value["change_ids"]}
-        owners = {s["owner"] for s in context.get("directory", []) if s["service"] in affected}
-        if value["owner"] not in owners or not value["alternative"].strip():
-            raise ReasoningFailure("unsupported_owner_or_alternative")
-        if not any(row["kind"] in {"metric", "log", "span"} for row in cited):
-            raise ReasoningFailure("missing_symptom_evidence")
+        _check_finding_evidence(rows, value, context)
+    return dict(value)
+
+
+def validate_rules_finding(value, context):
+    """Ground a replay diagnosis or H1 correction without imposing a Git execution gate."""
+    _check_fields("investigator", value, statuses=("finding", "needs_evidence", "no_incident"))
+    rows = _references(value, context, require_applied_git=False)
+    if value["status"] == "finding":
+        _check_finding_evidence(rows, value, context, allow_unknown_owner=True)
+    elif value["status"] == "no_incident":
+        _check_impact_citation([rows[item] for item in value["evidence_ids"]], context)
+        if context["impact"]["coverage"] <= 0 or context["impact"]["eligible"] <= 0:
+            raise ReasoningFailure("missing_measurement")
     return dict(value)
 
 

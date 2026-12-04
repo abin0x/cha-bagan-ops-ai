@@ -13,6 +13,7 @@ from django.utils import timezone
 from adapters.fixtures.evidence import build_packet
 from adapters.persistence.event_store import PostgresAuditStore
 from adapters.persistence.models import ControlledRecovery, EventRecord, HandoffIncident, HandoffReceipt, ReasoningJob
+from adapters.reasoning.contracts import validate_rules_finding
 from adapters.reasoning.workflow import ReasoningFailure, propose, validate_finding
 from core.domain.events import NewEvent
 
@@ -24,6 +25,7 @@ STEP_LIMIT, TOKEN_LIMIT, ACTIVE_SECONDS_LIMIT = 12, 60_000, 300
 PROMPT_AND_OUTPUT_ALLOWANCE = 6_000
 ATTEMPT_SECONDS = 30
 CONTROLLED_DATASET = "corrected/scenario-A"
+FINDING_STATES = {"finding": "AWAITING_REVIEW", "needs_evidence": "NEEDS_REVIEW", "no_incident": "NO_INCIDENT"}
 
 
 class HandoffError(Exception):
@@ -82,6 +84,7 @@ def _summary(incident):
         "scope": incident.scope,
         "cutoff": incident.packet["cutoff"],
         "impact": incident.packet["impact"],
+        "investigation_mode": incident.packet.get("mode", "hosted"),
         "state": incident.state,
         "priority": incident.priority,
         "finding_revision": incident.finding_revision,
@@ -101,6 +104,8 @@ def detail(incident_id, *, services=None):
             **_summary(incident),
             "evidence_digest": incident.evidence_digest,
             "evidence": incident.packet["evidence"],
+            "gaps": incident.packet.get("gaps", []),
+            "diagnosis": incident.packet.get("diagnosis") if incident.finding else None,
             "finding": incident.finding,
             "review": incident.review,
             "proposal": incident.proposal,
@@ -154,7 +159,7 @@ def start(dataset_id, *, as_of=None, actor, idempotency_key):
             receipt.incident = incident
             receipt.event_seq = _record(incident, "investigation_queued", actor, {
                 "dataset_id": dataset_id, "cutoff": packet["cutoff"], "evidence_digest": incident.evidence_digest,
-                "priority": priority, "impact": packet["impact"],
+                "priority": priority, "impact": packet["impact"], "mode": packet.get("mode", "hosted"),
             })
             receipt.save(update_fields=["incident", "event_seq"])
         return _result(receipt, created)
@@ -187,15 +192,19 @@ def review(incident_id, *, actor, role, services, decision, finding_revision, ev
             raise HandoffError("stale-revision", 409, "The finding or evidence has changed. Reload for review.")
         if not incident.finding or (incident.review and decision == "confirm"):
             raise HandoffError("invalid-transition", 409, "There is no unreviewed finding to confirm.")
+        if incident.state == "NO_INCIDENT":
+            raise HandoffError("invalid-transition", 409, "This investigation found no incident to review.")
         if decision == "confirm" and incident.finding["status"] != "finding":
             raise HandoffError("invalid-transition", 409, "Resolve the missing evidence before confirming.")
+        rules = incident.packet.get("mode") == "rules"
         if decision == "correct":
             if not isinstance(correction, dict) or correction.get("status") != "finding":
                 raise HandoffError("invalid-field", 422, "Supply the supported replacement finding.")
             corrected = dict(correction)
             corrected.pop("provider", None)
+            validate = validate_rules_finding if rules else validate_finding
             try:
-                validate_finding(corrected, incident.packet)
+                validate(corrected, incident.packet)
             except ReasoningFailure as exc:
                 raise HandoffError("invalid-field", 422, "The corrected finding fails evidence validation.") from exc
             incident.finding = corrected
@@ -213,6 +222,8 @@ def review(incident_id, *, actor, role, services, decision, finding_revision, ev
         }
         if decision == "decline":
             incident.state = "NEEDS_REVIEW"
+        elif rules:
+            incident.state = "REVIEWED"
         else:
             ReasoningJob.objects.create(
                 incident=incident, task="planner", input_revision=incident.finding_revision, priority=incident.priority
@@ -256,6 +267,14 @@ def _reserve(claim):
         if claim.attempts > MAX_ATTEMPTS:
             return None, 0, "attempt-limit"
         packet = dict(incident.packet)
+        if packet.get("mode") == "rules":
+            if job.task != "investigator":
+                return None, 0, "unsupported-rules-role"
+            _record(incident, "reasoning_started", job.task, {
+                "job": job.pk, "attempt": job.attempts, "input_revision": job.input_revision,
+                "reserved_tokens": 0, "reserved_seconds": 0, "adapter": "rules",
+            })
+            return packet, 0, ""
         if job.task == "planner":
             if not incident.review or incident.review["decision"] not in ("confirm", "correct"):
                 return None, 0, "review-required"
@@ -289,12 +308,18 @@ def process_one(*, provider=None, incident_id=None):
     retryable = False
     started = time.monotonic()
     if not error:
+        rules = packet.get("mode") == "rules"
+        if rules:
+            metadata = {"adapter": "rules", "tokens_used": 0}
         try:
-            result = propose(claim.task, packet, provider=provider)
-            metadata = result.get("provider", {})
+            if rules:
+                result = {**validate_rules_finding(packet.get("rules_finding"), packet), "provider": metadata}
+            else:
+                result = propose(claim.task, packet, provider=provider)
+                metadata = result.get("provider", {})
         except ReasoningFailure as exc:
             error = exc.code
-            metadata = exc.metadata
+            metadata.update(exc.metadata)
             retryable = exc.retryable
 
     with transaction.atomic():
@@ -331,7 +356,7 @@ def process_one(*, provider=None, incident_id=None):
             if job.task == "investigator":
                 incident.finding_revision += 1
                 incident.finding = result
-                incident.state = "AWAITING_REVIEW" if result["status"] == "finding" else "NEEDS_REVIEW"
+                incident.state = FINDING_STATES[result["status"]]
             elif result["status"] == "proposal":
                 incident.proposal = {
                     **result, "finding_revision": incident.finding_revision, "review": incident.review,

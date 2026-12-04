@@ -18,7 +18,7 @@ from config.container import container
 from core.decision.time_base import DecisionRefused
 from core.domain.telemetry import TimeWindow
 from core.slo.policy import PolicyError
-from entrypoints.api import presenters
+from adapters import presenters
 
 LOOK_BACK = timedelta(days=30)
 

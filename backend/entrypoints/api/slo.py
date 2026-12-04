@@ -13,12 +13,12 @@ from datetime import datetime
 from django.http import JsonResponse
 from django.shortcuts import render
 
+from adapters import presenters
 from adapters.fixtures.part1 import UnknownDataset
 from config.container import container
 from core.decision.time_base import DecisionRefused
 from core.reasoning.contract import build_request, check_output
 from core.slo.policy import PolicyError
-from entrypoints.api import presenters
 
 
 class BadRequest(ValueError):
