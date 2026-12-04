@@ -114,3 +114,17 @@ def test_page_shows_the_refusal_instead_of_numbers(client, system_clock_containe
     assert response.status_code == 409
     assert "No decision is made" in html
     assert "Burn-rate ladder" not in html
+
+
+def test_services_endpoint_lists_the_whole_directory(client):
+    name = client.get("/api/datasets").json()["datasets"][0]
+    body = client.get(f"/api/datasets/{name}/services").json()
+    bases = {item["basis"] for item in body["services"]}
+    assert bases == {"edge_requests", "no_edge_observations", "internal_metrics_only"}
+    for item in body["services"]:
+        assert (item["slo"] is None) == (not item["edge_path"])
+
+
+def test_services_endpoint_is_refused_under_the_system_clock(client, system_clock_container):
+    name = system_clock_container.metrics.datasets()[0]
+    assert client.get(f"/api/datasets/{name}/services").status_code == 409

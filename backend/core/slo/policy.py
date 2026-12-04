@@ -18,7 +18,7 @@ HISTORIES = ("observed", "clean_prior")
 # What a firing tier does. "page" wakes someone; "ticket" is a recorded, visible decision.
 ACTIONS = ("page", "ticket")
 TOP_LEVEL_KEYS = {
-    "services", "exclusions", "burn_rate_ladder", "tier_comparison", "long_window_history",
+    "services", "edge_defaults", "exclusions", "burn_rate_ladder", "tier_comparison", "long_window_history",
     "timeline_bucket", "safety", "timezone",
 }
 MATCHABLE_FIELDS = {"is_canary", "mesh_rejected", "attempt_number", "route", "service", "outcome"}
@@ -152,9 +152,12 @@ def parse_policy(data: Mapping[str, Any], service: Optional[str] = None) -> SloP
         if len(edge) != 1:
             raise PolicyError("name the service: configuration does not have exactly one edge-path service")
         service = edge[0]
-    if service not in services:
+    defaults = data.get("edge_defaults") or {}
+    if not isinstance(defaults, Mapping):
+        raise PolicyError("edge_defaults must be a mapping")
+    if service not in services and not defaults:
         raise PolicyError(f"no SLO configured for service {service!r}")
-    body = services[service]
+    body = {**defaults, **(services.get(service) or {})}
     tiers = tuple(_parse_tier(t) for t in data.get("burn_rate_ladder") or ())
     if not tiers:
         raise PolicyError("burn_rate_ladder needs at least one tier")

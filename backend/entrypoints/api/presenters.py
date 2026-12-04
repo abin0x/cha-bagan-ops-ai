@@ -169,3 +169,30 @@ def evaluation(value: SloEvaluation) -> Dict[str, Any]:
         "skew_seconds": value.time_base.skew.total_seconds(),
     }
     return body
+
+
+BASIS_TEXT = {
+    "edge_requests": "request observations at the edge name this service",
+    "no_edge_observations": "on the edge path, but no request observation names it; nothing is estimated",
+    "internal_metrics_only": "off the edge path: no user-facing objective, internal metrics only",
+}
+
+
+def service_slo(value) -> Dict[str, Any]:
+    return {
+        "service": value.service,
+        "owner": value.owner,
+        "edge_path": value.edge_path,
+        "basis": value.basis,
+        "basis_text": BASIS_TEXT[value.basis],
+        "slo": report(value.report) if value.report is not None else None,
+        "internal_metrics": [
+            {
+                "id": item.id,
+                "name": item.name,
+                "labels": dict(item.labels),
+                "value": item.points[-1][1] if item.points else None,
+            }
+            for item in value.internal_series
+        ],
+    }

@@ -11,12 +11,12 @@ from django.conf import settings
 
 from adapters.clock.clocks import FixtureClock, SystemClock
 from adapters.config.ports_file import PortsConfig, load_ports
-from adapters.config.slo_file import load_policy
+from adapters.config.slo_file import load_policy, load_policy_source
 from adapters.fixtures.part1 import Part1Fixtures
 from adapters.persistence.event_store import MemoryAuditStore, PostgresAuditStore
 from core.ports import AuditStore, Clock, MetricsQuery
 from core.slo.policy import SloPolicy
-from core.usecases.slo import SloEvaluation, evaluate_dataset
+from core.usecases.slo import SloEvaluation, evaluate_dataset, evaluate_services
 
 
 @dataclass(frozen=True)
@@ -41,6 +41,14 @@ class Container:
             self.clock.set(as_of or dataset.decision_time)
         return evaluate_dataset(
             self.metrics, self.clock, policy or self.slo_policy(), dataset_id, self.ports.max_clock_skew, as_of
+        )
+
+    def evaluate_service_slos(self, dataset_id: str):
+        dataset = self.metrics.describe(dataset_id)
+        if isinstance(self.clock, FixtureClock):
+            self.clock.set(dataset.decision_time)
+        return evaluate_services(
+            self.metrics, self.clock, load_policy_source(settings.SLO_CONFIG), dataset_id, self.ports.max_clock_skew
         )
 
 

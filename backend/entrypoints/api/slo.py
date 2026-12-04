@@ -4,6 +4,7 @@ GET /api/datasets                       datasets the metrics source can answer f
 GET /api/datasets/<set>/<name>/slo      indicator, exclusions and ladder for one dataset
         ?objective=0.99                 evaluate the stored telemetry under another objective
         ?as_of=<ISO time>               what was known at an earlier moment in the window
+GET /api/datasets/<set>/<name>/services one entry per service in the directory: its SLO, or its internal metrics
 GET /                                   the same report as a page
 """
 from datetime import datetime
@@ -98,3 +99,15 @@ def page(request):
         except DecisionRefused as exc:
             context["refusal"], status = _refusal(exc), 409
     return render(request, "indicator.html", context, status=status)
+
+
+def dataset_services(request, group, name):
+    try:
+        result = container().evaluate_service_slos(f"{group}/{name}")
+    except UnknownDataset:
+        return JsonResponse({"error": "unknown_dataset", "message": f"no dataset {group}/{name}"}, status=404)
+    except PolicyError as exc:
+        return JsonResponse({"error": "bad_policy", "message": str(exc)}, status=500)
+    except DecisionRefused as exc:
+        return JsonResponse(_refusal(exc), status=409)
+    return JsonResponse({"dataset_id": f"{group}/{name}", "services": [presenters.service_slo(i) for i in result]})

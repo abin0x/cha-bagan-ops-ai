@@ -27,3 +27,12 @@ class DatasetInfo:
         """The moment decisions are made for this telemetry: the declared one, else the
         end of the window. Never the wall clock."""
         return self.declared_decision_time or self.window.end
+
+
+@dataclass(frozen=True)
+class ServiceEntry:
+    """One line of the service directory, as the telemetry source declares it."""
+
+    id: str
+    owner: str
+    edge_path: bool

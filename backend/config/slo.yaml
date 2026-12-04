@@ -1,11 +1,19 @@
 # SLO policy. Edit a value and reload the page: the stored telemetry is re-evaluated,
 # nothing is ingested again and no code changes.
 
+# Every service that the dataset directory marks as on the edge path gets an SLO:
+# these defaults, unless it has its own entry under "services". Services off the edge
+# path have no user-facing objective and are reported on their internal metrics only.
+edge_defaults:
+  measured_at: gateway-edge
+  objective: 0.999            # 99.9%. Above 0, at most 1. At 1 there is no budget and burn is undefined.
+  window_days: 30
+
 services:
-  payments-api:
+  payments-api:               # the journey the edge request observations describe
     edge_path: true
     measured_at: gateway-edge
-    objective: 0.999          # 99.9%. Above 0, at most 1. At 1 there is no budget and burn is undefined.
+    objective: 0.999
     window_days: 30
 
 exclusions:                   # each rule's removed count, and the indicator without it, are shown

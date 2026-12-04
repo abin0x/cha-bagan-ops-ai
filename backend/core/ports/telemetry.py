@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Mapping, Optional, Protocol, Sequence
 
-from core.domain.dataset import DatasetInfo
+from core.domain.dataset import DatasetInfo, ServiceEntry
 from core.domain.telemetry import LogLine, MetricSeries, RequestObservation, Span, TimeWindow
 
 
@@ -13,6 +13,14 @@ class MetricsQuery(Protocol):
 
     def describe(self, dataset_id: str) -> DatasetInfo:
         """The span the telemetry covers and, when the source states one, its decision time."""
+        ...
+
+    def services(self, dataset_id: str) -> Sequence[ServiceEntry]:
+        """The service directory for this telemetry: owner and edge-path membership."""
+        ...
+
+    def all_series(self, dataset_id: str, window: TimeWindow) -> Sequence[MetricSeries]:
+        """Every metric series in the window, whatever its name."""
         ...
 
     def requests(self, dataset_id: str, window: TimeWindow) -> Sequence[RequestObservation]:

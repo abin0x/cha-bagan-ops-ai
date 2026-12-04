@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
-from core.domain.dataset import DatasetInfo
+from core.domain.dataset import DatasetInfo, ServiceEntry
 from core.domain.telemetry import MetricSeries, RequestObservation, TimeWindow
 
 # Commentary written for a human reader of the fixture. Never evidence.
@@ -107,18 +107,32 @@ class Part1Fixtures:
             self._requests[dataset_id] = rows
         return [row for row in self._requests[dataset_id] if window.start <= row.timestamp < window.end]
 
-    def series(
-        self, dataset_id: str, name: str, window: TimeWindow, matchers: Optional[Mapping[str, str]] = None
-    ) -> Sequence[MetricSeries]:
+    def services(self, dataset_id: str) -> Sequence[ServiceEntry]:
+        return [
+            ServiceEntry(str(raw["id"]), str(raw.get("owner", "")), bool(raw.get("edge_path", False)))
+            for raw in self.raw_context(dataset_id).get("services") or []
+        ]
+
+    def all_series(self, dataset_id: str, window: TimeWindow) -> Sequence[MetricSeries]:
         """These files hold one total per series for the whole window."""
         found = []
         for raw in self._document(dataset_id).get("metric_series") or []:
-            labels = raw.get("labels") or {}
-            if raw.get("name") != name or any(labels.get(k) != v for k, v in (matchers or {}).items()):
-                continue
             end = parse_time(raw["window_end"])
-            found.append(MetricSeries(dataset_id, raw["id"], name, labels, "window_total", ((end, raw.get("value")),)))
+            found.append(
+                MetricSeries(
+                    dataset_id, raw["id"], raw["name"], raw.get("labels") or {}, "window_total",
+                    ((end, raw.get("value")),),
+                )
+            )
         return found
+
+    def series(
+        self, dataset_id: str, name: str, window: TimeWindow, matchers: Optional[Mapping[str, str]] = None
+    ) -> Sequence[MetricSeries]:
+        return [
+            item for item in self.all_series(dataset_id, window)
+            if item.name == name and all(item.labels.get(k) == v for k, v in (matchers or {}).items())
+        ]
 
     def info(self, dataset_id: str) -> DatasetInfo:
         document = self._document(dataset_id)

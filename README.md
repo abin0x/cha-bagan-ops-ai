@@ -60,6 +60,7 @@ Open http://localhost:8080/ for the indicator page: pick a dataset and see the u
 | `GET /` | Indicator page (server-rendered; the browser calculates nothing) |
 | `GET /api/datasets` | Datasets found by listing the fixture directory |
 | `GET /api/datasets/<set>/<name>/slo` | Indicator, exclusions, ladder and timeline as JSON. `?objective=0.99` evaluates under another objective; `?as_of=<ISO time>` shows what was known at an earlier moment |
+| `GET /api/datasets/<set>/<name>/services` | One entry per service in the dataset directory: its SLO when it is on the edge path, its internal metrics otherwise |
 | `GET /healthz` | The process is alive |
 | `GET /readyz` | Ready to serve; fails only when the database is unreachable, and lists other problems under `degraded` |
 | `GET /status` | Which adapter each port uses |
@@ -113,6 +114,7 @@ These are choices the challenge statement leaves open. Each is a configuration v
 |---|---|
 | Time | Decisions use the dataset's time: its declared decision time when it has one, otherwise the end of its window. The platform clock is only compared with it. If they are more than `clock.max_skew_seconds` apart (300 s), the platform refuses to decide with `time_bases_differ` and allows no automatic action. The default clock is the replay clock; the wall clock is for live telemetry. |
 | Indicator | Measured on request observations at the edge. A request is excluded when any enabled rule matches it. Each rule shows the requests it removed and the error rate with that rule alone switched off. |
+| Services | Service names come from the directory in the dataset. Every service on the edge path gets an SLO: `edge_defaults` in `slo.yaml`, unless it has its own entry. The request observations name one service; an edge-path service that no observation names is reported as `no_edge_observations` with an empty indicator, and nothing is estimated for it. Services off the edge path have no user-facing objective and are reported on their internal metrics only. |
 | Retries | Attempts after the first are excluded, so a request that failed three times counts as one failed request. The rows carry no request id, so a failed first attempt whose retry succeeded would still count as failed. |
 | Identical rows | Many requests share a second and can be identical in every column. They are all counted; nothing is de-duplicated by content. |
 | Burn rate | Error rate divided by (1 − objective), held as exact fractions, so a value sitting exactly on a tier factor compares the same way everywhere. |
