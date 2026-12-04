@@ -12,6 +12,18 @@ npm run dev:api          # terminal 1: team-generated dev API stub on :8000
 npm run start            # terminal 2: console on http://localhost:3000
 ```
 
+### Against the Django backend
+
+```console
+cd ..                    # repository root
+docker compose up -d --build                     # backend: HAProxy on :8080 → api1, api2
+cd frontend
+npm run dev:api          # terminal 1: stub for the contract paths not built yet
+CHABAGAN_BACKEND_ORIGIN=http://localhost:8080 npm run start   # terminal 2
+```
+
+The SLO page (`GET /api/datasets…`) and Platform health (`/healthz`, `/readyz`, `/status`) then read the backend; Platform health shows which instance answered each probe. `CHABAGAN_BACKEND_ORIGIN` is read at request time, so no rebuild is needed.
+
 Open http://localhost:3000 and choose a demo role. The server creates the session, and you can switch roles from the header.
 
 | Demo role | Person | Can |
@@ -56,7 +68,7 @@ The console follows [pset_final/docs/API.md](https://github.com/LotifurShabbir/p
 | Revisions | Git, GitOps, k8s audit and feature-flag changes with author, emergency flag, old → new |
 | Audit trail | Every decision; history by incident, plan, effect, SLO or AGENT |
 | Agent & guardrails | Adapter (rules / llm / fault), autonomy per action, tools, budgets, scenario R fault replay |
-| Incident workspace | attribution → plans → approvals → actions → verification → closure, with the three distinct 409s |
+| Incident workspace | attribution → plans → approvals → actions → verification → closure, with the four distinct 409s (approval-missing, human-change-recent, invalid-transition, verification-missing) |
 
 ## UI system
 
@@ -67,7 +79,7 @@ The console follows [pset_final/docs/API.md](https://github.com/LotifurShabbir/p
 
 ## Known integration gaps (honest status)
 
-- **FastAPI does not exist yet.** `dev-api/` is a labelled Node stand-in (in-memory state, simulated worker and Git host). It is not R17 evidence. Swap it for the real API pool; the contract is in `docs/API_MAPPING.md`.
+- **The Django backend (`../backend`) serves the SLO and health paths today**: `/api/datasets…` (SLO, per-service SLOs) and `/healthz`, `/readyz`, `/status`. The SLO page and Platform health read them through `CHABAGAN_BACKEND_ORIGIN` (Compose: `http://localhost:8080`). The contract paths (`/incidents…`, `/history`, `/agent`…) arrive phase by phase (see `../docs/api.md`); until then `dev-api/` is a labelled Node stand-in for them. It is not R17 evidence.
 - **No OpenAPI schema yet**, so DTOs are hand-written in `types.ts` with structural validation in `adapt.ts`.
 - **All data is team-generated.** Official A–R runs show **blocked** (official distribution not supplied). A's second field values, N's routes, O's 22-service directory and C's residual count are generated values and are labelled as such.
-- **Live checks are not exercised:** HAProxy, two FastAPI replicas, PostgreSQL, the Collector, Prometheus/Loki/Tempo and the hosted model. Platform health reports them as *unknown*, not healthy. The browser → HAProxy → FastAPI → event → projection pass and the API-failover browser test still need the Compose stack.
+- **Live checks are not exercised:** HAProxy, two Django API replicas, PostgreSQL, the Collector, Prometheus/Loki/Tempo and the hosted model. Platform health reports them as *unknown*, not healthy. The browser → HAProxy → Django → event → projection pass and the API-failover browser test still need the Compose stack.

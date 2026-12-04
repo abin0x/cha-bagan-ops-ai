@@ -187,7 +187,7 @@ test("an older poll response never moves the timeline backwards", async ({ page 
   expect(Number(await page.getByTestId("incident-workspace").getAttribute("data-version"))).toBe(v);
 });
 
-test("the three 409s are distinct: approval missing, human change recent, invalid transition; replayed action applies once", async ({ browser }) => {
+test("the 409s are distinct: approval missing, human change recent, invalid transition; replayed action applies once", async ({ browser }) => {
   const plat = await newSession(browser, "platform");
   const p = plat.page;
   // Repo example (examples/api/action-refused.json): execute without approval on a target a human changed minutes ago.

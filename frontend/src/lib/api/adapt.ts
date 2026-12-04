@@ -1,7 +1,7 @@
 /**
  * The single DTO → view-model boundary.
  *
- * Until FastAPI publishes its OpenAPI schema, the API projections are expected
+ * Until the Django backend publishes its schema, the API projections are expected
  * to match ./types.ts. These validators check the structural fields every
  * screen depends on, so a contract drift renders an explicit "invalid
  * projection" state instead of a misleading screen. When generated DTOs exist,
@@ -37,6 +37,7 @@ export const slo = (b: unknown): b is import("./types").SloView => has(b, ["scen
 export const backendDatasets = (b: unknown): b is import("./types").BackendDatasets => has(b, ["datasets"]) && Array.isArray((b as Rec).datasets);
 export const backendSlo = (b: unknown): b is import("./types").BackendSlo =>
   has(b, ["dataset_id", "objective_text", "raw", "indicator", "exclusions", "ladder", "timeline"]) && has((b as Rec).ladder, ["tiers", "firing"]);
+export const backendServices = (b: unknown): b is import("./types").BackendServices => has(b, ["dataset_id", "services"]) && Array.isArray((b as Rec).services);
 export const observations = (b: unknown): b is import("./types").ObservationsView => has(b, ["scenario", "metrics", "logs", "spans", "requests"]);
 export const revisions = (b: unknown): b is import("./types").RevisionList => has(b, ["revisions", "repositories"]) && Array.isArray((b as Rec).revisions);
 export const historyFeed = (b: unknown): b is import("./types").HistoryFeed => has(b, ["items", "types", "total"]);

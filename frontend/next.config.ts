@@ -3,7 +3,7 @@ import type { NextConfig } from "next";
 /**
  * Ingress note. In the full topology HAProxy is the single browser origin:
  * pages and /_next/* go to this Next.js server, /api and /api/* go to a
- * FastAPI replica. When the console runs without HAProxy (local development,
+ * Django API replica. When the console runs without HAProxy (local development,
  * the Playwright fixture profile), CHABAGAN_DEV_INGRESS=1 maps the same
  * /api prefix to CHABAGAN_API_ORIGIN once, here. Rewrites are resolved at
  * build time, so set both variables before `next build`.

@@ -43,6 +43,12 @@ test("SLO backend engine: Django contract, what-if objective and as-of re-evalua
   await expect(page.getByTestId("backend-decision")).toHaveAttribute("data-route", "page");
   await expect(page.getByTestId("backend-ladder").locator('tr[data-tier="2"]')).toContainText("ticket");
 
+  const perService = page.getByTestId("service-slos");
+  await expect(perService.locator('tr[data-service="payments-api"]')).toHaveAttribute("data-basis", "edge_requests");
+  await expect(perService.locator('tr[data-service="ledger-service"]')).toHaveAttribute("data-basis", "no_edge_observations");
+  await expect(perService.locator('tr[data-service="fx-rates-cache"]')).toHaveAttribute("data-basis", "internal_metrics_only");
+  await expect(perService.locator('tr[data-service="ledger-service"]')).toContainText("MET-A3");
+
   await page.getByTestId("backend-dataset").selectOption("corrected/scenario-B");
   await page.getByTestId("backend-apply").click();
   await expect(page).toHaveURL(/dataset=corrected%2Fscenario-B/);

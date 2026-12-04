@@ -77,7 +77,7 @@ const RULES = [
   { id: "retried-attempt", field: "attempt_number", describe: "attempt_number > 1", col: "retry" },
 ];
 
-export function datasetSlo(group, name, params) {
+export function datasetSlo(group, name, params, only = null) {
   const m = /^scenario-([A-H])$/.exec(name);
   const scenario = group === "corrected" && m ? DATA.scenarios.find((s) => s.id === m[1]) : null;
   if (!scenario) throw new BackendError(404, "unknown_dataset", `no dataset ${group}/${name}`);
@@ -110,6 +110,7 @@ export function datasetSlo(group, name, params) {
   const kept = []; // [ms, failed, n]
   const buckets = new Map(); // minute index → [valid, errors, excluded]
   for (const row of scenario.counts) {
+    if (only && row[ix.service] !== only) continue;
     const t = start + row[ix.bucket30s] * 30_000;
     if (t >= decision) continue;
     const n = row[ix.n];
@@ -225,7 +226,7 @@ export function datasetSlo(group, name, params) {
   const rate = rateOf(errors, valid);
   return {
     dataset_id: `${group}/${name}`,
-    service: POLICY.service,
+    service: only ?? POLICY.service,
     measured_at: POLICY.measured_at,
     objective: round(objective),
     objective_text: percent(objective),
@@ -246,4 +247,39 @@ export function datasetSlo(group, name, params) {
     timeline,
     time_base: { decision_time: isoAt(decision), platform_time: isoAt(end), skew_seconds: (end - decision) / 1000 },
   };
+}
+
+const BASIS_TEXT = {
+  edge_requests: "request observations at the edge name this service",
+  no_edge_observations: "on the edge path, but no request observation names it; nothing is estimated",
+  internal_metrics_only: "off the edge path: no user-facing objective, internal metrics only",
+};
+
+/** backend/core/usecases/slo.py _names: a label value is the service, or addresses it. */
+function names(labels, service) {
+  return Object.values(labels ?? {}).some((v) => {
+    const text = String(v);
+    return text === service || text.includes(`|${service}.`) || text.startsWith(`${service}.`);
+  });
+}
+
+/** GET /api/datasets/<set>/<name>/services: one entry per service in the dataset directory. */
+export function datasetServices(group, name) {
+  const m = /^scenario-([A-H])$/.exec(name);
+  const scenario = group === "corrected" && m ? DATA.scenarios.find((s) => s.id === m[1]) : null;
+  if (!scenario) throw new BackendError(404, "unknown_dataset", `no dataset ${group}/${name}`);
+  const serviceCol = scenario.counts_columns.indexOf("service");
+  const services = (scenario.context?.services ?? []).map((entry) => {
+    const internal = (scenario.metric_series ?? [])
+      .filter((s) => names(s.labels, entry.id))
+      .map((s) => ({ id: s.id, name: s.name, labels: s.labels ?? {}, value: s.value ?? null }));
+    if (!entry.edge_path) {
+      return { service: entry.id, owner: entry.owner ?? "", edge_path: false, basis: "internal_metrics_only", basis_text: BASIS_TEXT.internal_metrics_only, slo: null, internal_metrics: internal };
+    }
+    const seen = scenario.counts.some((r) => r[serviceCol] === entry.id);
+    const { time_base, ...report } = datasetSlo(group, name, new URLSearchParams(), entry.id); // eslint-disable-line @typescript-eslint/no-unused-vars
+    const basis = seen ? "edge_requests" : "no_edge_observations";
+    return { service: entry.id, owner: entry.owner ?? "", edge_path: true, basis, basis_text: BASIS_TEXT[basis], slo: report, internal_metrics: internal };
+  });
+  return { dataset_id: `${group}/${name}`, services };
 }

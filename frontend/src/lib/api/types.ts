@@ -1,8 +1,8 @@
 /**
  * Operator view models consumed by the console.
  *
- * These are the proposed FastAPI projection shapes (see docs/API_MAPPING.md).
- * When the FastAPI OpenAPI schema is published, generate DTOs from it and map
+ * These are the proposed contract projection shapes (see docs/API_MAPPING.md).
+ * When the Django backend publishes its schema, generate DTOs from it and map
  * them to these view models in ./adapt.ts only. Components never read raw DTOs.
  */
 
@@ -929,4 +929,19 @@ export interface BackendProbe {
   hits: BackendHit[];
   ready: BackendReady | null;
   status: BackendStatus | null;
+}
+
+/** GET /api/datasets/<set>/<name>/services — one entry per service in the dataset directory. */
+export interface BackendServiceSlo {
+  service: string;
+  owner: string;
+  edge_path: boolean;
+  basis: "edge_requests" | "no_edge_observations" | "internal_metrics_only";
+  basis_text: string;
+  slo: BackendSlo | null;
+  internal_metrics: { id: string; name: string; labels: Record<string, string>; value: number | null }[];
+}
+export interface BackendServices {
+  dataset_id: string;
+  services: BackendServiceSlo[];
 }

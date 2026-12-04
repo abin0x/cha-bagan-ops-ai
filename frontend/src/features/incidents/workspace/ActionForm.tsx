@@ -8,7 +8,7 @@ import { capabilityOf, useWorkspace } from "./context";
 import { useCommand } from "./useCommand";
 import styles from "./workspace.module.css";
 
-/** The three 409s the statement requires to be distinguishable, plus the other state refusals. */
+/** The four 409s the statement requires to be distinguishable (approval-missing, human-change-recent, invalid-transition, verification-missing), plus the other state refusals. */
 const REFUSAL: Record<string, string> = {
   "approval-missing": "Approval not granted",
   "human-change-recent": "A human changed the target recently",

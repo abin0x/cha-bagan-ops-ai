@@ -104,6 +104,10 @@ export const getBackendSlo = (datasetId: string, f: { objective?: string; asOf?:
   const [set, name] = datasetId.split("/");
   return read<BackendSlo>(`/api/datasets/${encodeURIComponent(set ?? "")}/${encodeURIComponent(name ?? "")}/slo${q({ objective: f.objective, as_of: f.asOf })}`, v.backendSlo, BACKEND_ORIGIN);
 };
+export const getBackendServices = (datasetId: string) => {
+  const [set, name] = datasetId.split("/");
+  return read<import("./types").BackendServices>(`/api/datasets/${encodeURIComponent(set ?? "")}/${encodeURIComponent(name ?? "")}/services`, v.backendServices, BACKEND_ORIGIN);
+};
 export const getAgent = () => read<AgentView>("/agent", v.agent);
 
 /**

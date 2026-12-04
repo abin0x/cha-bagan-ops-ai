@@ -1,20 +1,20 @@
-// CHA-BAGAN OPS AI — dev API stub (team-generated, NOT the FastAPI backend).
+// CHA-BAGAN OPS AI — dev API stub (team-generated, NOT the Django backend in ../backend).
 //
 // Purpose: lets the Next.js console, its browser tests and a laptop demo run
-// on a workstation without Python/Docker. It mimics the proposed FastAPI read
+// on a workstation without Python/Docker. It mimics the proposed contract read
 // projections and command contract: session cookie + CSRF double-submit,
 // server-side role/scope checks, scoped idempotency keys with digest conflict,
 // expected-revision checks, approval binding/invalidation, a simulated
 // outbox worker that reconciles one external effect, read-only replays.
 //
 // Every projection it serves is labelled source_profile = "team-generated".
-// Replace with the real FastAPI pool behind HAProxy for live/official runs.
+// Replace with the Django pool behind HAProxy for live/official runs.
 
 import http from "node:http";
 import { randomBytes, randomUUID } from "node:crypto";
 import { buildWorld, ROLES, ACTORS, CASE_INDEX, digestOf, iso, gitSteps } from "./fixtures.mjs";
 import { overview } from "./overview.mjs";
-import { datasets as backendDatasets, datasetSlo as backendDatasetSlo, BackendError } from "./backend.mjs";
+import { datasets as backendDatasets, datasetSlo as backendDatasetSlo, datasetServices as backendDatasetServices, BackendError } from "./backend.mjs";
 import { ROUTES, DETAIL, internalBody, routeOf } from "./rest.mjs";
 import { services, slo, updateSlo, observations, scenarioList, revisions, agentView, updateAgent, faultReplay, resetConfig, config } from "./platform.mjs";
 
@@ -732,14 +732,14 @@ function platformHealth() {
   const notDeployed = (key, name, kind, detail) => ({ key, name, kind, status: "unknown", detail, last_ok_at: null, checked_at: now, evidence: "Not deployed in the dev-stub profile (no Docker on this workstation). No backend evidence exists." });
   return {
     observed_at: now,
-    adapter_mode: "dev API stub · team-generated fixtures (FastAPI not running)",
+    adapter_mode: "dev API stub · team-generated fixtures (Django backend not running)",
     last_sync_at: now,
     last_event_seq: lastSeq,
     source_profile: "team-generated",
     components: [
       { key: "api-stub", name: "API (dev stub, single process)", kind: "api", status: "ready", detail: `Serving since ${iso(STARTED).slice(11, 19)} UTC; pid ${process.pid}.`, last_ok_at: now, checked_at: now, evidence: `GET /readyz → 200 at ${now}` },
-      notDeployed("api-1", "FastAPI replica 1", "api"),
-      notDeployed("api-2", "FastAPI replica 2", "api"),
+      notDeployed("api-1", "Django API replica 1", "api"),
+      notDeployed("api-2", "Django API replica 2", "api"),
       notDeployed("haproxy", "HAProxy load balancer", "balancer"),
       { key: "worker", name: "Worker (simulated in stub)", kind: "worker", status: workerState.backlog > 20 ? "degraded" : "ready", detail: `${workerState.backlog} scheduled job(s); ${workerState.jobs.size} external effect(s) in flight.`, last_ok_at: workerState.last_heartbeat_at, checked_at: now, evidence: `In-process timer queue; last heartbeat ${workerState.last_heartbeat_at}` },
       notDeployed("postgres", "PostgreSQL (shared state)", "database"),
@@ -775,10 +775,12 @@ const server = http.createServer(async (req, res) => {
     // Django SLO API contract (backend/entrypoints/api/slo.py). No session, as in the backend.
     if (path === "/datasets" && method === "GET") return send(res, 200, backendDatasets(), { "x-instance": "dev-api-stub" });
     {
-      const ds = path.match(/^\/datasets\/([^/]+)\/([^/]+)\/slo$/);
+      const ds = path.match(/^\/datasets\/([^/]+)\/([^/]+)\/(slo|services)$/);
       if (ds && method === "GET") {
         try {
-          return send(res, 200, backendDatasetSlo(decodeURIComponent(ds[1]), decodeURIComponent(ds[2]), url.searchParams), { "x-instance": "dev-api-stub" });
+          const [set, name] = [decodeURIComponent(ds[1]), decodeURIComponent(ds[2])];
+          const body = ds[3] === "slo" ? backendDatasetSlo(set, name, url.searchParams) : backendDatasetServices(set, name);
+          return send(res, 200, body, { "x-instance": "dev-api-stub" });
         } catch (err) {
           if (err instanceof BackendError) return send(res, err.status, { error: err.code, message: err.message });
           throw err;

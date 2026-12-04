@@ -3,9 +3,10 @@ import Link from "next/link";
 import { ReadFailure } from "@/components/StateMessage";
 import { PageHeader, ui } from "@/components/ui/Page";
 import { BackendSloView } from "@/features/slo/BackendSloView";
+import { ServiceSlos } from "@/features/slo/ServiceSlos";
 import { SloWorkbench } from "@/features/slo/SloWorkbench";
 import styles from "@/features/slo/slo.module.css";
-import { getBackendDatasets, getBackendSlo, getScenarios, getSlo } from "@/lib/api/server";
+import { getBackendDatasets, getBackendServices, getBackendSlo, getScenarios, getSlo } from "@/lib/api/server";
 
 export const metadata: Metadata = { title: "SLO & error budget" };
 
@@ -54,20 +55,23 @@ export default async function SloPage({ searchParams }: { searchParams: Promise<
   const ids = list.ok ? list.data.datasets : [];
   const wanted = str(sp.dataset);
   const dataset = wanted || ids.find((id) => id === "corrected/scenario-A") || ids[0] || "corrected/scenario-A";
-  const r = await getBackendSlo(dataset, { objective: objective || undefined, asOf: asOf || undefined });
+  const [r, perService] = await Promise.all([getBackendSlo(dataset, { objective: objective || undefined, asOf: asOf || undefined }), getBackendServices(dataset)]);
 
   return (
     <div className="stack" data-testid="slo-page">
       <PageHeader
         title="SLO & error budget"
         description="The indicator, its exclusions and the multi-window burn ladder exactly as the backend computes them from stored telemetry. Try another objective or an earlier moment: the same data is evaluated again, nothing is ingested."
-        endpoints={["GET /api/datasets", "GET /api/datasets/{set}/{name}/slo"]}
+        endpoints={["GET /api/datasets", "GET /api/datasets/{set}/{name}/slo", "GET /api/datasets/{set}/{name}/services"]}
       />
       {tabs}
       {!list.ok ? (
         <ReadFailure result={list} what="backend datasets" />
       ) : r.ok ? (
-        <BackendSloView r={r.data} datasets={ids} objectiveInput={objective} asOfInput={asOf} />
+        <>
+          <BackendSloView r={r.data} datasets={ids} objectiveInput={objective} asOfInput={asOf} />
+          {perService.ok ? <ServiceSlos datasetId={perService.data.dataset_id} services={perService.data.services} /> : <ReadFailure result={perService} what={`services for ${dataset}`} />}
+        </>
       ) : (
         <ReadFailure result={r} what={`SLO for ${dataset}`}>
           <p className="small">

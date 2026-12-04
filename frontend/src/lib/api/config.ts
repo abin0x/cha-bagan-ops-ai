@@ -2,7 +2,7 @@ import "server-only";
 
 /**
  * Private API origin used by Server Components. In the full topology this is
- * the internal HAProxy address that balances the FastAPI pool. Browser code
+ * the internal HAProxy address that balances the Django API pool. Browser code
  * never sees it: browsers use relative same-origin /api/… URLs.
  */
 export const API_ORIGIN = process.env.CHABAGAN_API_INTERNAL_ORIGIN ?? process.env.CHABAGAN_API_ORIGIN ?? "http://127.0.0.1:8000";
