@@ -14,12 +14,19 @@ metrics_query:
     tempo: http://tempo:3200
     service: payments-api
     owner: payments
-    metrics:
+    metrics:                     # everything the simulator exports (at most 32 names)
       - istio_requests_total
       - istio_request_duration_milliseconds_bucket
+      - istio_request_duration_milliseconds_count
       - envoy_cluster_upstream_rq_pending_overflow
+      - envoy_cluster_upstream_cx_overflow
       - envoy_cluster_upstream_rq_retry
       - envoy_cluster_upstream_cx_active
+      - envoy_http_local_rate_limited
+      - kube_pod_status_ready
+      - kube_pod_container_status_restarts_total
+      - kube_deployment_status_replicas_ready
+      - kube_deployment_spec_replicas
     change_directory: /sim/changes
 
 reasoning:
