@@ -16,6 +16,7 @@ from typing import Any, Callable, Dict, List, Optional
 import yaml
 
 _NOTHING = object()
+REASON_LIMIT = 300
 
 
 class ConfigUnavailable(Exception):
@@ -37,12 +38,22 @@ def explain(exc: BaseException) -> str:
     if isinstance(exc, yaml.YAMLError):
         mark = getattr(exc, "problem_mark", None)
         where = f" at line {mark.line + 1}, column {mark.column + 1}" if mark is not None else ""
-        return f"not valid YAML{where}: {getattr(exc, 'problem', None) or type(exc).__name__}"
+        return _one_line(f"not valid YAML{where}: {getattr(exc, 'problem', None) or type(exc).__name__}")
     if isinstance(exc, UnicodeDecodeError):
         return "file is not UTF-8 text"
-    if isinstance(exc, ValueError):
-        return str(exc)
-    return f"{type(exc).__name__}: {exc}"
+    if isinstance(exc, OSError):
+        return f"file cannot be read ({exc.strerror or type(exc).__name__})"
+    if isinstance(exc, ValueError) and str(exc).strip():
+        return _one_line(str(exc))
+    # Anything else is a check that stopped half way. Its message is not repeated: it was
+    # not written for an operator and may quote the file.
+    return f"a value has the wrong type or shape (the check stopped with {type(exc).__name__})"
+
+
+def _one_line(text: str) -> str:
+    """Reasons travel in a response header: one line, bounded."""
+    text = " ".join(text.split())
+    return text if len(text) <= REASON_LIMIT else text[: REASON_LIMIT - 3] + "..."
 
 
 @dataclass
@@ -69,7 +80,10 @@ class ConfigStore:
     def _refresh(self, entry: _Entry) -> None:
         now = datetime.now(timezone.utc)
         try:
-            value = entry.load(entry.path())
+            path = Path(entry.path())
+            if path.is_dir():  # opening a directory is "permission denied" on some systems
+                raise IsADirectoryError(str(path))
+            value = entry.load(path)
         except Exception as exc:  # the boundary: whatever is wrong with the file, the platform keeps serving
             if entry.rejected_reason is None:
                 entry.rejected_at = now
@@ -87,7 +101,7 @@ class ConfigStore:
             if entry.value is _NOTHING or entry.reload:
                 self._refresh(entry)
             if entry.value is _NOTHING:
-                raise ConfigUnavailable(name, entry.path().name, entry.rejected_reason or "not loaded")
+                raise ConfigUnavailable(name, Path(entry.path()).name, entry.rejected_reason or "not loaded")
             return entry.value
 
     def states(self) -> List[Dict[str, Any]]:
@@ -104,7 +118,7 @@ class ConfigStore:
                     state = "rejected"          # the last valid version is being served
                 item = {
                     "name": entry.name,
-                    "file": entry.path().name,
+                    "file": Path(entry.path()).name,
                     "state": state,
                     "serving": "nothing" if entry.value is _NOTHING else ("current" if state == "valid" else "last_valid"),
                     "reason": entry.rejected_reason,
