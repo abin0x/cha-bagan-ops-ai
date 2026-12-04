@@ -3,14 +3,19 @@
 Datasets are found by listing the directory. The fixture index and the commentary keys
 inside each file describe the intended answer, so they are discarded here, at the
 boundary, before anything else can see them.
+
+The directory may change while the platform runs: a file that is added, rewritten or
+removed is seen at the next look (see files.py), and nothing parsed from an earlier
+version of a file is served after it.
 """
 from __future__ import annotations
 
-import json
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from adapters.fixtures.files import Pace, Signature, UnknownDataset, UnreadableDataset, read_object, signature
 from core.domain.dataset import DatasetInfo, ServiceEntry
 from core.domain.telemetry import ChangeEvent, LogLine, MetricSeries, RequestObservation, Span, TimeWindow
 
@@ -24,8 +29,8 @@ ATTEMPT_FIELDS = frozenset({"action", "target", "applied_value"})
 NOT_ENVIRONMENT = frozenset({"remediation_attempt", "decision_time"})
 
 
-class UnknownDataset(KeyError):
-    pass
+__all__ = ["Part1Fixtures", "UnknownDataset", "UnreadableDataset", "parse_time", "time_or_none"]
+LISTING = object()
 
 
 def parse_time(raw: str) -> datetime:
@@ -50,18 +55,34 @@ class Part1Fixtures:
     """`root` holds one set of files directly and may hold further sets in sub-directories.
     A dataset id is `<set>/<file stem>`; the set of the files directly under root is `original`."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, recheck_seconds: float = 1.0, now: Callable[[], float] = time.monotonic) -> None:
         self.root = Path(root)
-        self._cache: Dict[str, Dict[str, Any]] = {}
+        self._pace = Pace(recheck_seconds, now)
+        self._listing: Optional[List[str]] = None
+        self._cache: Dict[str, Tuple[Optional[Signature], Dict[str, Any]]] = {}
         self._requests: Dict[str, List[RequestObservation]] = {}
 
     def dataset_ids(self) -> List[str]:
+        if self._pace.due(LISTING) or self._listing is None:
+            self._listing = self._list()
+        return list(self._listing)
+
+    def _list(self) -> List[str]:
         found = []
         for path in sorted(self.root.glob(f"*{SUFFIX}")):
             found.append(f"original/{path.name[: -len(SUFFIX)]}")
         for path in sorted(self.root.glob(f"*/*{SUFFIX}")):
             found.append(f"{path.parent.name}/{path.name[: -len(SUFFIX)]}")
         return found
+
+    def has(self, dataset_id: str) -> bool:
+        """Whether this reader serves the dataset. A name that is not in the listing is
+        looked for on disk before it is called unknown, so a file that has just arrived
+        is served at once."""
+        if dataset_id in self.dataset_ids():
+            return True
+        self._listing = self._list()
+        return dataset_id in self._listing
 
     def _path(self, dataset_id: str) -> Path:
         if dataset_id not in self.dataset_ids():
@@ -73,14 +94,35 @@ class Part1Fixtures:
             raise UnknownDataset(dataset_id)
         return path
 
+    def _forget(self, dataset_id: str) -> None:
+        self._cache.pop(dataset_id, None)
+        self._requests.pop(dataset_id, None)
+        self._pace.forget(dataset_id)
+
     def _document(self, dataset_id: str) -> Dict[str, Any]:
-        if dataset_id not in self._cache:
-            with open(self._path(dataset_id), encoding="utf-8") as handle:
-                document = json.load(handle)
-            for key in COMMENTARY_KEYS:
-                document.pop(key, None)
-            self._cache[dataset_id] = document
-        return self._cache[dataset_id]
+        held = self._cache.get(dataset_id)
+        if held is not None and not self._pace.due(dataset_id):
+            return held[1]
+        try:
+            path = self._path(dataset_id)
+        except UnknownDataset:
+            self._forget(dataset_id)
+            raise
+        now = signature(path)
+        if held is not None and held[0] == now:
+            return held[1]
+        # New or changed: whatever was parsed before is dropped first, so a file that can
+        # no longer be read is refused and never answered from its earlier content.
+        self._forget(dataset_id)
+        shown = path.relative_to(self.root).as_posix()
+        document = read_object(path, dataset_id, shown)
+        for key in COMMENTARY_KEYS:
+            document.pop(key, None)
+        if not isinstance(document.get("window"), dict):
+            raise UnreadableDataset(dataset_id, shown, "the file has no window")
+        self._cache[dataset_id] = (now, document)
+        self._pace.due(dataset_id)
+        return document
 
     def raw_context(self, dataset_id: str) -> Mapping[str, Any]:
         return self._document(dataset_id).get("context") or {}
@@ -94,8 +136,8 @@ class Part1Fixtures:
     def requests(self, dataset_id: str, window: TimeWindow) -> Sequence[RequestObservation]:
         """One record per row, in file order. Rows are never merged: many identical
         requests can share a second. A row's time is whole seconds after the window start."""
+        document = self._document(dataset_id)   # first, so a changed file drops the rows built from the old one
         if dataset_id not in self._requests:
-            document = self._document(dataset_id)
             table = document.get("request_observations") or {}
             columns = list(table.get("columns") or [])
             start = self.info(dataset_id).window.start

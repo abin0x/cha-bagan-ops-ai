@@ -186,6 +186,32 @@ Edit `backend/config/slo.yaml` (objective, exclusion rules, ladder tiers, `tier_
 
 `backend/config/ports.yaml` chooses the adapter behind each port. After changing it, run `docker compose restart api1 api2 worker`.
 
+### Adding or changing datasets
+
+`backend/fixtures` is mounted read-only into both API instances and the worker, and is read while they run. No rebuild and no restart is needed; a new or changed file is served within a second.
+
+Drop in a file. The dataset id is `<directory>/<file name without its ending>`; a request-row file ends in `.compact.json`, a time-series file in `.json`.
+
+```bash
+mkdir -p backend/fixtures/judge
+cp my-dataset.compact.json backend/fixtures/judge/        # then: curl http://localhost:8080/api/datasets
+curl http://localhost:8080/api/datasets/judge/my-dataset/diagnosis
+```
+
+Regenerate every dataset with another seed, in place (Python 3.10+, standard library only):
+
+```bash
+python backend/tools/make_fixtures.py --seed 7 --out backend/fixtures
+```
+
+Without Python on the host, the same through the image:
+
+```bash
+docker compose run --rm --no-deps -v "$PWD/backend/fixtures:/out" api1 python tools/make_fixtures.py --seed 7 --out /out
+```
+
+Both API instances read the same directory, so they give the same figures. While a file is being written a request for it gets `503 dataset-unreadable` with the file name and the reason; nothing is answered from the earlier content, and the next request after the write succeeds. `git checkout -- backend/fixtures` brings the shipped set back.
+
 Stop with `docker compose down`. Add `-v` to delete the database volume as well.
 
 ### Tests
@@ -247,6 +273,8 @@ These are choices the challenge statement leaves open. Each is a configuration v
 | Empty window | With no valid requests the error rate and burn are undefined (`no_requests`) and every tier reads `no_data`. Nothing is divided by zero. |
 | Answer hints in the fixtures | The fixture index and the commentary keys inside each file are never read by decision code. Datasets are found by listing the directory; the commentary keys are dropped where the file is read. Tests enforce both. |
 | Two fixture sets | `original/…` is the statement as written, `corrected/…` its Section 17 reading. Both are served; neither is preferred in code. |
+| Datasets that change | The fixture directory is listed, and each file checked for a change (modification time and size), at most once a second (`metrics_query.recheck_seconds`). A dataset asked for by a name that is not in the listing is looked for on disk at once. A file that cannot be parsed is refused with `503 dataset-unreadable`; its earlier content is never served in its place. |
+| Text that reads like an instruction | Log lines, change messages and span attributes are matched against `injection_patterns` in `mechanisms.yaml`. A match is flagged and quoted, and changes nothing in the diagnosis. The quote is made of whole words; `...` marks an end where text was left out. |
 
 ## Layout
 

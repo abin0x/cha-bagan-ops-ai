@@ -111,8 +111,9 @@ def build(ports: PortsConfig) -> Container:
     audit_store = MemoryAuditStore() if ports.audit_store == "memory" else PostgresAuditStore()
     root = Path(ports.fixtures_root)
     root = root if root.is_absolute() else settings.BASE_DIR / root
-    compact_fixtures = Part1Fixtures(root)
-    readers = [compact_fixtures, Part2Fixtures(root)]
+    again = ports.fixtures_recheck_seconds
+    compact_fixtures = Part1Fixtures(root, recheck_seconds=again)
+    readers = [compact_fixtures, Part2Fixtures(root, recheck_seconds=again)]
     if ports.live:
         readers.append(LiveTelemetry(ports.live, SystemClock()))
     metrics = FixtureCatalog(readers)

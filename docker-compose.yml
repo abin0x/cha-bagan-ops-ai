@@ -27,6 +27,7 @@ x-app: &app
     - ./backend/config/slo.yaml:/app/config/slo.yaml:ro      # edit the policy without rebuilding
     - ./backend/config/ports.yaml:/app/config/ports.yaml:ro  # swap an adapter, then restart
     - controlled_recovery:/var/lib/cha-bagan-recovery
+    - ./backend/fixtures:/app/fixtures:ro                    # add or change a dataset without rebuilding
   restart: unless-stopped
 
 services:

@@ -31,6 +31,7 @@ class PortsConfig:
     audit_store: str
     metrics_query: str = "fixture"
     fixtures_root: str = "fixtures"
+    fixtures_recheck_seconds: float = 1.0
     reasoning: str = "rules"
     faults_file: str = "fixtures/agentic/llm-faults.json"
     allowed_actions: tuple = ("open_revert_pr", "apply_simulated_action", "escalate")
@@ -89,6 +90,9 @@ def parse_ports(data: Mapping[str, Any]) -> PortsConfig:
     skew = data["clock"].get("max_skew_seconds", 300)
     if isinstance(skew, bool) or not isinstance(skew, (int, float)) or skew < 0:
         raise ConfigError("clock.max_skew_seconds must be a number of seconds, zero or more")
+    recheck = data["metrics_query"].get("recheck_seconds", 1)
+    if isinstance(recheck, bool) or not isinstance(recheck, (int, float)) or recheck < 0:
+        raise ConfigError("metrics_query.recheck_seconds must be a number of seconds, zero or more")
     return PortsConfig(
         clock=chosen["clock"],
         clock_at=clock_at,
@@ -96,6 +100,7 @@ def parse_ports(data: Mapping[str, Any]) -> PortsConfig:
         audit_store=chosen["audit_store"],
         metrics_query=chosen["metrics_query"],
         fixtures_root=str(data["metrics_query"].get("root", "fixtures")),
+        fixtures_recheck_seconds=float(recheck),
         reasoning=chosen["reasoning"],
         faults_file=str(data["reasoning"].get("faults_file", "fixtures/agentic/llm-faults.json")),
         allowed_actions=tuple(data["reasoning"].get("allowed_actions") or ("escalate",)),

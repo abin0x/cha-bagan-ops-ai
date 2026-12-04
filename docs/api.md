@@ -60,6 +60,11 @@ The controlled `recovery` projection includes the stable `effect_id`, actual Git
 | 404 | `unknown_dataset`, `unknown-dataset`, `not-found` | Missing dataset or a resource outside the operator's scope. |
 | 409 | `time_bases_differ`, `stale-revision`, `idempotency-conflict`, `invalid-transition`, `verification-missing`, `automation-paused` | Time, state, revision, receipt, recovery or control conflict. |
 | 503 | `configuration-unavailable`, `telemetry-unavailable` | A required configuration or signal is unavailable. |
+| 503 | `dataset-unreadable` | The dataset file is there but cannot be parsed, usually because it is still being written. Body carries `dataset`, `file` and the reason. Nothing is answered from an earlier version of the file; the same request works once the file is complete. |
+
+The fixture directory is read while the platform runs: a file that is added, changed or removed shows in `/api/datasets` and in every dataset path within `recheck_seconds` (one second, `backend/config/ports.yaml`), with no restart.
+
+In a diagnosis, `attribution.untrusted_instructions[].excerpt` quotes the flagged passage in whole words. An end where text was left out carries `...`; an end that reaches the end of the text carries nothing.
 
 The `time_bases_differ` response from a dataset SLO endpoint reports `automatic_action_allowed: false`. With a last valid configuration available, the backend continues to serve it after rejecting a change. See `/status` for file-level detail and `/readyz` for degraded configuration status.
 

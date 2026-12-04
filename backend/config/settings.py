@@ -32,6 +32,7 @@ MIDDLEWARE = [
     "entrypoints.api.middleware.InstanceHeaderMiddleware",
     "entrypoints.api.middleware.ConfigurationGuardMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
+    "entrypoints.api.middleware.DatasetGuardMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",

@@ -20,7 +20,9 @@ class FixtureCatalog:
 
     def _reader(self, dataset_id: str):
         for reader in self.readers:
-            if dataset_id in reader.datasets():
+            # A file reader looks on disk again before it calls a name unknown.
+            has = getattr(reader, "has", None)
+            if has(dataset_id) if has else dataset_id in reader.datasets():
                 return reader
         raise UnknownDataset(dataset_id)
 
