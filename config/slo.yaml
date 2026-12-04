@@ -1,0 +1,37 @@
+# SLO policy. Edit a value and reload the page: the stored telemetry is re-evaluated,
+# nothing is ingested again and no code changes.
+
+services:
+  payments-api:
+    edge_path: true
+    measured_at: gateway-edge
+    objective: 0.999          # 99.9%. Above 0, at most 1. At 1 there is no budget and burn is undefined.
+    window_days: 30
+
+exclusions:                   # each rule's removed count, and the indicator without it, are shown
+  - id: canary-route
+    enabled: true
+    match: { is_canary: true }
+  - id: mesh-local-rate-limit
+    enabled: true
+    match: { mesh_rejected: true }
+  - id: retried-attempt
+    enabled: true
+    match: { attempt_number_gt: 1 }
+
+burn_rate_ladder:             # a tier fires only when its long AND its short window reach the factor
+  - { tier: 1, long: 1h,  short: 5m,  factor: 14.4, action: page }
+  - { tier: 2, long: 6h,  short: 30m, factor: 6,    action: page }
+  - { tier: 3, long: 1d,  short: 2h,  factor: 3,    action: page }
+  - { tier: 4, long: 3d,  short: 6h,  factor: 1,    action: page }
+
+# How a burn is compared with a tier factor: ">=" or ">".
+tier_comparison: ">="
+
+# How a window longer than the telemetry is read. Both readings are always shown;
+# this picks the one a tier is decided on.
+#   observed     the rate of the data that exists stands for the whole window
+#   clean_prior  the part with no data is taken as error-free at the same traffic
+long_window_history: observed
+
+timeline_bucket: 1m

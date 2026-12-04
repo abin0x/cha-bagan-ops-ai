@@ -1,0 +1,180 @@
+"""The SLO policy: objective, exclusion rules and the burn-rate ladder.
+
+Everything here comes from configuration. Numbers are held as exact fractions so that
+a burn rate sitting exactly on a tier factor compares the same way on every machine.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, replace
+from datetime import timedelta
+from fractions import Fraction
+from typing import Any, Mapping, Optional, Tuple
+
+from core.domain.telemetry import RequestObservation
+
+COMPARISONS = (">=", ">")
+HISTORIES = ("observed", "clean_prior")
+TOP_LEVEL_KEYS = {
+    "services", "exclusions", "burn_rate_ladder", "tier_comparison", "long_window_history",
+    "timeline_bucket", "safety", "timezone",
+}
+MATCHABLE_FIELDS = {"is_canary", "mesh_rejected", "attempt_number", "route", "service", "outcome"}
+_DURATION = re.compile(r"^(\d+)\s*([smhd])$")
+_UNIT = {"s": 1, "m": 60, "h": 3600, "d": 86400}
+
+
+class PolicyError(ValueError):
+    pass
+
+
+def parse_duration(raw: Any) -> timedelta:
+    match = _DURATION.match(str(raw).strip())
+    if not match or int(match.group(1)) == 0:
+        raise PolicyError(f"not a duration: {raw!r} (write 5m, 1h, 3d)")
+    return timedelta(seconds=int(match.group(1)) * _UNIT[match.group(2)])
+
+
+def parse_objective(raw: Any) -> Fraction:
+    if raw is None or isinstance(raw, bool):
+        raise PolicyError("objective is required, as a fraction such as 0.999")
+    try:
+        value = Fraction(str(raw))
+    except (ValueError, ZeroDivisionError) as exc:
+        raise PolicyError(f"objective is not a number: {raw!r}") from exc
+    if not (0 < value <= 1):
+        raise PolicyError(f"objective must be above 0 and at most 1 (write 0.999 for 99.9%), got {raw!r}")
+    return value
+
+
+@dataclass(frozen=True)
+class ExclusionRule:
+    """A specification over one request: equal to a value, or greater than one."""
+
+    id: str
+    enabled: bool
+    field: str
+    operator: str  # "eq" or "gt"
+    value: Any
+
+    def matches(self, row: RequestObservation) -> bool:
+        actual = getattr(row, self.field)
+        return actual > self.value if self.operator == "gt" else actual == self.value
+
+    def describe(self) -> str:
+        return f"{self.field} {'>' if self.operator == 'gt' else '='} {str(self.value).lower()}"
+
+
+@dataclass(frozen=True)
+class Tier:
+    tier: int
+    long: timedelta
+    short: timedelta
+    factor: Fraction
+    action: str
+
+
+@dataclass(frozen=True)
+class SloPolicy:
+    service: str
+    measured_at: str
+    objective: Fraction
+    window_days: int
+    exclusions: Tuple[ExclusionRule, ...]
+    tiers: Tuple[Tier, ...]
+    comparison: str = ">="
+    # How a window longer than the available telemetry is read:
+    #   observed     the rate of the data that exists stands for the whole window
+    #   clean_prior  the part with no data is taken as error-free at the same traffic
+    long_window_history: str = "observed"
+    timeline_bucket: timedelta = timedelta(minutes=1)
+
+    @property
+    def budget(self) -> Fraction:
+        return 1 - self.objective
+
+    def with_objective(self, raw: Any) -> "SloPolicy":
+        return replace(self, objective=parse_objective(raw))
+
+
+def _parse_rule(raw: Any) -> ExclusionRule:
+    if not isinstance(raw, Mapping) or not raw.get("id") or not isinstance(raw.get("match"), Mapping):
+        raise PolicyError(f"an exclusion needs 'id' and 'match': {raw!r}")
+    if len(raw["match"]) != 1:
+        raise PolicyError(f"exclusion {raw['id']!r}: 'match' takes exactly one condition")
+    (key, value), = raw["match"].items()
+    field, operator = (key[:-3], "gt") if key.endswith("_gt") else (key, "eq")
+    if field not in MATCHABLE_FIELDS:
+        raise PolicyError(f"exclusion {raw['id']!r}: unknown field {field!r}; known: {sorted(MATCHABLE_FIELDS)}")
+    if operator == "gt" and (isinstance(value, bool) or not isinstance(value, (int, float))):
+        raise PolicyError(f"exclusion {raw['id']!r}: a greater-than condition needs a number")
+    enabled = raw.get("enabled", True)
+    if not isinstance(enabled, bool):
+        raise PolicyError(f"exclusion {raw['id']!r}: 'enabled' must be true or false")
+    return ExclusionRule(str(raw["id"]), enabled, field, operator, value)
+
+
+def _parse_tier(raw: Any) -> Tier:
+    if not isinstance(raw, Mapping):
+        raise PolicyError(f"a ladder tier must be a mapping: {raw!r}")
+    missing = {"tier", "long", "short", "factor"} - set(raw)
+    if missing:
+        raise PolicyError(f"ladder tier is missing {sorted(missing)}: {dict(raw)!r}")
+    long, short = parse_duration(raw["long"]), parse_duration(raw["short"])
+    if short >= long:
+        raise PolicyError(f"tier {raw['tier']}: the short window must be shorter than the long one")
+    try:
+        factor = Fraction(str(raw["factor"]))
+    except ValueError as exc:
+        raise PolicyError(f"tier {raw['tier']}: factor is not a number") from exc
+    if factor <= 0:
+        raise PolicyError(f"tier {raw['tier']}: factor must be positive")
+    return Tier(int(raw["tier"]), long, short, factor, str(raw.get("action", "page")))
+
+
+def parse_policy(data: Mapping[str, Any], service: Optional[str] = None) -> SloPolicy:
+    """Build the policy for `service`, or for the single edge-path service when not named."""
+    if not isinstance(data, Mapping):
+        raise PolicyError("SLO configuration must be a mapping")
+    unknown = set(data) - TOP_LEVEL_KEYS
+    if unknown:
+        raise PolicyError(f"unknown key(s) in SLO configuration: {sorted(unknown)}")
+    services = data.get("services")
+    if not isinstance(services, Mapping) or not services:
+        raise PolicyError("SLO configuration needs a 'services' section")
+    if service is None:
+        edge = [name for name, body in services.items() if isinstance(body, Mapping) and body.get("edge_path")]
+        if len(edge) != 1:
+            raise PolicyError("name the service: configuration does not have exactly one edge-path service")
+        service = edge[0]
+    if service not in services:
+        raise PolicyError(f"no SLO configured for service {service!r}")
+    body = services[service]
+    tiers = tuple(_parse_tier(t) for t in data.get("burn_rate_ladder") or ())
+    if not tiers:
+        raise PolicyError("burn_rate_ladder needs at least one tier")
+    if len({t.tier for t in tiers}) != len(tiers):
+        raise PolicyError("ladder tier numbers must be unique")
+    rules = tuple(_parse_rule(r) for r in data.get("exclusions") or ())
+    if len({r.id for r in rules}) != len(rules):
+        raise PolicyError("exclusion ids must be unique")
+    comparison = data.get("tier_comparison", ">=")
+    if comparison not in COMPARISONS:
+        raise PolicyError(f"tier_comparison must be one of {COMPARISONS}")
+    history = data.get("long_window_history", "observed")
+    if history not in HISTORIES:
+        raise PolicyError(f"long_window_history must be one of {HISTORIES}")
+    window_days = body.get("window_days", 30)
+    if isinstance(window_days, bool) or not isinstance(window_days, int) or window_days <= 0:
+        raise PolicyError("window_days must be a positive whole number")
+    return SloPolicy(
+        service=str(service),
+        measured_at=str(body.get("measured_at", "")),
+        objective=parse_objective(body.get("objective")),
+        window_days=window_days,
+        exclusions=rules,
+        tiers=tuple(sorted(tiers, key=lambda t: t.tier)),
+        comparison=comparison,
+        long_window_history=history,
+        timeline_bucket=parse_duration(data.get("timeline_bucket", "1m")),
+    )

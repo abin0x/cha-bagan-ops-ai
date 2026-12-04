@@ -2,10 +2,19 @@ from __future__ import annotations
 
 from typing import Mapping, Optional, Protocol, Sequence
 
+from core.domain.dataset import DatasetInfo
 from core.domain.telemetry import LogLine, MetricSeries, RequestObservation, Span, TimeWindow
 
 
 class MetricsQuery(Protocol):
+    def datasets(self) -> Sequence[str]:
+        """Ids of the bodies of telemetry this source can answer for."""
+        ...
+
+    def describe(self, dataset_id: str) -> DatasetInfo:
+        """The span the telemetry covers and, when the source states one, its decision time."""
+        ...
+
     def requests(self, dataset_id: str, window: TimeWindow) -> Sequence[RequestObservation]:
         """Per-request observations in the window; empty when the source only has series."""
         ...

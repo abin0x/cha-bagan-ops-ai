@@ -7,12 +7,12 @@ boundary, before anything else can see them.
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Mapping
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from core.domain.dataset import DatasetInfo
-from core.domain.telemetry import TimeWindow
+from core.domain.telemetry import MetricSeries, RequestObservation, TimeWindow
 
 # Commentary written for a human reader of the fixture. Never evidence.
 COMMENTARY_KEYS = frozenset({"errata", "corrections", "reading", "title", "scenario"})
@@ -37,6 +37,7 @@ class Part1Fixtures:
     def __init__(self, root: Path) -> None:
         self.root = Path(root)
         self._cache: Dict[str, Dict[str, Any]] = {}
+        self._requests: Dict[str, List[RequestObservation]] = {}
 
     def dataset_ids(self) -> List[str]:
         found = []
@@ -67,6 +68,57 @@ class Part1Fixtures:
 
     def raw_context(self, dataset_id: str) -> Mapping[str, Any]:
         return self._document(dataset_id).get("context") or {}
+
+    def datasets(self) -> Sequence[str]:
+        return self.dataset_ids()
+
+    def describe(self, dataset_id: str) -> DatasetInfo:
+        return self.info(dataset_id)
+
+    def requests(self, dataset_id: str, window: TimeWindow) -> Sequence[RequestObservation]:
+        """One record per row, in file order. Rows are never merged: many identical
+        requests can share a second. A row's time is whole seconds after the window start."""
+        if dataset_id not in self._requests:
+            document = self._document(dataset_id)
+            table = document.get("request_observations") or {}
+            columns = list(table.get("columns") or [])
+            start = self.info(dataset_id).window.start
+            at_second: Dict[Any, datetime] = {}
+            rows = []
+            for position, values in enumerate(table.get("rows") or [], 1):
+                row = dict(zip(columns, values))
+                offset = row["timestamp"]
+                if offset not in at_second:
+                    at_second[offset] = start + timedelta(seconds=offset)
+                rows.append(
+                    RequestObservation(
+                        dataset_id=dataset_id,
+                        id=f"REQ-{position:05d}",
+                        timestamp=at_second[offset],
+                        route=row.get("route", ""),
+                        service=row.get("service", ""),
+                        outcome=row.get("outcome", ""),
+                        attempt_number=int(row.get("attempt_number", 1)),
+                        is_canary=bool(row.get("is_canary", False)),
+                        mesh_rejected=bool(row.get("mesh_rejected", False)),
+                        latency_ms=row.get("latency_ms"),
+                    )
+                )
+            self._requests[dataset_id] = rows
+        return [row for row in self._requests[dataset_id] if window.start <= row.timestamp < window.end]
+
+    def series(
+        self, dataset_id: str, name: str, window: TimeWindow, matchers: Optional[Mapping[str, str]] = None
+    ) -> Sequence[MetricSeries]:
+        """These files hold one total per series for the whole window."""
+        found = []
+        for raw in self._document(dataset_id).get("metric_series") or []:
+            labels = raw.get("labels") or {}
+            if raw.get("name") != name or any(labels.get(k) != v for k, v in (matchers or {}).items()):
+                continue
+            end = parse_time(raw["window_end"])
+            found.append(MetricSeries(dataset_id, raw["id"], name, labels, "window_total", ((end, raw.get("value")),)))
+        return found
 
     def info(self, dataset_id: str) -> DatasetInfo:
         document = self._document(dataset_id)
