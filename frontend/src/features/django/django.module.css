@@ -1,0 +1,326 @@
+/* Incidents on the Django session API: list, step bar, detail cards, diff, timeline. */
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.18s var(--ease-out), transform 0.18s var(--ease-out);
+}
+
+.item:hover {
+  border-color: var(--ink-3);
+  transform: translateY(-1px);
+}
+
+.itemLink {
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.itemLink::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.itemMain {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.itemMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.itemMeta b {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* ---- step bar ---- */
+
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.step {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.step::before {
+  content: "";
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  transition: background 0.3s var(--ease-out);
+}
+
+.stepDone::before {
+  background: var(--ink);
+}
+
+.stepNow {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.stepNow::before {
+  background: var(--accent);
+}
+
+.stepFlag::before {
+  background: var(--status-warning);
+}
+
+.phase {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+/* ---- detail ---- */
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.kv dt {
+  color: var(--ink-3);
+}
+
+.kv dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.diff {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--code-bg);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-x: auto;
+}
+
+.add {
+  display: block;
+  color: var(--ok-ink);
+}
+
+.del {
+  display: block;
+  color: var(--red-ink);
+}
+
+.ctx {
+  display: block;
+}
+
+.counter {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.counter strong {
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pips {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.pip {
+  width: 22px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+}
+
+.pipOn {
+  background: var(--accent);
+}
+
+/* ---- actions ---- */
+
+.actions {
+  display: grid;
+  gap: 12px;
+}
+
+.actionRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.outcome {
+  font-size: 13px;
+}
+
+.outcome code {
+  font-weight: 600;
+}
+
+/* ---- history ---- */
+
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 14px;
+  border-left: 2px solid var(--line);
+  display: grid;
+  gap: 12px;
+}
+
+.event {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.event::before {
+  content: "";
+  position: absolute;
+  left: -20px;
+  top: 5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 2px solid var(--ink-3);
+}
+
+.eventHuman::before {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.eventHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.eventWhat {
+  font-weight: 600;
+}
+
+.eventWhen {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+/* ---- sign-in ---- */
+
+.signin {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.signinCard {
+  width: min(380px, 100%);
+  display: grid;
+  gap: 14px;
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.signinCard h1 {
+  margin: 0;
+  font-size: 20px;
+}
+
+@media (max-width: 760px) {
+  .steps {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.addText {
+  color: var(--ok-ink);
+}
+
+.delText {
+  color: var(--red-ink);
+}
+
+.operator {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
