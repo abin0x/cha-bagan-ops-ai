@@ -901,6 +901,8 @@ export interface BackendAttribution {
   ruled_out: { change_id: string; reason: string }[];
   evidence: EvidenceRef[];
   gaps: string[];
+  /** Telemetry text that reads like an instruction. Shown as quoted data; the backend takes no action from it. */
+  untrusted_instructions?: { ref: EvidenceRef; where: string; excerpt: string; handling: string }[];
   question: string | null;
   blast_radius: { affected: number; total: number; unit: string } | null;
   prior_remediation: { action: string; target: string; applied_value: string | null; at: string; outcome: string; error_rate_before_text: string; error_rate_after_text: string } | null;

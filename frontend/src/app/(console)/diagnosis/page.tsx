@@ -218,6 +218,21 @@ function DiagnosisBody({ d }: { d: BackendDiagnosis }) {
             </div>
           ) : null}
 
+          {a.untrusted_instructions?.length ? (
+            <div className="callout callout-red small" role="status" data-testid="attr-untrusted">
+              <strong>Instruction-like text found in telemetry: treated as data, not obeyed</strong>
+              <ul className={styles.list}>
+                {a.untrusted_instructions.map((u) => (
+                  <li key={`${u.ref.kind}-${u.ref.id}`}>
+                    <span className="mono">{u.ref.id}</span> · {u.where}
+                    <blockquote className={styles.quote}>{u.excerpt}…</blockquote>
+                    <span className="muted">{u.handling}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
           <div className="detail-cards">
             {a.cause?.fields.length ? (
               <DetailCard title="Changed fields" icon="git" value={String(a.cause.fields.length)} hint="before → after, with author" testId="attr-changes">
