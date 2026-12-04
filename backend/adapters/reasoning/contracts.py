@@ -142,7 +142,11 @@ def validate_finding(value, context):
 
 
 def validate_rules_finding(value, context):
-    """Ground a replay diagnosis or H1 correction without imposing a Git execution gate."""
+    """Ground a replay diagnosis or H1 correction without imposing a Git execution gate.
+    An owner the directory does not establish is null, and is checked as no owner."""
+    stated = value
+    if isinstance(value, dict) and "owner" in value and value["owner"] is None:
+        value = {**value, "owner": ""}
     _check_fields("investigator", value, statuses=("finding", "needs_evidence", "no_incident"))
     rows = _references(value, context, require_applied_git=False)
     if value["status"] == "finding":
@@ -151,7 +155,7 @@ def validate_rules_finding(value, context):
         _check_impact_citation([rows[item] for item in value["evidence_ids"]], context)
         if context["impact"]["coverage"] <= 0 or context["impact"]["eligible"] <= 0:
             raise ReasoningFailure("missing_measurement")
-    return dict(value)
+    return dict(stated)
 
 
 def validate_plan(value, context):

@@ -284,6 +284,8 @@ def review(incident_id, *, actor, role, services, decision, finding_revision, ev
                 raise HandoffError("invalid-field", 422, "Supply the supported replacement finding.")
             corrected = dict(correction)
             corrected.pop("provider", None)
+            if rules and corrected.get("owner") == "":
+                corrected["owner"] = None       # no owner established is stated as null, never as a blank
             validate = validate_rules_finding if rules else validate_finding
             try:
                 validate(corrected, incident.packet)
