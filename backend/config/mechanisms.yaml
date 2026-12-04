@@ -1,0 +1,72 @@
+# Failure mechanisms: which signals show that a mechanism is at work, and which
+# configuration fields can produce it. Attribution goes signal -> mechanism -> field.
+# A change is never a candidate because it is recent; it must fit an active mechanism.
+#
+# when: the mechanism is active if any listed signal is present.
+#   flag:<F>             an Envoy response flag seen in a metric label, a log or a span
+#   counter:<text>       a metric whose name contains the text and whose value is above zero
+#   zero:<text>          a metric whose name contains the text and whose value is zero
+#   log:<text>           a log message containing the text
+#   leaf_server_error    the deepest failing span is a SERVER span: that service answered with an error
+#   canary_dominant      nearly all failed requests are canary requests
+#   span:<text>          a failing span with an attribute containing the text (key=value)
+# requires: signals that must all be present as well.
+# role: cause | amplifier   An amplifier makes a failure larger; it cannot start one.
+# fields: regular expressions over the changed field path.
+# direction: the change must move the value this way (decrease | increase | any).
+# min_valid: a previous value below this cannot be rolled back to.
+# Order matters: the first active mechanism that yields a cause is used.
+
+canary_dominant_share: 0.9
+
+mechanisms:
+  - id: canary_failure
+    role: cause
+    kind: configuration
+    scope: canary
+    requires: [canary_dominant]
+    when: [canary_dominant, 'log:canary', 'span:canary']
+    fields: ['subsets\[', 'weight']
+    direction: any
+
+  - id: local_rate_limit
+    role: cause
+    kind: configuration
+    when: ['flag:RL', 'counter:local_rate_limited']
+    fields: ['token_bucket\.', 'rate_limit']
+    direction: decrease
+    min_valid: 1
+
+  - id: connection_pool_overflow
+    role: cause
+    kind: configuration
+    when: ['flag:UO', 'counter:rq_pending_overflow', 'counter:cx_overflow', 'counter:rq_active_overflow']
+    fields: ['connectionPool\.']
+    direction: decrease
+    min_valid: 1
+
+  - id: no_healthy_upstream
+    role: cause
+    kind: configuration
+    when: ['flag:UH', 'counter:outlier_detection_ejections_active']
+    fields: ['connectionPool\.', 'outlierDetection\.']
+    direction: any
+    min_valid: 1
+
+  - id: retry_amplification
+    role: amplifier
+    kind: configuration
+    when: ['flag:URX', 'counter:upstream_rq_retry']
+    fields: ['retries\.']
+    direction: increase
+
+  - id: pod_crash
+    role: cause
+    kind: workload
+    when: ['log:CrashLoopBackOff', 'counter:container_status_restarts', 'zero:kube_pod_status_ready']
+    subject_label: pod
+
+  - id: upstream_error
+    role: cause
+    kind: dependency
+    when: [leaf_server_error]
