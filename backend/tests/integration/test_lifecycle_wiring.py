@@ -103,6 +103,46 @@ def test_a_recovery_held_on_a_permanent_error_is_escalated_and_rebuilds_the_same
     assert len(stream(incident_id)) == len(events), "nothing moves a held recovery"
 
 
+def test_an_applied_revision_that_changes_during_verification_holds_the_recovery(
+        target, advance_clock, provider_wire, monkeypatch):
+    sre = signed_in("on-call-sre", "sre")
+    platform = signed_in("platform-engineer", "platform")
+    incident_id, url, pr = release_proposal(sre, platform)
+    call_command("run_recovery_controller", once=True)
+    advance_clock(timedelta(minutes=1))
+    call_command("run_recovery_controller", once=True)
+    assert command(platform, url + "/approvals", "h2", **h2_body(pr)).status_code == 202
+    call_command("run_worker", once=True)
+    call_command("run_recovery_controller", once=True)
+    advance_clock(POLL_INTERVAL)
+    call_command("run_worker", once=True)
+    verifying = sre.get(url).json()
+    assert (verifying["status"], verifying["phase"]) == ("VERIFYING", "VERIFYING")
+    before = len(stream(incident_id))
+
+    observe = LocalGitRecovery.observe_recovery
+
+    def another_revision(self, incident):
+        applied, samples = observe(self, incident)
+        return {**applied, "revision": pr["base_sha"]}, samples
+
+    monkeypatch.setattr(LocalGitRecovery, "observe_recovery", another_revision)
+    advance_clock(POLL_INTERVAL)
+    call_command("run_worker", once=True)          # no error: the move is one the table allows
+    held = sre.get(url).json()
+    assert (held["status"], held["phase"]) == ("ESCALATED", "RECOVERY_HELD")
+    assert held["recovery"]["hold_reason"] == "applied-revision-changed"
+
+    incident, events = assert_stream_rebuilds_to_the_row(incident_id)
+    assert len(events) > before and events[-1].type == "controlled_recovery_held"
+    last = incident.history[-1]
+    assert (last.from_status, last.trigger, last.reason) == ("VERIFYING", "escalate", "applied-revision-changed")
+
+    advance_clock(timedelta(minutes=5))
+    call_command("run_worker", once=True)
+    assert len(stream(incident_id)) == len(events), "a held recovery is not polled again"
+
+
 def test_a_move_the_table_does_not_allow_is_a_conflict_and_appends_nothing(provider_wire):
     sre = signed_in("on-call-sre", "sre")
     incident = start(sre)

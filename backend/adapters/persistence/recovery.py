@@ -334,6 +334,10 @@ def _step(adapter, incident, row):
         applied, verification = _measure(adapter, incident, row)
     updates = {"applied": applied, "verification": verification}
     if not verification:
+        if incident.state in ("VERIFYING", "AWAITING_H3"):
+            # The revision being verified is no longer the one applied. Execution is not
+            # re-entered without a new approval: the recovery is held for a person.
+            return "RECOVERY_HELD", {**updates, "hold_reason": "applied-revision-changed"}, "controlled_recovery_held"
         return "AWAITING_APPLY", {**updates, "hold_reason": "awaiting-applied-revision"}, "controlled_application_observed"
     state = "AWAITING_H3" if verification["digest"] else "VERIFYING"
     return state, {**updates, "hold_reason": None}, "controlled_recovery_measured"

@@ -75,7 +75,7 @@ Triggers the flow does not use yet: `start_execution`, `plan_no_action`, `approv
 
 `change_phase(incident, target, reason="")` in [`adapters/persistence/handoff.py`](../../backend/adapters/persistence/handoff.py) is the only place a running state is assigned. It asks `phases.decide(source, target)`, which walks the declared triggers through the table. A move that is not declared, or whose row is missing from the table, raises. Through the API that is `409 invalid-transition`, the wrong-status conflict, and the transaction rolls back: no event, no receipt, no changed row. In the worker the error is logged and the step is tried again after its lease.
 
-One move the worker can attempt is refused on purpose. If the applied revision stops matching the merged one during verification, the old code returned the incident to `AWAITING_APPLY`. That would re-enter `EXECUTING` from `VERIFYING`, and the table allows execution only from planning or a granted approval. The step now fails loudly instead. Whether it should hold the recovery or get a row of its own is an open decision.
+One move the worker used to make is no longer made. If the applied revision stops matching the merged one during verification, the earlier code returned the incident to `AWAITING_APPLY`. That would re-enter `EXECUTING` from `VERIFYING`, and the table allows execution only from planning or a granted approval. The worker now holds the recovery instead: `RECOVERY_HELD` (`ESCALATED`) with the reason `applied-revision-changed`, recorded as a `controlled_recovery_held` event. A person decides what happens next.
 
 ## What responses and events carry
 
