@@ -1,0 +1,222 @@
+/* CHA-BAGAN OPS AI design tokens.
+   UI: neutral surfaces, one deep tea-green accent for navigation and deliberate
+   actions; amber = held/degraded; red = measured customer impact or stopped;
+   dashed neutral = unknown. Colour always pairs with text or an icon.
+   Charts: the validated reference categorical palette (slots 1–3) and the
+   fixed status palette; dark mode uses its own selected steps. */
+:root {
+  color-scheme: light;
+  --canvas: #f4f5f3;
+  --surface: #ffffff;
+  --surface-2: #f8f9f7;
+  --surface-3: #eef0ec;
+  --sidebar: #12201a;
+  --sidebar-ink: #c9d6cf;
+  --sidebar-ink-strong: #ffffff;
+  --sidebar-active: #1f3a2d;
+  --sidebar-line: #223329;
+  --ink: #18201c;
+  --ink-2: #3f4a44;
+  --ink-3: #5f6a64;
+  --line: #e3e6e1;
+  --line-strong: #c8cdc6;
+
+  --accent: #1e5b3e;
+  --accent-hover: #164a32;
+  --accent-ink: #ffffff;
+  --accent-soft: #e3efe8;
+  --accent-line: #a9c7b6;
+
+  --amber-ink: #7a4f00;
+  --amber-bg: #fcf3de;
+  --amber-line: #e2c27a;
+  --red-ink: #a1241c;
+  --red-bg: #fcecea;
+  --red-line: #e5a8a1;
+  --unknown-ink: #575d61;
+  --unknown-bg: #efefeb;
+  --unknown-line: #c9cbc6;
+  --ok-ink: #1e5b3e;
+  --ok-bg: #e7f2eb;
+  --tint-impact: #fff5f3;
+  --tint-held: #fffbf1;
+  --diff-before: #fdeeee;
+  --diff-after: #e8f4ec;
+  --code-bg: #f3f4f0;
+  --hatch: #c3c6bf;
+
+  --focus: #0b57d0;
+
+  /* chart roles (reference palette, light steps) */
+  --chart-surface: #ffffff;
+  --chart-grid: #e7e7e7;
+  --chart-axis: #c2c2c2;
+  --chart-ink: #191919;
+  --chart-ink-2: #666666;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-1-wash: rgba(37, 125, 224, 0.1);
+  --seq-track: #cce3fd;
+  --status-good: #0aac23;
+  --status-warning: #fbb315;
+  --status-serious: #f18a59;
+  --status-critical: #dc3c3d;
+  --deemph: #b8bdb9;
+
+  --font-sans: "Inter Variable", Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.8125rem;
+  --fs-md: 0.875rem;
+  --fs-lg: 1rem;
+  --fs-xl: 1.25rem;
+  --fs-2xl: 1.625rem;
+  --fs-hero: 3rem;
+
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 10px;
+
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+
+  --shadow-card: 0 1px 2px rgba(16, 24, 20, 0.04), 0 1px 1px rgba(16, 24, 20, 0.03);
+  --shadow-pop: 0 8px 24px rgba(16, 24, 20, 0.14);
+  --shadow-drawer: -8px 0 32px rgba(16, 24, 20, 0.16);
+  --header-h: 56px;
+  --sidebar-w: 232px;
+}
+
+/* Dark: selected steps, not an automatic flip. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #0e1110;
+  --surface: #15181a;
+  --surface-2: #1b1f1e;
+  --surface-3: #232826;
+  --sidebar: #0b0e0d;
+  --sidebar-ink: #a9b6af;
+  --sidebar-ink-strong: #ffffff;
+  --sidebar-active: #1c2c24;
+  --sidebar-line: #1d2421;
+  --ink: #e9ece9;
+  --ink-2: #c3c9c5;
+  --ink-3: #8f9893;
+  --line: #2a302d;
+  --line-strong: #3b433f;
+
+  --accent: #4fae7f;
+  --accent-hover: #63c191;
+  --accent-ink: #08120d;
+  --accent-soft: #17291f;
+  --accent-line: #2f5a43;
+
+  --amber-ink: #f3c56b;
+  --amber-bg: #2b2412;
+  --amber-line: #5d4a1d;
+  --red-ink: #ff8f86;
+  --red-bg: #2e1715;
+  --red-line: #6b2e29;
+  --unknown-ink: #a7adaa;
+  --unknown-bg: #222624;
+  --unknown-line: #454b48;
+  --ok-ink: #6fd39b;
+  --ok-bg: #142619;
+  --tint-impact: #24171a;
+  --tint-held: #241f12;
+  --diff-before: #3a1d1d;
+  --diff-after: #15301f;
+  --code-bg: #1b1f1e;
+  --hatch: #4a514d;
+
+  --focus: #8ab4ff;
+
+  --chart-surface: #15181a;
+  --chart-grid: #2b302e;
+  --chart-axis: #474747;
+  --chart-ink: #efefef;
+  --chart-ink-2: #9c9c9c;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-1-wash: rgba(51, 140, 237, 0.14);
+  --seq-track: #1e3350;
+  --deemph: #4c5450;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --shadow-drawer: -8px 0 32px rgba(0, 0, 0, 0.5);
+}
+
+:root { --series-4: #f2a600; }
+:root[data-theme="dark"] { --series-4: #d28e05; }
+
+/* "System" preference: no data-theme attribute, follow the OS. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --canvas: #0e1110;
+    --surface: #15181a;
+    --surface-2: #1b1f1e;
+    --surface-3: #232826;
+    --sidebar: #0b0e0d;
+    --sidebar-ink: #a9b6af;
+    --sidebar-ink-strong: #ffffff;
+    --sidebar-active: #1c2c24;
+    --sidebar-line: #1d2421;
+    --ink: #e9ece9;
+    --ink-2: #c3c9c5;
+    --ink-3: #8f9893;
+    --line: #2a302d;
+    --line-strong: #3b433f;
+  
+    --accent: #4fae7f;
+    --accent-hover: #63c191;
+    --accent-ink: #08120d;
+    --accent-soft: #17291f;
+    --accent-line: #2f5a43;
+  
+    --amber-ink: #f3c56b;
+    --amber-bg: #2b2412;
+    --amber-line: #5d4a1d;
+    --red-ink: #ff8f86;
+    --red-bg: #2e1715;
+    --red-line: #6b2e29;
+    --unknown-ink: #a7adaa;
+    --unknown-bg: #222624;
+    --unknown-line: #454b48;
+    --ok-ink: #6fd39b;
+    --ok-bg: #142619;
+    --tint-impact: #24171a;
+    --tint-held: #241f12;
+    --diff-before: #3a1d1d;
+    --diff-after: #15301f;
+    --code-bg: #1b1f1e;
+    --hatch: #4a514d;
+  
+    --focus: #8ab4ff;
+  
+    --chart-surface: #15181a;
+    --chart-grid: #2b302e;
+    --chart-axis: #474747;
+    --chart-ink: #efefef;
+    --chart-ink-2: #9c9c9c;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-1-wash: rgba(51, 140, 237, 0.14);
+    --seq-track: #1e3350;
+    --deemph: #4c5450;
+  
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.5);
+    --shadow-drawer: -8px 0 32px rgba(0, 0, 0, 0.5);
+  }
+  :root:not([data-theme]) { --series-4: #d28e05; }
+}
