@@ -15,7 +15,7 @@ Two groups of paths, both served by the same backend:
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/api/datasets` | `{datasets: [id], clock}`. Ids are `original/<name>` and `corrected/<name>`, found by listing the fixture directory |
+| GET | `/api/datasets` | `{datasets: [id], clock}`. The catalog includes compact `original/<name>` and `corrected/<name>` datasets and time-series `advanced/<name>` and `variants/<name>` datasets. |
 | GET | `/api/datasets/<set>/<name>/slo` | Indicator, exclusions (removed count and the rate without each rule), four-tier ladder with both long-window readings, alert route (`page`, `ticket`, `none`), per-minute timeline, time base. `?objective=0.99` and `?as_of=<time>` re-evaluate the stored telemetry |
 | GET | `/api/datasets/<set>/<name>/services` | One entry per service in the dataset directory: `basis` (`edge_requests`, `no_edge_observations`, `internal_metrics_only`), its SLO report or `null`, and the internal metric series that name it |
 | GET | `/api/datasets/<set>/<name>/diagnosis` | Severity with reasons, alert route, attribution (cause, mechanisms, amplifiers, ruled-out changes, evidence ids, gaps, question, blast radius, prior remediation, rollback-target check), the three amplification numbers, and the Reasoning adapter's proposal with the output check. Nothing is executed |
@@ -25,6 +25,18 @@ Two groups of paths, both served by the same backend:
 | GET | `/observations?dataset=<id>` | Contract path: request counts by route, service and outcome (with retry, canary and shed counts), metric series, log lines, spans |
 | GET | `/` | The SLO report as a plain page. Fallback only; the console is the operator UI |
 | GET | `/healthz`, `/readyz`, `/status` | Liveness; readiness (503 only when the database is unreachable, other problems under `degraded`); adapters in use |
+| GET/POST | `/incidents` | List incidents visible to this operator, or start an investigation as an SRE with a compact `dataset_id` and optional timezone-qualified `as_of`. Advanced datasets are available through the read-only diagnosis endpoint. |
+| GET | `/incidents/{uuid}` | Snapshot, impact, priority, evidence IDs, finding, review, proposal and proposal digest, controlled recovery, jobs and event history. |
+| POST | `/incidents/{uuid}/attribution` | Named H1 review. Supply `decision` (confirm, correct, decline), `finding_revision` and `evidence_digest`. Decline requires a rationale. Correct requires a rationale and a complete, supported replacement in `correction`. |
+| POST | `/incidents/{uuid}/actions` | Platform engineer releases a reviewed corrected Case A proposal to the opt-in controlled target with `plan_revision` and `plan_digest`. Queues one pull request. |
+| POST | `/incidents/{uuid}/approvals` | Platform engineer approves H2 with `decision=approve`, `stage=merge`, `pr_id`, `repository`, `target`, `plan_revision`, `base_sha`, `head_sha` and `diff_digest`. The worker requires matching CI and conditionally merges the actual Git refs. |
+| POST | `/incidents/{uuid}/verification` | On-call SRE acknowledges the independently measured verification using the displayed `verification_digest`. |
+| POST | `/incidents/{uuid}/closure` | On-call SRE closes at H3 using the acknowledged `verification_digest`. The server rechecks the applied revision, hold and budget evidence. |
+| GET | `/operator` | Django sign-in, incident list, H1 review, controlled Git recovery and measured closure forms. |
+
+The incident routes authenticate a named Django session (`cb_operator_session`). JSON writes use the `cb_operator_csrf` cookie with `X-CSRFToken` and an `Idempotency-Key`. First acceptance returns 202 and a receipt, replay returns 200, and a stale revision or conflicting key returns 409. Access follows the server-side `sre`, `owner:<service>` and `platform` groups. The browser forms handle these values automatically.
+
+The controlled `recovery` projection includes the stable `effect_id`, actual Git `pr` and `diff`, H2 `grant`, `ci`, `merge`, `applied` revision, and the measured `verification`, `acknowledgment` and `closure`. Recovery is enabled for corrected Case A when configured. Historical impact comes from the fixture and post-apply measurements come from the isolated synthetic workload.
 
 Errors on these paths today:
 
@@ -38,11 +50,10 @@ Errors on these paths today:
 
 | Phase | Method and path | Notes |
 |---|---|---|
-| 4 | `GET /incidents`, `GET /incidents/{id}` | From the event store: indicator, attribution, evidence, blast radius, history |
-| 4 | `POST /incidents/{id}/attribution`, `PATCH /incidents/{id}` | Confirm, correct, decline; severity change; back to review |
+| 4 | Extend incident detail and add `PATCH /incidents/{id}` | Additional blast-radius reporting, severity change and takeover |
 | 4 | `GET /history`, `GET /history/{entity_id}` | The append-only event stream |
-| 5 | `POST /incidents/{id}/plans`, `POST /incidents/{id}/approvals` | Plan from the recovery ladder; guard results; approve, reject, escalate |
-| 6 | `POST /incidents/{id}/actions`, `/verification`, `/closure` | Idempotent execution; two verification records; closure |
+| 5 | `POST /incidents/{id}/plans`, extend `/approvals` | Plan from the recovery ladder, additional guard results, rejection and escalation |
+| 6 | Extend `/actions`, `/verification` and `/closure` | Support additional recovery targets and action kinds |
 | 6 | `GET /commands/{key}` | Outcome of an earlier command, for a lost response |
 | 7 | `GET /session`, `POST /session/demo`, `POST /control/kill-switch`, `GET /overview`, `GET /platform-health` | Role switch, kill switch, console landing data |
 | 8 | `GET/PUT /agent`, `POST /agent/fault-replay` | Built by the agent work stream on top of the Reasoning port |

@@ -1,5 +1,4 @@
-"""Commands sent through the Remediation and Notification ports, and their results.
-The Reasoning port has its own records in core/reasoning/contract.py."""
+"""Data for remediation, notification and the hosted incident reasoning roles."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -28,6 +27,30 @@ class ActionResult:
     before: Optional[Mapping[str, Any]]
     after: Optional[Mapping[str, Any]]
     detail: str = ""
+
+
+@dataclass(frozen=True)
+class ReasoningRequest:
+    task: str
+    context: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class ReasoningOutput:
+    """Untrusted raw text or a provider failure, with optional usage metadata."""
+
+    adapter: str
+    available: bool
+    raw: str
+    tokens_used: int = 0
+    failure: str = ""
+    model: str = ""
+    response_id: str = ""
+    request_id: str = ""
+    input_tokens: int = 0
+    output_tokens: int = 0
+    requested_service_tier: Optional[str] = None
+    service_tier: Optional[str] = None
 
 
 @dataclass(frozen=True)

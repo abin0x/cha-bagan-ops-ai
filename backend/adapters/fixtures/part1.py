@@ -53,9 +53,9 @@ class Part1Fixtures:
         return found
 
     def _path(self, dataset_id: str) -> Path:
-        group, _, stem = dataset_id.partition("/")
-        if not stem or "/" in stem or ".." in dataset_id or "\\" in dataset_id:
+        if dataset_id not in self.dataset_ids():
             raise UnknownDataset(dataset_id)
+        group, _, stem = dataset_id.partition("/")
         folder = self.root if group == "original" else self.root / group
         path = folder / f"{stem}{SUFFIX}"
         if not path.is_file():
@@ -119,10 +119,12 @@ class Part1Fixtures:
         ]
 
     def all_series(self, dataset_id: str, window: TimeWindow) -> Sequence[MetricSeries]:
-        """These files hold one total per series for the whole window."""
+        """A compact total becomes observable when its entire interval has closed."""
         found = []
         for raw in self._document(dataset_id).get("metric_series") or []:
             end = parse_time(raw["window_end"])
+            if parse_time(raw["window_start"]) < window.start or end > window.end:
+                continue
             found.append(
                 MetricSeries(
                     dataset_id, raw["id"], raw["name"], raw.get("labels") or {}, "window_total",
@@ -164,7 +166,10 @@ class Part1Fixtures:
         return found
 
     def spans(self, dataset_id: str, window: TimeWindow, trace_id: Optional[str] = None) -> Sequence[Span]:
-        """These files give spans no start time, so every span of the dataset is in its window."""
+        """Undated compact spans can only be attributed to the full fixture window."""
+        interval = self.info(dataset_id).window
+        if window.start > interval.start or window.end < interval.end:
+            return []
         found = []
         for raw in self._document(dataset_id).get("trace_spans") or []:
             if trace_id is not None and raw.get("trace_id") != trace_id:
@@ -183,13 +188,18 @@ class Part1Fixtures:
     def changes(self, dataset_id: str, window: TimeWindow) -> Sequence[ChangeEvent]:
         """Git revisions, and any action the platform itself is recorded as having taken.
         Oldest first. A revision is placed at its commit time; merge and sync times, when
-        the file has them, are carried as attributes."""
+        visible, are carried as attributes. Commit selection uses the half-open event
+        range, while the knowledge cutoff includes observations made by its end."""
         found = []
         for raw in self._document(dataset_id).get("config_revisions") or []:
             attributes = {k: v for k, v in raw.items() if k != "id"}
             for key in TIME_FIELDS:
                 if attributes.get(key):
-                    attributes[key] = parse_time(attributes[key])
+                    moment = parse_time(attributes[key])
+                    if key != "committed_at" and moment > window.end:
+                        del attributes[key]
+                    else:
+                        attributes[key] = moment
             found.append(ChangeEvent(dataset_id, raw["id"], "git", attributes["committed_at"], attributes))
         attempt = self.raw_context(dataset_id).get("remediation_attempt")
         if attempt:

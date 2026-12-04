@@ -39,6 +39,8 @@ def parse_ports(data: Mapping[str, Any]) -> PortsConfig:
     unknown = set(data) - set(CHOICES)
     if unknown:
         raise ConfigError(f"unknown port(s) in configuration: {sorted(unknown)}")
+    # Phase 2 configurations had no reasoning entry. Keep their other choices.
+    data = {"reasoning": {"adapter": "rules"}, **data}
     chosen = {}
     for port, allowed in CHOICES.items():
         section = data.get(port)

@@ -1,5 +1,8 @@
 """Database tables. These classes never leave this package: the core sees dataclasses."""
+import uuid
+
 from django.db import models
+from django.utils import timezone
 
 
 class EventRecord(models.Model):
@@ -33,3 +36,71 @@ class WorkerHeartbeat(models.Model):
 
     worker_id = models.CharField(max_length=200, unique=True)
     last_seen = models.DateTimeField()
+    openai_configured = models.BooleanField(null=True)
+
+
+class HandoffIncident(models.Model):
+    """Current projection. Findings, reviews and proposals are also immutable stream events."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    dataset_id = models.CharField(max_length=200)
+    scope = models.CharField(max_length=200, db_index=True)
+    packet = models.JSONField()
+    evidence_digest = models.CharField(max_length=64)
+    state = models.CharField(max_length=24)
+    priority = models.CharField(max_length=2)
+    finding_revision = models.PositiveIntegerField(default=0)
+    finding = models.JSONField(null=True)
+    review = models.JSONField(null=True)
+    proposal = models.JSONField(null=True)
+    usage = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class ControlledRecovery(models.Model):
+    """One isolated execution of an exact reviewed proposal, with a durable worker lease."""
+
+    incident = models.OneToOneField(HandoffIncident, on_delete=models.CASCADE, related_name="controlled_recovery")
+    effect_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    plan_revision = models.PositiveIntegerField()
+    plan_digest = models.CharField(max_length=64)
+    details = models.JSONField(default=dict)
+    next_poll_at = models.DateTimeField(null=True, db_index=True)
+    lease_token = models.UUIDField(null=True)
+    lease_until = models.DateTimeField(null=True)
+
+
+class ReasoningJob(models.Model):
+    """The unique reviewed revision identifies one logical unit of work across retries."""
+
+    incident = models.ForeignKey(HandoffIncident, related_name="jobs", on_delete=models.CASCADE)
+    task = models.CharField(max_length=16)
+    input_revision = models.PositiveIntegerField()
+    priority = models.CharField(max_length=2)
+    status = models.CharField(max_length=16, default="queued")
+    attempts = models.PositiveSmallIntegerField(default=0)
+    available_at = models.DateTimeField(default=timezone.now)
+    queued_at = models.DateTimeField(auto_now_add=True)
+    lease_token = models.UUIDField(null=True)
+    lease_until = models.DateTimeField(null=True)
+    error_code = models.CharField(max_length=80, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["incident", "task", "input_revision"], name="handoff_job_unique")
+        ]
+        indexes = [models.Index(fields=["status", "priority", "available_at"], name="handoff_job_ready")]
+
+
+class HandoffReceipt(models.Model):
+    actor = models.CharField(max_length=200)
+    route = models.CharField(max_length=100)
+    key = models.CharField(max_length=200)
+    digest = models.CharField(max_length=64)
+    incident = models.ForeignKey(HandoffIncident, null=True, on_delete=models.CASCADE)
+    event_seq = models.PositiveIntegerField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["actor", "route", "key"], name="handoff_receipt_unique")
+        ]

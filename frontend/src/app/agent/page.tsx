@@ -15,6 +15,7 @@ export default async function AgentPage() {
         description="The bounded agent's configuration: reasoning adapter, autonomy per action, tool allowlist and budgets. Guardrails are enforced in code at five layers; the fault replay proves each one rejects what it should."
         endpoints={["GET /agent", "PUT /agent", "POST /agent/fault-replay"]}
       />
+      <a href="/operator" className="btn">Open Investigator findings and recovery proposals</a>
       {r.ok ? <AgentConsole a={r.data} /> : <ReadFailure result={r} what="agent configuration" />}
     </div>
   );

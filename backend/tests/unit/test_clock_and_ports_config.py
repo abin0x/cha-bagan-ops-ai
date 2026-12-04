@@ -42,6 +42,12 @@ def test_valid_ports_config():
     assert (ports.clock, ports.audit_store, ports.clock_at) == ("system", "postgres", None)
 
 
+def test_phase_two_config_defaults_to_rules_reasoning():
+    ports = parse_ports({key: value for key, value in VALID.items() if key != "reasoning"})
+    assert ports.reasoning == "rules"
+    assert ports.allowed_actions == ("escalate",)
+
+
 def test_fixture_clock_config_needs_offset_aware_time():
     ok = parse_ports({**VALID, "clock": {"adapter": "fixture", "at": "2026-12-03T02:05:00+06:00"}})
     assert ok.clock_at == datetime(2026, 12, 3, 2, 5, tzinfo=BST)

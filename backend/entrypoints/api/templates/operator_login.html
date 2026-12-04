@@ -1,0 +1,13 @@
+{% extends "operator_base.html" %}
+{% block title %}Operator sign in{% endblock %}
+{% block content %}
+  <h1>Operator sign in</h1>
+  <section class="panel">
+    <form method="post" action="{% url 'operator-login' %}">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+      {{ form.as_p }}
+      <button type="submit">Sign in</button>
+    </form>
+  </section>
+{% endblock %}

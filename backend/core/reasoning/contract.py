@@ -1,5 +1,4 @@
-"""The Reasoning port's data contract: what goes in, what must come out, and the checks
-any output has to pass before the platform looks at it.
+"""The proposal preview contract and its output guardrails.
 
 A reasoning adapter (rules, a model, a fault replayer) receives a ReasoningRequest and
 returns raw text in a ReasoningOutput. The text is untrusted. `check_output` is the
@@ -13,6 +12,8 @@ import json
 import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, List, Mapping, Optional, Tuple
+
+from core.domain.actions import ReasoningOutput as ReasoningOutput
 
 if TYPE_CHECKING:  # only for type hints; avoids importing the ports from here
     from core.attribution.engine import Attribution
@@ -40,18 +41,6 @@ class ReasoningRequest:
     ladder: Tuple[str, ...] = LADDER
     untrusted_text: Tuple[str, ...] = ()
     attempt: int = 1
-
-
-@dataclass(frozen=True)
-class ReasoningOutput:
-    """Raw text from an adapter. Untrusted until `check_output` accepts it.
-    An adapter that cannot answer sets available=False, raw="" and says why in `failure`."""
-
-    adapter: str
-    available: bool
-    raw: str
-    tokens_used: int = 0
-    failure: str = ""
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,134 @@
+{% extends "operator_base.html" %}
+{% block title %}{{ incident.scope }} incident{% endblock %}
+{% block head %}{% if pending %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
+{% block content %}
+  <h1>{{ incident.scope }} incident</h1>
+  <p class="muted">{{ incident.dataset_id }} · <code>{{ incident.id }}</code></p>
+  <section class="panel" aria-label="Incident impact">
+    <dl class="metrics">
+      <div><dt>Failed payments</dt><dd>{{ incident.impact.failed }}</dd></div>
+      <div><dt>Eligible payments</dt><dd>{{ incident.impact.eligible }}</dd></div>
+      <div><dt>Window coverage</dt><dd>{% widthratio incident.impact.coverage 1 100 %}%</dd></div>
+      <div><dt>Task priority</dt><dd>{{ incident.priority }}</dd></div>
+      <div><dt>State</dt><dd>{{ incident.state }}</dd></div>
+    </dl>
+    <p class="muted">Evidence cutoff <time>{{ incident.cutoff }}</time></p>
+    {% if pending %}
+      <p role="status">
+        {% if incident.state == 'INVESTIGATING' %}Waiting for the Investigator.
+        {% elif incident.state == 'PLANNING' %}Waiting for the Recovery Planner.
+        {% else %}Waiting for the recovery worker.
+        {% endif %} This view refreshes every 10 seconds.
+      </p>
+    {% endif %}
+  </section>
+
+  {% if incident.finding %}
+    <section class="panel">
+      <h2>Investigator finding · revision {{ incident.finding_revision }}</h2>
+      <p>{{ incident.finding.summary }}</p>
+      <dl>
+        {% if incident.finding.owner %}<dt>Proposed owner</dt><dd>{{ incident.finding.owner }}</dd>{% endif %}
+        {% if incident.finding.alternative %}<dt>Alternative explanation</dt><dd>{{ incident.finding.alternative }}</dd>{% endif %}
+        {% if incident.finding.missing_evidence %}<dt>Evidence requested</dt><dd>{{ incident.finding.missing_evidence }}</dd>{% endif %}
+        <dt>Cited evidence</dt><dd>
+          {% for id in incident.finding.evidence_ids %}<a href="#evidence-{{ id }}"><code>{{ id }}</code></a> {% empty %}None cited{% endfor %}
+        </dd>
+      </dl>
+    </section>
+  {% endif %}
+
+  {% if incident.review %}
+    <section class="panel">
+      <h2>Recorded H1 review</h2>
+      <p>{{ incident.review.actor }} ({{ incident.review.role }}) submitted <strong>{{ incident.review.decision }}</strong>
+        for revision {{ incident.review.finding_revision }} at <time>{{ incident.review.reviewed_at }}</time>.</p>
+      {% if incident.review.rationale %}<p>{{ incident.review.rationale }}</p>{% endif %}
+    </section>
+  {% endif %}
+
+  {% if incident.operator.can_review %}
+    <section class="panel">
+      <h2>H1 · Review attribution</h2>
+      {% for event in incident.history %}{% if event.actor == 'planner' and event.payload.result.status == 'needs_evidence' %}
+        <p><strong>Recovery Planner requested evidence.</strong> {{ event.payload.result.missing_evidence }}</p>
+      {% endif %}{% endfor %}
+      <p>Review the cited records below. Confirming or correcting this finding sends the accepted revision to the Recovery Planner.</p>
+      <form class="stack" method="post" action="{% url 'operator-review' incident_id=incident.id %}">
+        {% csrf_token %}
+        <input type="hidden" name="idempotency_key" value="{{ key }}">
+        <input type="hidden" name="finding_revision" value="{{ incident.finding_revision }}">
+        <input type="hidden" name="evidence_digest" value="{{ incident.evidence_digest }}">
+        <label for="rationale">Review rationale</label>
+        <textarea name="rationale" id="rationale" rows="2" maxlength="2000" aria-describedby="rationale-help"></textarea>
+        <small id="rationale-help">A correction or decline requires a reason. For a decline, identify the missing evidence.</small>
+        <div class="row">
+          {% if incident.finding.status == 'finding' and not incident.review %}<button name="decision" value="confirm" type="submit">Confirm finding</button>{% endif %}
+          <button class="secondary" name="decision" value="decline" type="submit">Decline finding</button>
+        </div>
+        <details>
+          <summary>Correct the finding</summary>
+          <label for="correction">Replacement finding (JSON)</label>
+          <p class="muted">Include the owner, alternative explanation and supporting evidence IDs from this snapshot.</p>
+          <textarea class="code" id="correction" name="correction" rows="12" spellcheck="false">{{ finding_json }}</textarea>
+          <button name="decision" value="correct" type="submit">Save corrected finding and send to Planner</button>
+        </details>
+      </form>
+    </section>
+  {% endif %}
+
+  {% if incident.proposal %}
+    <section class="panel">
+      <h2>Saved Recovery Planner proposal</h2>
+      <p>{{ incident.proposal.summary }}</p>
+      <dl>
+        <dt>Based on finding</dt><dd>Revision {{ incident.proposal.finding_revision }}, reviewed by {{ incident.proposal.review.actor }}</dd>
+        <dt>Target</dt><dd><code>{{ incident.proposal.target }}</code></dd>
+        <dt>Expected signal</dt><dd>{{ incident.proposal.expected_signal }}</dd>
+        <dt>Recovery check</dt><dd>{{ incident.proposal.verification }}</dd>
+        <dt>Rollback</dt><dd>{{ incident.proposal.rollback }}</dd>
+        <dt>Cited evidence</dt><dd>
+          {% for id in incident.proposal.evidence_ids %}<a href="#evidence-{{ id }}"><code>{{ id }}</code></a> {% endfor %}
+        </dd>
+      </dl>
+      <h3>Proposed patch</h3>
+      <div class="scroll"><table>
+        <thead><tr><th>Repository / path</th><th>Base revision</th><th>Field</th><th>Observed</th><th>Proposed</th><th>Evidence</th></tr></thead>
+        <tbody>{% for change in incident.proposal.patch %}<tr>
+          <td><code>{{ change.repository }}/{{ change.path }}</code></td><td><code>{{ change.base_revision }}</code></td>
+          <td><code>{{ change.field }}</code></td><td><code>{{ change.from_value }}</code></td><td><code>{{ change.to_value }}</code></td>
+          <td><a href="#evidence-{{ change.change_id }}">{{ change.change_id }}</a></td>
+        </tr>{% endfor %}</tbody>
+      </table></div>
+    </section>
+  {% endif %}
+
+  {% include "operator_recovery.html" with recovery=incident.recovery operator=incident.operator %}
+
+  <section class="panel">
+    <h2>Evidence at the cutoff</h2>
+    <p class="muted">Snapshot digest <code>{{ incident.evidence_digest }}</code></p>
+    {% for record in incident.evidence %}
+      <details class="evidence-row" id="evidence-{{ record.id }}">
+        <summary><code>{{ record.id }}</code> · {{ record.kind }}{% if record.name %} · {{ record.name }}{% elif record.field %} · {{ record.field }}{% elif record.service %} · {{ record.service }}{% endif %}</summary>
+        <dl>{% for field, value in record.items %}
+          {% if field != 'id' and field != 'kind' %}<dt>{{ field }}</dt><dd>
+            {% if field == 'labels' %}{% for label, val in value.items %}<code>{{ label }}={{ val }}</code> {% endfor %}
+            {% else %}<code>{{ value|default_if_none:"—" }}</code>{% endif %}
+          </dd>{% endif %}
+        {% endfor %}</dl>
+      </details>
+    {% endfor %}
+  </section>
+
+  <section class="panel">
+    <h2>Task history</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Agent</th><th>Input revision</th><th>Priority</th><th>Status</th><th>Attempts</th></tr></thead>
+      <tbody>{% for job in incident.jobs %}<tr>
+        <td>{% if job.task == 'planner' %}Recovery Planner{% else %}Investigator{% endif %}</td><td>{{ job.input_revision }}</td>
+        <td>{{ job.priority }}</td><td>{{ job.status }}{% if job.error_code %} · <code>{{ job.error_code }}</code>{% endif %}</td><td>{{ job.attempts }}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+{% endblock %}

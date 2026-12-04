@@ -4,7 +4,7 @@ from datetime import timedelta
 
 import pytest
 
-from adapters.clock.clocks import SystemClock
+from adapters.clock.clocks import FixtureClock, SystemClock
 from config import container as composition
 from core.decision.time_base import TimeBasesDiffer
 from core.usecases.slo import evaluate_dataset
@@ -149,3 +149,17 @@ def test_diagnosis_is_refused_under_the_system_clock(client, system_clock_contai
     response = client.get(f"/api/datasets/{name}/diagnosis")
     assert response.status_code == 409
     assert response.json()["automatic_action_allowed"] is False
+
+
+def test_advanced_diagnosis_does_not_move_the_shared_replay_clock(client, monkeypatch):
+    from entrypoints.api import slo
+
+    box = composition.container()
+    advanced_id = "advanced/scenario-I"
+    cutoff = box.metrics.describe(advanced_id).decision_time
+    original_time = cutoff - timedelta(minutes=1)
+    shared = replace(box, clock=FixtureClock(original_time))
+    monkeypatch.setattr(slo, "container", lambda: shared)
+
+    assert client.get(f"/api/datasets/{advanced_id}/diagnosis").status_code == 200
+    assert shared.clock.now() == original_time
