@@ -9,6 +9,8 @@ urlpatterns = [
     path("status", health.status),
     path("services", contract.services),
     path("revisions", contract.revisions),
+    path("slo", contract.slo),
+    path("observations", contract.observations),
     path("api/datasets", slo.datasets),
     path("api/datasets/<str:group>/<str:name>/slo", slo.dataset_slo),
     path("api/datasets/<str:group>/<str:name>/services", slo.dataset_services),

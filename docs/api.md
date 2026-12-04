@@ -20,6 +20,8 @@ Two groups of paths, both served by the same backend:
 | GET | `/api/datasets/<set>/<name>/services` | One entry per service in the dataset directory: `basis` (`edge_requests`, `no_edge_observations`, `internal_metrics_only`), its SLO report or `null`, and the internal metric series that name it |
 | GET | `/services?dataset=<id>` | Contract path: directory, owner, edge-path membership, emergency pattern |
 | GET | `/revisions?dataset=<id>&object=<Kind/name>` | Contract path: configuration revisions with author, message, commit, merge and sync times. Errors: 400 `invalid-field`, 404 `not-found` |
+| GET | `/slo` | Contract path: objective, window, exclusion rules, ladder with the action per tier, `page_threshold`. With `?dataset=<id>` the evaluation is included; `?objective=` evaluates under another objective |
+| GET | `/observations?dataset=<id>` | Contract path: request counts by route, service and outcome (with retry, canary and shed counts), metric series, log lines, spans |
 | GET | `/` | The SLO report as a plain page. Fallback only; the console is the operator UI |
 | GET | `/healthz`, `/readyz`, `/status` | Liveness; readiness (503 only when the database is unreachable, other problems under `degraded`); adapters in use |
 
@@ -35,8 +37,6 @@ Errors on these paths today:
 
 | Phase | Method and path | Notes |
 |---|---|---|
-| 3 | `GET /slo` | Objective, window, exclusion rules, ladder with the action per tier |
-| 3 | `GET /observations` | Request counts, metric series, log lines, spans for a dataset |
 | 4 | `GET /incidents`, `GET /incidents/{id}` | From the event store: indicator, attribution, evidence, blast radius, history |
 | 4 | `POST /incidents/{id}/attribution`, `PATCH /incidents/{id}` | Confirm, correct, decline; severity change; back to review |
 | 4 | `GET /history`, `GET /history/{entity_id}` | The append-only event stream |

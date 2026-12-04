@@ -43,3 +43,38 @@ def test_unknown_dataset_is_a_404(client):
         response = client.get(path, {"dataset": "original/no-such"})
         assert response.status_code == 404
         assert response.json()["error"] == "not-found"
+
+
+def test_slo_returns_the_policy_and_the_page_threshold(client):
+    body = client.get("/slo").json()
+    assert body["objective"] == 0.999
+    assert [t["action"] for t in body["ladder"]] == ["page", "ticket", "ticket", "ticket"]
+    assert body["page_threshold"] == 14.4
+    assert {r["id"] for r in body["exclusions"]} == {"canary-route", "mesh-local-rate-limit", "retried-attempt"}
+    assert body["evaluation"] is None
+
+
+def test_slo_with_a_dataset_includes_the_evaluation(client):
+    dataset = first(client)
+    body = client.get("/slo", {"dataset": dataset, "objective": "0.99"}).json()
+    assert body["objective"] == 0.99
+    assert body["evaluation"]["dataset_id"] == dataset
+    assert body["evaluation"]["ladder"]["alert"]["route"] in ("page", "ticket", "none")
+
+
+def test_slo_rejects_a_bad_objective_naming_the_field(client):
+    response = client.get("/slo", {"objective": "99.9"})
+    assert response.status_code == 400
+    assert response.json()["field"] == "objective"
+
+
+def test_observations_counts_add_up_to_the_rows(client):
+    body = client.get("/observations", {"dataset": first(client)}).json()
+    assert sum(group["n"] for group in body["requests"]) == body["request_rows"] > 0
+    assert body["metrics"] and body["logs"] and body["spans"]
+    assert all("message" in line for line in body["logs"])
+
+
+def test_observations_needs_a_known_dataset(client):
+    assert client.get("/observations").status_code == 400
+    assert client.get("/observations", {"dataset": "x/y"}).status_code == 404
