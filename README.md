@@ -4,7 +4,7 @@ An incident commander for a service mesh: it decides whether an SLO is really bu
 
 Built for the AI Builders Hackathon 2026 Grand Finale (challenge "CHA-BAGAN OPS AI").
 
-The Investigator and Recovery Planner run as Django worker jobs. An on-call SRE or scoped service owner reviews the cited finding before the Planner can draft a recovery proposal.
+The Investigator and Recovery Planner run as Django worker jobs. An on-call SRE or scoped service owner reviews the cited finding before the Planner can draft a recovery proposal. The Django operator workspace can also run an opt-in controlled Git recovery for corrected Case A.
 
 ## Setup from a clean clone
 
@@ -86,13 +86,32 @@ Open http://localhost:8080/ for the indicator page: pick a dataset and see the u
 
 The same workspace opens from the Next.js Agent page when local ingress is enabled. Set `CHABAGAN_BACKEND_ORIGIN` before starting Next.js if Django uses another address. Add the Next.js origin to Django's `CSRF_TRUSTED_ORIGINS` when proxying from another origin. Check `worker.openai_configuration` on `/status` to see whether a recent worker heartbeat reported a key and model. The incident records the result of each model attempt.
 
-The handoff integration test exercises the Django routes and worker against PostgreSQL with a simulated OpenAI HTTP response. The paid acceptance test uses the same worker settings and a separate test database. It calls the Investigator, the Planner after H1, and the Investigator again with partial evidence. On PowerShell, run the following from `backend/`.
+The handoff integration test uses PostgreSQL and simulated OpenAI HTTP responses. The paid acceptance tests use the worker's configured OpenAI project and a pytest test database. They check both hosted roles, the early-cutoff evidence request, and the full controlled recovery through H3. On PowerShell, run the following from `backend/`.
 
 ```powershell
 $env:RUN_LIVE_OPENAI = "1"
-python -m pytest -q tests/integration/test_investigator_handoff.py::test_live_openai_corrected_a
+python -m pytest -q -m live_openai
 Remove-Item Env:RUN_LIVE_OPENAI
 ```
+
+### Run the controlled Case A recovery
+
+1. Set `CONTROLLED_RECOVERY_ROOT=/var/lib/cha-bagan-recovery` in the Compose `.env` and start the controller alongside the existing stack. Create a named platform engineer account in addition to the SRE used for H1 and H3.
+
+   ```sh
+   docker compose --profile controlled-recovery up -d --build
+   docker compose exec api1 python manage.py create_operator morgan --role platform
+   ```
+
+   On a native installation, set `CONTROLLED_RECOVERY_ROOT` to the same absolute local directory for Django, the worker and the controller. Run `python manage.py migrate` and start `python manage.py run_recovery_controller` alongside `python manage.py run_worker`. The target uses the `git` executable on `PATH`.
+
+2. Complete H1 in the [Django operator workspace](http://localhost:8080/operator) on the default 02:05 snapshot of `corrected/scenario-A`. As the platform engineer, open the saved proposal and select **Open recovery PR**. The worker creates an isolated local Git repository for this incident and opens one ref-backed pull request with the reviewed ledger patch. At H2, review the displayed diff, base SHA and head SHA, then approve that exact version.
+
+3. The worker validates the parent, file scope and manifest changes for the approved Git revisions. It merges conditionally and waits for the independent controller to record the applied revision. The controller counts outcomes on synthetic payment bursts against the loaded connection pool limits. The workspace displays the difference between a Git merge and a recorded application.
+
+4. After five consecutive covered one-minute windows at the original payment objective, sign in as the on-call SRE. Acknowledge the measured verdict and close at H3. The closure records the SRE, applied revision, healthy hold and observed-window budget. The historical 4,260/30,000 counts come from the Case A fixture. The post-change counts come from the controlled synthetic workload.
+
+`backend/tests/integration/test_controlled_recovery.py` drives these same sessions, worker and controller commands against PostgreSQL and an isolated local Git repository. It advances test time through the hold and checks that a missing sample breaks the streak and a changed base invalidates H2.
 
 ### Changing the SLO
 

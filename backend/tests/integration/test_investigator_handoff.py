@@ -194,7 +194,19 @@ def test_h1_correction_reaches_planner_as_a_new_revision(provider_wire):
     assert original["payload"]["result"]["summary"] == snapshot["finding"]["summary"]
 
 
-@pytest.mark.skipif(os.environ.get("RUN_LIVE_OPENAI") != "1", reason="opt-in paid OpenAI acceptance run")
+def assert_live_response(result):
+    provider = result["provider"]
+    assert provider["adapter"] == "openai"
+    assert provider["response_id"] and provider["request_id"]
+    assert provider["input_tokens"] > 0 and provider["output_tokens"] > 0
+    return provider["response_id"]
+
+
+paid_openai = pytest.mark.skipif(os.environ.get("RUN_LIVE_OPENAI") != "1", reason="set RUN_LIVE_OPENAI=1 to run paid acceptance")
+
+
+@pytest.mark.live_openai
+@paid_openai
 def test_live_openai_corrected_a():
     # With explicit opt-in, missing credentials or an ungrounded real response must fail the acceptance run.
     sre = signed_in("live-test-oncall", "sre")
@@ -204,14 +216,14 @@ def test_live_openai_corrected_a():
     finding = sre.get(url).json()
     assert finding["state"] == "AWAITING_REVIEW", finding["jobs"]
     assert set(CHANGES) == set(finding["finding"]["change_ids"])
-    assert finding["finding"]["provider"]["response_id"]
+    finding_response = assert_live_response(finding["finding"])
     assert command(sre, url + "/attribution", "live-review", decision="confirm",
                    finding_revision=finding["finding_revision"], evidence_digest=finding["evidence_digest"]).status_code == 202
     call_command("run_worker", once=True)
     result = sre.get(url).json()
     assert result["state"] == "PROPOSED", result["jobs"]
     assert {p["change_id"] for p in result["proposal"]["patch"]} == set(CHANGES)
-    assert result["proposal"]["provider"]["response_id"]
+    assert assert_live_response(result["proposal"]) != finding_response
     assert result["proposal"]["review"]["actor"] == "live-test-oncall"
 
     early = command(sre, "/incidents", "live-early", dataset_id=DATASET, as_of="2026-12-03T02:01:00+06:00")
@@ -220,4 +232,5 @@ def test_live_openai_corrected_a():
     withheld = sre.get("/incidents/" + early.json()["id"]).json()
     assert withheld["state"] == "NEEDS_REVIEW", withheld["jobs"]
     assert withheld["finding"]["status"] == "needs_evidence" and withheld["finding"]["missing_evidence"]
-    assert withheld["finding"]["provider"]["response_id"] and withheld["proposal"] is None
+    assert assert_live_response(withheld["finding"]) != finding_response
+    assert withheld["proposal"] is None

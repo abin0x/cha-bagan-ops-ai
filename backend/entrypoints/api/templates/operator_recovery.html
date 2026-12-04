@@ -1,0 +1,136 @@
+{% if incident.controlled_recovery_enabled and incident.state == 'PROPOSED' and incident.proposal_digest and operator.can_release %}
+  <section class="panel">
+    <h2>Open a controlled recovery PR</h2>
+    <p>Release the displayed proposal revision {{ incident.proposal.finding_revision }} to the worker. Review the actual pull request at H2 before authorizing a merge.</p>
+    <p class="muted">Proposal digest <code>{{ incident.proposal_digest }}</code></p>
+    <form method="post" action="{% url 'operator-release' incident_id=incident.id %}">
+      {% csrf_token %}
+      <input type="hidden" name="idempotency_key" value="{{ key }}">
+      <input type="hidden" name="plan_revision" value="{{ incident.proposal.finding_revision }}">
+      <input type="hidden" name="plan_digest" value="{{ incident.proposal_digest }}">
+      <button type="submit">Open recovery PR</button>
+    </form>
+  </section>
+{% elif incident.state == 'PROPOSED' and incident.proposal and not incident.controlled_recovery_enabled and operator.can_release %}
+  <section class="panel">
+    <h2>Controlled recovery</h2>
+    <p>A controlled recovery target is unavailable for this proposal.</p>
+  </section>
+{% endif %}
+
+{% if recovery %}
+  <section class="panel">
+    <h2>Controlled recovery</h2>
+    <dl>
+      <dt>Effect ID</dt><dd><code>{{ recovery.effect_id }}</code></dd>
+      <dt>Plan revision</dt><dd>{{ recovery.plan_revision }}</dd>
+      <dt>Progress</dt><dd>{{ recovery.status }}</dd>
+      {% if recovery.hold_reason %}<dt>Hold reason</dt><dd><code>{{ recovery.hold_reason }}</code></dd>{% endif %}
+      {% if recovery.ci %}
+        <dt>CI status</dt><dd>{{ recovery.ci.status }}
+          {% if recovery.ci.checks %}<ul>{% for check, passed in recovery.ci.checks.items %}<li><code>{{ check }}</code> {{ passed|yesno:"passed,failed,unknown" }}</li>{% endfor %}</ul>{% endif %}
+        </dd>
+      {% endif %}
+      {% if recovery.merge %}<dt>Merged revision</dt><dd><code>{{ recovery.merge.revision }}</code></dd>{% endif %}
+      {% if recovery.applied %}
+        <dt>Observed applied revision</dt><dd><code>{{ recovery.applied.revision }}</code> at <time>{{ recovery.applied.observed_at }}</time></dd>
+        <dt>Cause removed</dt><dd>{{ recovery.applied.cause_removed|yesno:"Yes,No,Unknown" }}</dd>
+      {% endif %}
+    </dl>
+  </section>
+
+  {% if recovery.pr %}
+    <section class="panel">
+      <h2>H2 · Review the actual pull request</h2>
+      <dl>
+        <dt>Repository and PR</dt><dd><code>{{ recovery.pr.repository }} · {{ recovery.pr.pr_id }}</code></dd>
+        {% if recovery.pr.mode %}<dt>Target profile</dt><dd><code>{{ recovery.pr.mode }}</code></dd>{% endif %}
+        <dt>Target</dt><dd><code>{{ recovery.pr.target }}</code></dd>
+        <dt>Base SHA</dt><dd><code>{{ recovery.pr.base_sha }}</code></dd>
+        <dt>Head SHA</dt><dd><code>{{ recovery.pr.head_sha }}</code></dd>
+        <dt>Diff digest</dt><dd><code>{{ recovery.pr.diff_digest }}</code></dd>
+      </dl>
+      <pre class="code diff" tabindex="0" aria-label="Actual pull request diff">{{ recovery.pr.diff }}</pre>
+      {% if recovery.grant %}
+        <p>H2 approval by {{ recovery.grant.actor }} at <time>{{ recovery.grant.issued_at }}</time>. Grant status {{ recovery.grant.status }}. Expires at <time>{{ recovery.grant.expires_at }}</time>.</p>
+        {% if recovery.grant.status == 'invalidated' %}
+          <p>Previously approved base <code>{{ recovery.grant.pr.base_sha }}</code>, head <code>{{ recovery.grant.pr.head_sha }}</code>, and diff digest <code>{{ recovery.grant.pr.diff_digest }}</code>.</p>
+        {% endif %}
+        {% if recovery.grant.rationale %}<p>{{ recovery.grant.rationale }}</p>{% endif %}
+      {% endif %}
+      {% if incident.state == 'AWAITING_H2' and operator.can_approve_merge %}
+        <p>Approval authorizes the worker to merge this exact base, head and diff after matching CI passes.</p>
+        <form class="stack" method="post" action="{% url 'operator-approve-merge' incident_id=incident.id %}">
+          {% csrf_token %}
+          <input type="hidden" name="idempotency_key" value="{{ key }}">
+          <input type="hidden" name="decision" value="approve">
+          <input type="hidden" name="stage" value="merge">
+          <input type="hidden" name="plan_revision" value="{{ recovery.pr.plan_revision }}">
+          <input type="hidden" name="pr_id" value="{{ recovery.pr.pr_id }}">
+          <input type="hidden" name="repository" value="{{ recovery.pr.repository }}">
+          <input type="hidden" name="target" value="{{ recovery.pr.target }}">
+          <input type="hidden" name="base_sha" value="{{ recovery.pr.base_sha }}">
+          <input type="hidden" name="head_sha" value="{{ recovery.pr.head_sha }}">
+          <input type="hidden" name="diff_digest" value="{{ recovery.pr.diff_digest }}">
+          <label for="merge-rationale">Approval rationale</label>
+          <textarea id="merge-rationale" name="rationale" rows="2" maxlength="2000"></textarea>
+          <div><button type="submit">Approve this exact merge</button></div>
+        </form>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  {% if recovery.verification %}
+    <section class="panel">
+      <h2>H3 · Customer recovery</h2>
+      <p>Verification status <strong>{{ recovery.verification.status }}</strong>. {{ recovery.verification.consecutive_healthy }} consecutive healthy windows observed. {{ recovery.verification.required }} required.</p>
+      {% with samples=recovery.verification.proof|default:recovery.verification.samples %}
+      {% if samples %}
+        <div class="scroll"><table>
+          <caption>Controlled synthetic payment probes {% if recovery.verification.proof %}used for verification{% else %}after the applied revision{% endif %}</caption>
+          <thead><tr><th>Window</th><th>Scope</th><th>Applied revision</th><th>Eligible</th><th>Failed</th><th>Caller overflow</th></tr></thead>
+          <tbody>{% for sample in samples %}<tr>
+            <td><time>{{ sample.window_start }}</time> to <time>{{ sample.window_end }}</time></td>
+            <td>{{ sample.scope }}</td><td><code>{{ sample.revision }}</code></td>
+            <td>{{ sample.eligible }}</td><td>{{ sample.failed }}</td><td>{{ sample.overflow }}</td>
+          </tr>{% endfor %}</tbody>
+        </table></div>
+      {% endif %}
+      {% endwith %}
+      {% if recovery.verification.budget %}
+        <h3>Payment budget record</h3>
+        <dl>
+          <dt>Availability objective</dt><dd>{{ recovery.verification.budget.objective }}</dd>
+          <dt>Corrected A fixture failures / eligible</dt><dd>{{ recovery.verification.budget.original_failed }} / {{ recovery.verification.budget.original_eligible }}</dd>
+          <dt>Synthetic hold failures / eligible</dt><dd>{{ recovery.verification.budget.post_failed }} / {{ recovery.verification.budget.post_eligible }}</dd>
+          <dt>Allowed failures during hold</dt><dd>{{ recovery.verification.budget.post_budget_allowed }}</dd>
+          <dt>Monthly budget</dt><dd>{{ recovery.verification.budget.monthly_budget_status }}</dd>
+        </dl>
+      {% endif %}
+      {% if recovery.acknowledgment %}
+        <p>Verification acknowledged by {{ recovery.acknowledgment.actor }} at <time>{{ recovery.acknowledgment.occurred_at }}</time>.</p>
+        {% if recovery.acknowledgment.rationale %}<p>{{ recovery.acknowledgment.rationale }}</p>{% endif %}
+      {% endif %}
+      {% if recovery.closure %}
+        <p>Closed by {{ recovery.closure.actor }} at <time>{{ recovery.closure.occurred_at }}</time>.</p>
+        {% if recovery.closure.rationale %}<p>{{ recovery.closure.rationale }}</p>{% endif %}
+      {% endif %}
+      {% if incident.state == 'AWAITING_H3' and recovery.verification.digest and operator.can_close %}
+        {% if recovery.acknowledgment.verification_digest == recovery.verification.digest %}
+          {% url 'operator-close' incident_id=incident.id as verification_url %}
+        {% else %}
+          {% url 'operator-verify' incident_id=incident.id as verification_url %}
+        {% endif %}
+        <p class="muted">Verification digest <code>{{ recovery.verification.digest }}</code></p>
+        <form class="stack" method="post" action="{{ verification_url }}">
+          {% csrf_token %}
+          <input type="hidden" name="idempotency_key" value="{{ key }}">
+          <input type="hidden" name="verification_digest" value="{{ recovery.verification.digest }}">
+          <label for="verification-rationale">{% if recovery.acknowledgment.verification_digest == recovery.verification.digest %}Closure rationale{% else %}Verification rationale{% endif %}</label>
+          <textarea id="verification-rationale" name="rationale" rows="2" maxlength="2000"></textarea>
+          <div><button type="submit">{% if recovery.acknowledgment.verification_digest == recovery.verification.digest %}Close incident at H3{% else %}Acknowledge measured recovery{% endif %}</button></div>
+        </form>
+      {% endif %}
+    </section>
+  {% endif %}
+{% endif %}

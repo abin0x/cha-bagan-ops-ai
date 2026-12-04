@@ -21,11 +21,17 @@ Two groups of paths, both served by the same backend:
 | GET | `/` | The SLO report as a plain page. Fallback only; the console is the operator UI |
 | GET | `/healthz`, `/readyz`, `/status` | Liveness; readiness (503 only when the database is unreachable, other problems under `degraded`); adapters in use |
 | GET/POST | `/incidents` | List incidents visible to this operator, or start an investigation as an SRE with `dataset_id` and optional timezone-qualified `as_of`. |
-| GET | `/incidents/{uuid}` | Snapshot, impact, priority, evidence IDs, finding, review, proposal, jobs and event history. |
+| GET | `/incidents/{uuid}` | Snapshot, impact, priority, evidence IDs, finding, review, proposal and proposal digest, controlled recovery, jobs and event history. |
 | POST | `/incidents/{uuid}/attribution` | Named H1 review. Supply `decision` (confirm, correct, decline), `finding_revision` and `evidence_digest`. Decline requires a rationale. Correct requires a rationale and a complete, supported replacement in `correction`. |
-| GET | `/operator` | Django sign-in, incident list and review forms. Incident pages reload while work is queued and show the persisted result. |
+| POST | `/incidents/{uuid}/actions` | Platform engineer releases a reviewed corrected Case A proposal to the opt-in controlled target with `plan_revision` and `plan_digest`. Queues one pull request. |
+| POST | `/incidents/{uuid}/approvals` | Platform engineer approves H2 with `decision=approve`, `stage=merge`, `pr_id`, `repository`, `target`, `plan_revision`, `base_sha`, `head_sha` and `diff_digest`. The worker requires matching CI and conditionally merges the actual Git refs. |
+| POST | `/incidents/{uuid}/verification` | On-call SRE acknowledges the independently measured verification using the displayed `verification_digest`. |
+| POST | `/incidents/{uuid}/closure` | On-call SRE closes at H3 using the acknowledged `verification_digest`. The server rechecks the applied revision, hold and budget evidence. |
+| GET | `/operator` | Django sign-in, incident list, H1 review, controlled Git recovery and measured closure forms. |
 
-The incident routes authenticate a named Django session (`cb_operator_session`). JSON writes use the `cb_operator_csrf` cookie with `X-CSRFToken` and an `Idempotency-Key`. First acceptance returns 202 and a receipt, replay returns 200, and a stale revision or conflicting key returns 409. Scope follows the server-side `sre` or `owner:<service>` group. The browser forms handle these values automatically.
+The incident routes authenticate a named Django session (`cb_operator_session`). JSON writes use the `cb_operator_csrf` cookie with `X-CSRFToken` and an `Idempotency-Key`. First acceptance returns 202 and a receipt, replay returns 200, and a stale revision or conflicting key returns 409. Access follows the server-side `sre`, `owner:<service>` and `platform` groups. The browser forms handle these values automatically.
+
+The controlled `recovery` projection includes the stable `effect_id`, actual Git `pr` and `diff`, H2 `grant`, `ci`, `merge`, `applied` revision, and the measured `verification`, `acknowledgment` and `closure`. Recovery is enabled for corrected Case A when configured. Historical impact comes from the fixture and post-apply measurements come from the isolated synthetic workload.
 
 Errors on these paths today:
 
@@ -45,8 +51,8 @@ Errors on these paths today:
 | 3 | `GET /revisions` | Configuration revisions with author, message, times |
 | 4 | Extend incident detail and add `PATCH /incidents/{id}` | Additional blast-radius reporting, severity change and takeover |
 | 4 | `GET /history`, `GET /history/{entity_id}` | The append-only event stream |
-| 5 | `POST /incidents/{id}/plans`, `POST /incidents/{id}/approvals` | Plan from the recovery ladder; guard results; approve, reject, escalate |
-| 6 | `POST /incidents/{id}/actions`, `/verification`, `/closure` | Idempotent execution; two verification records; closure |
+| 5 | `POST /incidents/{id}/plans`, extend `/approvals` | Plan from the recovery ladder, additional guard results, rejection and escalation |
+| 6 | Extend `/actions`, `/verification` and `/closure` | Support additional recovery targets and action kinds |
 | 6 | `GET /commands/{key}` | Outcome of an earlier command, for a lost response |
 | 7 | `GET /session`, `POST /session/demo`, `POST /control/kill-switch`, `GET /overview`, `GET /platform-health` | Role switch, kill switch, console landing data |
 | 8 | `GET/PUT /agent`, `POST /agent/fault-replay` | Built by the agent work stream on top of the Reasoning port |

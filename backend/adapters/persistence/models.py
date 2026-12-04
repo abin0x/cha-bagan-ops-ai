@@ -57,6 +57,19 @@ class HandoffIncident(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class ControlledRecovery(models.Model):
+    """One isolated execution of an exact reviewed proposal, with a durable worker lease."""
+
+    incident = models.OneToOneField(HandoffIncident, on_delete=models.CASCADE, related_name="controlled_recovery")
+    effect_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    plan_revision = models.PositiveIntegerField()
+    plan_digest = models.CharField(max_length=64)
+    details = models.JSONField(default=dict)
+    next_poll_at = models.DateTimeField(null=True, db_index=True)
+    lease_token = models.UUIDField(null=True)
+    lease_until = models.DateTimeField(null=True)
+
+
 class ReasoningJob(models.Model):
     """The unique reviewed revision identifies one logical unit of work across retries."""
 

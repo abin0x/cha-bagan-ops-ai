@@ -13,7 +13,14 @@
       <div><dt>State</dt><dd>{{ incident.state }}</dd></div>
     </dl>
     <p class="muted">Evidence cutoff <time>{{ incident.cutoff }}</time></p>
-    {% if pending %}<p role="status">{% if incident.state == 'INVESTIGATING' %}Waiting for the Investigator.{% else %}Waiting for the Recovery Planner.{% endif %} This view refreshes every 10 seconds.</p>{% endif %}
+    {% if pending %}
+      <p role="status">
+        {% if incident.state == 'INVESTIGATING' %}Waiting for the Investigator.
+        {% elif incident.state == 'PLANNING' %}Waiting for the Recovery Planner.
+        {% else %}Waiting for the recovery worker.
+        {% endif %} This view refreshes every 10 seconds.
+      </p>
+    {% endif %}
   </section>
 
   {% if incident.finding %}
@@ -40,7 +47,7 @@
     </section>
   {% endif %}
 
-  {% if incident.state == 'AWAITING_REVIEW' or incident.state == 'NEEDS_REVIEW' %}
+  {% if incident.operator.can_review %}
     <section class="panel">
       <h2>H1 · Review attribution</h2>
       {% for event in incident.history %}{% if event.actor == 'planner' and event.payload.result.status == 'needs_evidence' %}
@@ -95,6 +102,8 @@
       </table></div>
     </section>
   {% endif %}
+
+  {% include "operator_recovery.html" with recovery=incident.recovery operator=incident.operator %}
 
   <section class="panel">
     <h2>Evidence at the cutoff</h2>
