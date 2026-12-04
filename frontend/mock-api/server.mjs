@@ -17,6 +17,7 @@ import { overview } from "./overview.mjs";
 import { datasets as backendDatasets, datasetSlo as backendDatasetSlo, datasetServices as backendDatasetServices, datasetDiagnosis as backendDatasetDiagnosis, contractServices, contractRevisions, contractSlo, contractObservations, BackendError } from "./backend.mjs";
 import { ROUTES, DETAIL, internalBody, routeOf } from "./rest.mjs";
 import { agentView, updateAgent, faultReplay, resetConfig, config } from "./platform.mjs";
+import { handleDjangoIncidents, isDjangoIncidentPath, resetDjangoIncidents } from "./django-incidents.mjs";
 
 const PORT = Number(process.env.DEV_API_PORT ?? 8000);
 const STEP_MS = Number(process.env.DEV_API_STEP_MS ?? 1500);
@@ -765,6 +766,8 @@ const server = http.createServer(async (req, res) => {
     // DEV_API_BACKEND_ONLY=1 answers only what the Django backend serves today, and answers
     // everything else the way Django does (an HTML 404), so the console can be checked as judges run it.
     if (process.env.DEV_API_BACKEND_ONLY === "1" && path !== "/__reset") {
+      // Sign-in, incidents and the kill switch: backend/entrypoints/api/handoff.py and automation.py.
+      if (isDjangoIncidentPath(path)) return await handleDjangoIncidents(req, res, path, method);
       const served =
         method === "GET" &&
         (["/healthz", "/readyz", "/status", "/datasets", "/services", "/revisions", "/slo", "/observations"].includes(path) || /^\/datasets\/[^/]+\/[^/]+\/(slo|services|diagnosis)$/.test(path));
@@ -818,6 +821,7 @@ const server = http.createServer(async (req, res) => {
       killSwitch.changed_at = null;
       replays = buildReplays();
       resetConfig();
+      resetDjangoIncidents();
       return send(res, 200, { reset: true });
     }
 
