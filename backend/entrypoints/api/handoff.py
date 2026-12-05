@@ -12,7 +12,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from adapters.fixtures.part1 import UnknownDataset
 from adapters.live_telemetry import TelemetryUnavailable
-from adapters.persistence import handoff, receipts
+from adapters.persistence import handoff, receipts, recovery
 from adapters.persistence.commands import DjangoIncidentCommand
 from config.container import container
 from core.decision.time_base import TimeBasesDiffer

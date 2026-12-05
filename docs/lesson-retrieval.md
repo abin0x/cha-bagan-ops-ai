@@ -44,8 +44,8 @@ Inspect both procedures and their training provenance before approving them.
 
 ```sh
 docker compose exec api1 python manage.py lessons import examples/judge-lesson-candidates.jsonl --actor alice
-docker compose exec api1 python manage.py lessons approve demo-caller-overflow-check 2 --actor alice --reason "Reviewed public training-I procedure for the demonstration"
-docker compose exec api1 python manage.py lessons approve demo-payment-verification 2 --actor alice --reason "Reviewed public training-M procedure for the demonstration"
+docker compose exec api1 python manage.py lessons approve demo-caller-overflow-check 3 --actor alice --reason "Reviewed public training-I procedure for the demonstration"
+docker compose exec api1 python manage.py lessons approve demo-payment-verification 3 --actor alice --reason "Reviewed public training-M procedure for the demonstration"
 ```
 
 Start a **new** `corrected/scenario-A` incident in the authenticated operator workspace **after both approvals**, using the routed model workflow and the full 02:05 Dhaka evidence cutoff. The case's earlier historical clock and the new incident's operational memory cutoff serve different purposes. The Investigator can retrieve the caller-overflow check. Once its finding passes validation, the Planner can retrieve the payment verification check. The operator's **Lesson retrieval history** shows each version and mode. In `shadow`, both hits can be inspected and neither reaches the provider. To compare delivery, set `LESSON_RETRIEVAL_MODE=on` in the Compose environment, recreate the worker with `docker compose up -d worker`, and start another new incident. The **Agent decisions** table displays **Guidance sent** beside the version IDs actually present in the request after packet-size limits. Open the current evidence citations to see what supports the finding. Hosted calls require valid provider credentials; the repository's RAG integration test exercises both lookups without them.
