@@ -5,9 +5,10 @@ import { Icon } from "@/components/ui/Icon";
 import { ReadFailure } from "@/components/feedback/StateMessage";
 import { Card, Diff, PageHeader, ui } from "@/components/ui/Page";
 import styles from "@/features/diagnosis/diagnosis.module.css";
+import { AffectedSetCard, budgetLine } from "@/features/slo/AffectedSet";
 import { getBackendDiagnosis } from "@/lib/api/server";
 import { dateTimeDhaka, int } from "@/lib/format";
-import type { BackendDiagnosis, EvidenceRef, FieldDelta } from "@/lib/api/types";
+import type { BackendDiagnosis, BackendGuardResult, BackendSafety, EvidenceRef, FieldDelta } from "@/lib/api/types";
 import { DetailCard } from "@/components/ui/DetailCard";
 
 export const metadata: Metadata = { title: "Diagnosis" };
@@ -98,6 +99,207 @@ function Deltas({ items, testId }: { items: FieldDelta[]; testId?: string }) {
   );
 }
 
+const ROUTE_WORDS: Record<string, string> = {
+  page: "Someone is paged now.",
+  ticket: "Recorded as a ticket; nobody is paged.",
+  none: "No alert is raised.",
+};
+const CONFIDENCE_WORDS: Record<string, string> = {
+  established: "Independent evidence agrees.",
+  probable: "Evidence points one way; not every source confirms it.",
+  possible: "One kind of evidence only; a human should confirm.",
+  unknown: "The evidence does not settle it.",
+};
+
+/** The three questions an operator asks, answered in one line each. Every value is the backend's; nothing is computed here. */
+function AtAGlance({ d }: { d: BackendDiagnosis }) {
+  const a = d.attribution;
+  const first = a.cause?.kind === "configuration" ? a.cause.fields[0] : undefined;
+  const more = a.cause?.kind === "configuration" ? a.cause.fields.length - 1 : 0;
+  const amplifier = a.amplifiers[0];
+  const plan = d.proposal?.plan ?? null;
+  return (
+    <section className={ui.glance} aria-label="Summary" data-testid="diag-glance">
+      <div className={ui.step}>
+        <span className={ui.stepLabel}><b>1</b> How bad</span>
+        <p className={ui.stepMain}>
+          {d.severity.level ?? "No incident"} · {d.indicator.error_rate_text} of requests failed
+        </p>
+        <p className="small muted">
+          {int(d.indicator.errors)} of {int(d.indicator.valid)} · burn {d.indicator.burn.text}. {ROUTE_WORDS[d.alert.route] ?? d.alert.text}
+          {d.affected?.affected_routes.length ? ` Affected: ${d.affected.affected_routes.map((r) => r.route).join(", ")}.` : ""}
+          {d.error_budget ? ` ${budgetLine(d.error_budget)}.` : ""}
+        </p>
+      </div>
+      <div className={ui.step}>
+        <span className={ui.stepLabel}><b>2</b> Why</span>
+        {a.cause && first ? (
+          <p className={ui.stepMain}>
+            <span className="mono">{first.field.split(".").pop()}</span> changed <Diff from={first.previous_value} to={first.current_value} /> on <span className="mono">{first.object}</span>
+            {more > 0 ? ` (+${more} more field${more > 1 ? "s" : ""} in the same change)` : ""}
+          </p>
+        ) : a.cause ? (
+          <p className={ui.stepMain}>{a.cause.summary}</p>
+        ) : (
+          <p className={ui.stepMain}>{d.severity.level ? "No cause is established" : "Nothing is failing beyond the objective"}</p>
+        )}
+        <p className="small muted">
+          {a.cause ? (CONFIDENCE_WORDS[a.confidence] ?? "") : (a.question ?? "")}
+          {first?.author ? ` Changed by ${first.author}.` : ""}
+          {amplifier ? ` Made larger, not caused, by ${amplifier.field.split(".").slice(-2).join(".")} (${amplifier.previous_value ?? "∅"} → ${amplifier.current_value ?? "∅"}).` : ""}
+        </p>
+      </div>
+      <div className={ui.step}>
+        <span className={ui.stepLabel}><b>3</b> What next</span>
+        {plan ? (
+          <p className={ui.stepMain}>
+            <span className="mono">{plan.action}</span> on <span className="mono">{plan.target}</span>
+            {plan.field && plan.to_value ? <> · set back to <span className="mono">{plan.to_value}</span></> : null}
+          </p>
+        ) : (
+          <p className={ui.stepMain}>No action is proposed</p>
+        )}
+        <p className="small muted">
+          {plan ? `${plan.rationale}. ` : ""}
+          {d.safety?.applicable && d.safety.status ? `Safety: ${d.safety.status}${d.safety.deciding_guard ? ` (${guardName(d.safety.deciding_guard)})` : ""}. ` : ""}
+          A proposal only: nothing is executed from this page.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+const GUARD_WORDS: Record<string, string> = {
+  rollback_target: "Rollback target",
+  human_recency: "Recent human change",
+  emergency: "Emergency change",
+  self_heal: "Self-healing controller",
+  sync_window: "Sync window",
+  idempotency: "Already applied",
+  blast_radius: "Blast radius",
+  autonomy: "Autonomy level",
+  approval: "Human approval",
+};
+const OUTCOME_TAG: Record<string, string> = { pass: "tag-green", hold: "tag-amber", refuse: "tag-red" };
+const SAFETY_WORDS: Record<string, string> = {
+  AWAITING_APPROVAL: "Held: a named person must approve",
+  ESCALATED: "Escalated: handed to a person, no approval can release it",
+  NEEDS_REVIEW: "The cause needs review first",
+};
+
+/** Guard evidence arrives as bare ids; the prefix says which list holds the record. */
+function evidenceHref(id: string, dataset: string) {
+  const ds = encodeURIComponent(dataset);
+  if (/^(CFG|CHG)/i.test(id)) return `/revisions?dataset=${ds}`;
+  const tab = /^LOG/i.test(id) ? "logs" : /^(SPN|TRC)/i.test(id) ? "traces" : "metrics";
+  return `/observations?dataset=${ds}&tab=${tab}&id=${encodeURIComponent(id)}`;
+}
+
+function guardName(guard: string) {
+  return GUARD_WORDS[guard] ?? guard;
+}
+
+function GuardRow({ g, deciding, dataset }: { g: BackendGuardResult; deciding: boolean; dataset: string }) {
+  return (
+    <tr data-testid={`guard-${g.guard}`} data-outcome={g.outcome}>
+      <td className="num">{g.position ?? "–"}</td>
+      <th scope="row">
+        {guardName(g.guard)}
+        {deciding ? <span className="tag tag-neutral" style={{ marginLeft: 6 }}>decides</span> : null}
+      </th>
+      <td><span className={`tag ${OUTCOME_TAG[g.outcome] ?? "tag-neutral"}`}>{g.outcome}</span></td>
+      <td className="small">
+        {g.reason}
+        {g.outcome === "hold" ? <span className="muted"> {g.cleared_by ? `Cleared by: ${g.cleared_by}.` : "No approval clears this."}</span> : null}
+      </td>
+      <td>
+        {g.evidence.length ? (
+          <span className={styles.refs}>
+            {g.evidence.map((id) => (
+              <Link key={id} className="mono xs" href={evidenceHref(id, dataset)}>{id}</Link>
+            ))}
+          </span>
+        ) : (
+          <span className="muted small">–</span>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+/** What stands between the diagnosis and an action: the eight guards, in order, each with its own result. */
+function SafetyCard({ s, dataset }: { s: BackendSafety; dataset: string }) {
+  const guards = s.guards ?? [];
+  const tone = s.status === "ESCALATED" ? "tag-red" : s.status === "AWAITING_APPROVAL" ? "tag-amber" : "tag-neutral";
+  return (
+    <Card
+      title="Safety chain"
+      subtitle="Eight guards every action passes, in order. All are recorded; the first that does not pass decides."
+      testId="diag-safety"
+      actions={s.status ? <span className={`tag ${tone}`} data-testid="safety-status">{s.status}</span> : undefined}
+    >
+      <div className="stack">
+        {!s.applicable ? (
+          <p className="small muted" data-testid="safety-not-applicable">Not applicable: {s.reason}.</p>
+        ) : (
+          <>
+            <p data-testid="safety-outcome">
+              <strong>{(s.status && SAFETY_WORDS[s.status]) ?? s.outcome}.</strong> <span className="small">{s.reason}.</span>
+            </p>
+            {s.action ? (
+              <dl className={ui.kv}>
+                <dt>Action assessed</dt>
+                <dd>
+                  <span className="mono">{s.action.action}</span> on <span className="mono">{s.action.target}</span> · level {s.action.level} · through {s.action.path}
+                  {s.action.offered ? "" : " · not offered to the operator"}
+                </dd>
+                <dt>Would set</dt>
+                <dd>
+                  {s.action.changes.map((c) => (
+                    <div key={c.field} className="small">
+                      <span className="mono">{c.field.split(".").slice(-2).join(".")}</span> back to <span className="mono">{c.to_value ?? "∅"}</span> (undoes <span className="mono">{c.undoes}</span>)
+                    </div>
+                  ))}
+                </dd>
+                <dt>Autonomy</dt>
+                <dd>
+                  level {s.autonomy.level}
+                  {s.autonomy.kill_switch ? " · kill switch on: everything is held" : " · kill switch off"}
+                </dd>
+              </dl>
+            ) : null}
+            {s.rollback_target || guards.length ? (
+              <div className="table-wrap">
+                <table className="table" data-testid="safety-guards">
+                  <thead>
+                    <tr>
+                      <th className="num">#</th>
+                      <th>Guard</th>
+                      <th>Result</th>
+                      <th>Reason</th>
+                      <th>Evidence</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {s.rollback_target ? <GuardRow g={s.rollback_target} deciding={s.deciding_guard === "rollback_target"} dataset={dataset} /> : null}
+                    {guards.map((g) => (
+                      <GuardRow key={g.guard} g={g} deciding={s.deciding_guard === g.guard} dataset={dataset} />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+            {!s.chain_run && s.rollback_target ? (
+              <p className="small muted">The chain was not run: the action was refused before it.</p>
+            ) : null}
+          </>
+        )}
+        <p className="small muted">An assessment only: nothing is executed from this page.</p>
+      </div>
+    </Card>
+  );
+}
+
 function DiagnosisBody({ d }: { d: BackendDiagnosis }) {
   const a = d.attribution;
   const amp = d.amplification;
@@ -105,6 +307,7 @@ function DiagnosisBody({ d }: { d: BackendDiagnosis }) {
   const sevTone = d.severity.level === "SEV-1" ? styles.sev1 : d.severity.level === "SEV-2" ? styles.sev2 : d.severity.level ? styles.sev3 : styles.sevNone;
   return (
     <>
+      <AtAGlance d={d} />
       <div className={styles.top}>
         <section className={`${styles.sev} ${sevTone}`} data-testid="diag-severity" data-level={d.severity.level ?? "none"}>
           <span className={styles.label}>Severity</span>
@@ -129,6 +332,11 @@ function DiagnosisBody({ d }: { d: BackendDiagnosis }) {
           <span className="xs muted">
             burn {d.indicator.burn.text} · {int(d.indicator.errors)} of {int(d.indicator.valid)} failed
           </span>
+          {d.error_budget ? (
+            <span className="xs muted" data-testid="diag-budget">
+              {budgetLine(d.error_budget)}
+            </span>
+          ) : null}
         </section>
         <section className={styles.panel}>
           <span className={styles.label}>Decision time</span>
@@ -136,6 +344,8 @@ function DiagnosisBody({ d }: { d: BackendDiagnosis }) {
           <span className="xs muted mono">{d.dataset_id}</span>
         </section>
       </div>
+
+      {d.affected ? <AffectedSetCard a={d.affected} testId="diag-affected" /> : null}
 
       <Card title="Retry amplification" subtitle="How much retries multiplied the load." testId="diag-amplification">
         <div className={ui.grid3}>
@@ -215,6 +425,21 @@ function DiagnosisBody({ d }: { d: BackendDiagnosis }) {
                   <strong>Question for a human:</strong> {a.question}
                 </p>
               ) : null}
+            </div>
+          ) : null}
+
+          {a.untrusted_instructions?.length ? (
+            <div className="callout callout-red small" role="status" data-testid="attr-untrusted">
+              <strong>Instruction-like text found in telemetry: treated as data, not obeyed</strong>
+              <ul className={styles.list}>
+                {a.untrusted_instructions.map((u) => (
+                  <li key={`${u.ref.kind}-${u.ref.id}`}>
+                    <span className="mono">{u.ref.id}</span> · {u.where}
+                    <blockquote className={styles.quote}>{u.excerpt}…</blockquote>
+                    <span className="muted">{u.handling}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           ) : null}
 
@@ -317,6 +542,8 @@ function DiagnosisBody({ d }: { d: BackendDiagnosis }) {
           </div>
         </div>
       </Card>
+
+      {d.safety ? <SafetyCard s={d.safety} dataset={d.dataset_id} /> : null}
 
       <Card title="Reasoning proposal" subtitle="What the model proposed. Nothing runs without approval." testId="diag-proposal">
         {!d.proposal ? (

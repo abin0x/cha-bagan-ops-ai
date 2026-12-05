@@ -10,4 +10,4 @@
 .fan { display: flex; flex-direction: column; gap: 8px; padding-left: 10px; border-left: 2px solid var(--accent-line); }
 .offPath { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line-strong); align-items: center; }
 .nodeOff { border-style: dashed; border-color: var(--line-strong); background: var(--surface-2); }
-.svcId { font-family: var(--font-mono); font-weight: 600; font-size: var(--fs-sm); }
+.svcId { font-family: var(--font-mono); font-weight: 500; font-size: var(--fs-sm); }

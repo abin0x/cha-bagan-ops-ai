@@ -106,7 +106,10 @@ main#main > * { animation: cb-page-in 0.45s var(--ease-out) both; }
 .table tbody tr { transition: background 0.2s var(--ease-out); }
 .table tbody tr:hover { background: var(--surface-2); }
 .table td.r, .table th.r { text-align: right; }
-.table tbody tr:last-child td { border-bottom: 0; }
+.table tbody tr:last-child td, .table tbody tr:last-child th { border-bottom: 0; }
+/* Row headers carry a name, not emphasis: the mono face ships in 400 and 500 only, so a bold row header would be synthesised. */
+.table tbody th { font-weight: 500; color: var(--ink); }
+.table tbody th .mono, .table td .mono { font-weight: 400; }
 .table-wrap { overflow-x: auto; }
 
 /* Callouts */
