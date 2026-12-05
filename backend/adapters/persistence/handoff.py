@@ -16,6 +16,7 @@ from adapters.persistence.event_store import PostgresAuditStore
 from adapters.persistence.learning import correction_proof, review_advice, review_summary
 from adapters.persistence.models import ControlledRecovery, EventRecord, HandoffIncident, HandoffReceipt, ReasoningJob
 from adapters.platform_tracing import span
+from adapters.reasoning.agent_runner import run_reasoning
 from adapters.reasoning.contracts import validate_rules_finding
 from adapters.reasoning.fault import FaultReasoning
 from adapters.reasoning.rules import RulesReasoning
@@ -624,7 +625,7 @@ def process_one(*, provider=None, incident_id=None):
                 result = {**validate_rules_finding(packet.get("rules_finding"), packet), "provider": metadata}
             else:
                 with span(f"model.{claim.task}"):
-                    result = propose(claim.task, packet, provider=provider)
+                    result = run_reasoning(claim.task, packet, provider=provider, incident_id=str(claim.incident_id), single_shot=propose)
                 metadata = result.get("provider", {})
         except ReasoningFailure as exc:
             error = exc.code

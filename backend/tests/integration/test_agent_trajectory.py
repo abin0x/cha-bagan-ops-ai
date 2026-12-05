@@ -2,6 +2,7 @@
 stops the loop checks before each step, and agent.yaml under the configuration store."""
 import json
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from django.test import Client
 
 from adapters.persistence import automation, handoff
 from adapters.persistence.models import EventRecord, HandoffIncident
+from adapters.reasoning import agent_runner
 from adapters.reasoning.agent_openai import OpenAIAgentModel
 from adapters.reasoning.agent_runner import _compact_finding, run_agent_job
 from adapters.reasoning.agent_trajectory import stream_of
@@ -174,6 +176,34 @@ def test_a_stop_before_the_model_is_asked_is_counted_as_a_rejection_not_a_step(i
         investigate(incident)
     kpis = operator("sre-overview", "sre").get("/overview?range=1h").json()["kpis"]
     assert (kpis["agent_steps"], kpis["agent_rejected"], kpis["agent_tokens"]) == (0, 1, 0)
+
+
+def test_with_loop_agent_the_worker_investigates_through_the_loop(incident, monkeypatch):
+    box = composition.container()
+    agent_box = replace(box, ports=replace(box.ports, reasoning_loop="agent"))
+    monkeypatch.setattr(agent_runner, "container", lambda: agent_box)
+    assert handoff.process_one(incident_id=incident["id"]) is True
+    finding = handoff.detail(incident["id"])["finding"]
+    provider = finding["provider"]
+    assert provider["adapter"] == "agent:rules" and provider["trajectory_stream"] == stream_of(incident["id"])
+    steps = EventRecord.objects.filter(stream_id=stream_of(incident["id"]), type="agent_step")
+    assert steps.count() == provider["steps"] >= 2
+    assert finding["change_ids"] == _compact_finding(packet_of(incident))["change_ids"]
+
+
+def test_a_loop_stop_in_the_worker_fails_the_job_without_a_retry(incident, monkeypatch):
+    box = composition.container()
+    agent_box = replace(box, ports=replace(box.ports, reasoning_loop="agent"))
+    monkeypatch.setattr(agent_runner, "container", lambda: agent_box)
+    tight = replace(box.agent_policy(), max_steps=2)
+    monkeypatch.setattr(composition.Container, "agent_policy", lambda self: tight)
+    assert handoff.process_one(incident_id=incident["id"]) is True
+    detail = handoff.detail(incident["id"])
+    assert detail["state"] == "DEGRADED"
+    [job] = detail["jobs"]
+    assert (job["status"], job["error_code"]) == ("failed", "agent-step-budget")
+    finished = EventRecord.objects.get(stream_id=stream_of(incident["id"]), type="agent_run_finished")
+    assert finished.payload["reason"] == "step-budget"
 
 
 # --- agent.yaml under the configuration store ------------------------------------------

@@ -44,7 +44,7 @@ A wrong or hostile model answer costs a retry or a manual review. It cannot chan
 
 What is not built, and what this costs:
 
-- **The worker does not call the agent loop yet.** `run_reasoning` in [`agent_runner.py`](../../backend/adapters/reasoning/agent_runner.py) answers in the shape `process_one` expects, and the switch is one call in `process_one`. Until then incident jobs are one request and one structured answer, and the model can only return `needs_evidence` with a question for a person.
+- **The worker uses the loop for request-level incidents only.** With `loop: agent`, `process_one` calls `run_reasoning` in [`agent_runner.py`](../../backend/adapters/reasoning/agent_runner.py) for the Investigator and Recovery Planner jobs of `original/...` and `corrected/...` incidents. Time-series incidents are decided by the rules with no model, and the worker's scenario R replay still checks seven outputs; the nine-output replay through the loop runs in the tests. With the default `single_shot`, a job is one request and one structured answer, and the model can only return `needs_evidence` with a question for a person.
 - **Budgets.** The statement's agent budget lists 12 steps, 30 tool calls, 60,000 tokens, 300 seconds, 2 identical plans, 3 actions per hour and a 10-minute approval timeout.
 
 | Budget | Single-shot workflow (`handoff.py`) | Agent loop (`agent.yaml`) |

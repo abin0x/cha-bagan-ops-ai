@@ -37,11 +37,13 @@ from core.reasoning.contract import ReasoningRequest
 PASSED_ON = ("requested_service_tier", "service_tier", "retry_after_seconds", "response_id", "request_id")
 
 
-def run_reasoning(task: str, packet: dict, *, provider=None, incident_id: Optional[str] = None) -> dict:
-    """The call an incident job makes. Same answer shape for both loops."""
+def run_reasoning(task: str, packet: dict, *, provider=None, incident_id: Optional[str] = None,
+                  single_shot: Optional[Callable[..., dict]] = None) -> dict:
+    """The call an incident job makes. Same answer shape for both loops. `single_shot` is the
+    one-request workflow the caller uses (by default `workflow.propose`)."""
     if container().ports.reasoning_loop == "agent":
         return run_agent_job(task, packet, incident_id=incident_id, provider=provider)
-    return propose(task, packet, provider=provider)
+    return (single_shot or propose)(task, packet, provider=provider)
 
 
 def _briefing_context(task: str, source: Mapping[str, Any]) -> Dict[str, Any]:
