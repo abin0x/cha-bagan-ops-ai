@@ -24,10 +24,15 @@ TARGET = "ledger-service"
 OBJECT_KIND = "DestinationRule"
 MANIFEST_PATH = "destinationrules/ledger-service.yaml"
 MAIN = "refs/heads/main"
+CONNECTIONS = "trafficPolicy.connectionPool.tcp.maxConnections"
+PENDING = "trafficPolicy.connectionPool.http.http1MaxPendingRequests"
+# field: (change, value the change set, value before it). A reviewed plan may set another
+# value than the one before the change, when a person edited it.
 FIELDS = {
-    "trafficPolicy.connectionPool.tcp.maxConnections": ("CFG-014", 20, 200),
-    "trafficPolicy.connectionPool.http.http1MaxPendingRequests": ("CFG-014b", 10, 1024),
+    CONNECTIONS: ("CFG-014", 20, 200),
+    PENDING: ("CFG-014b", 10, 1024),
 }
+LIMIT = re.compile(r"[1-9][0-9]{0,4}|100000")      # what the controller applies: 1 to 100000
 ZERO_SHA = "0" * 40
 OBJECT_ID = re.compile(r"[0-9a-f]{40}")
 PULL_ID = re.compile(r"pr-[0-9a-f]{32}")
@@ -124,8 +129,10 @@ def _tree(repo: Path, manifest: dict, base: str | None = None) -> str:
         return _git(repo, "write-tree", index=index).decode().strip()
 
 
-def _validated_patch(patch: list[dict]) -> None:
-    seen = set()
+def _validated_patch(patch: list[dict]) -> dict[str, int]:
+    """The limits the patch sets, by field. Every field but the value must be the reviewed
+    one; the value is a whole number the controller applies and differs from the faulty one."""
+    seen = {}
     if not isinstance(patch, list) or len(patch) != len(FIELDS):
         raise RecoveryTargetError("target-scope", "The controlled target requires both reviewed ledger limits.")
     for change in patch:
@@ -135,15 +142,47 @@ def _validated_patch(patch: list[dict]) -> None:
         expected = FIELDS.get(field)
         if expected is None or field in seen:
             raise RecoveryTargetError("target-scope", "The proposed patch exceeds the controlled target scope.")
-        change_id, before, after = expected
+        change_id, faulty, _ = expected
+        value = change.get("to_value")
+        if not isinstance(value, str) or not LIMIT.fullmatch(value) or int(value) == faulty:
+            raise RecoveryTargetError("target-scope", f"{field} must change to a whole number from 1 to 100000 "
+                                                      f"other than {faulty}.")
         allowed = {
-            "change_id": change_id, "target": TARGET, "field": field, "from_value": str(before),
-            "to_value": str(after), "base_revision": SOURCE_REVISION, "repository": SOURCE_REPOSITORY,
+            "change_id": change_id, "target": TARGET, "field": field, "from_value": str(faulty),
+            "to_value": value, "base_revision": SOURCE_REVISION, "repository": SOURCE_REPOSITORY,
             "path": MANIFEST_PATH, "object_kind": OBJECT_KIND,
         }
         if change != allowed:
             raise RecoveryTargetError("target-scope", "The proposed patch exceeds the controlled target scope.")
-        seen.add(field)
+        seen[field] = int(value)
+    return seen
+
+
+def _planned_at(repo: Path, head: str) -> dict | None:
+    """The manifest the pull request records that it sets. A pull request recorded without
+    its limits sets the values before the change."""
+    try:
+        metadata = json.loads(_git(repo, "show", "-s", "--format=%B", head))
+        if "limits" not in metadata:
+            return RECOVERED
+        values = (metadata["limits"][CONNECTIONS], metadata["limits"][PENDING])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if any(type(value) is not int or not LIMIT.fullmatch(str(value)) for value in values):
+        return None
+    return _manifest(*values)
+
+
+def _cause_removed(manifest: dict) -> bool:
+    """The faulty change no longer holds: both limits are above the values it set."""
+    try:
+        pool = manifest["spec"]["trafficPolicy"]["connectionPool"]
+        values = (pool["tcp"]["maxConnections"], pool["http"]["http1MaxPendingRequests"])
+    except (KeyError, TypeError):
+        return False
+    if any(type(value) is not int for value in values) or manifest != _manifest(*values):
+        return False
+    return values[0] > FIELDS[CONNECTIONS][1] and values[1] > FIELDS[PENDING][1]
 
 
 def _pull_ref(pr_id: str, field: str) -> str:
@@ -193,7 +232,7 @@ class LocalGitRecovery:
                                       retryable=True) from error
 
     def open_pull_request(self, incident_id: str, effect_id: str, plan_revision: int, patch: list[dict]) -> dict:
-        self.validate_patch(patch)
+        limits = _validated_patch(patch)
         if type(plan_revision) is not int or plan_revision < 1 or not effect_id:
             raise RecoveryTargetError("invalid-release", "The release requires a revision and stable effect ID.")
         repo = self._repository(incident_id)
@@ -204,8 +243,9 @@ class LocalGitRecovery:
             base = _resolve(repo, MAIN)
             if base is None or _manifest_at(repo, base) != _manifest_bytes(BASELINE):
                 raise RecoveryTargetError("stale-target", "The controlled target differs from the reviewed baseline.")
-            metadata = json.dumps({"pr_id": pr_id, "plan_revision": plan_revision}, sort_keys=True)
-            head = _git(repo, "commit-tree", _tree(repo, RECOVERED, base), "-p", base, "-m", metadata).decode().strip()
+            metadata = json.dumps({"pr_id": pr_id, "plan_revision": plan_revision, "limits": limits}, sort_keys=True)
+            planned = _manifest(limits[CONNECTIONS], limits[PENDING])
+            head = _git(repo, "commit-tree", _tree(repo, planned, base), "-p", base, "-m", metadata).decode().strip()
             transaction = f"start\nverify {MAIN} {base}\ncreate {head_ref} {head}\nprepare\ncommit\n"
             result = _git(repo, "update-ref", "--stdin", data=transaction.encode(), allow_failure=True)
             if result is None and _resolve(repo, head_ref) is None:
@@ -270,7 +310,8 @@ class LocalGitRecovery:
             ),
             "reviewed_ledger_limits": (
                 _manifest_at(repo, base) == _manifest_bytes(BASELINE)
-                and _manifest_at(repo, head) == _manifest_bytes(RECOVERED)
+                and (planned := _planned_at(repo, head)) is not None
+                and _manifest_at(repo, head) == _manifest_bytes(planned)
             ),
         }
         return {**{key: actual[key] for key in PR_BINDING_FIELDS},
@@ -314,7 +355,7 @@ class LocalGitRecovery:
         revision = _resolve(repo, MAIN)
         if revision is not None:
             manifest = _read_manifest(repo, revision)
-            controller.tick(repo, revision, manifest, now, cause_removed=manifest == RECOVERED)
+            controller.tick(repo, revision, manifest, now, cause_removed=_cause_removed(manifest))
 
     def observe_applied(self, incident_id: str) -> dict | None:
         return controller.observed_application(self._repository(incident_id))
