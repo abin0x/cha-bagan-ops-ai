@@ -134,10 +134,10 @@ export function Actions({ incident }: { incident: DjangoIncidentDetail }) {
             </p>
           ) : null}
           {clearable.length ? (
-            <fieldset className={styles.actions} data-testid="dj-holds">
+            <fieldset className={styles.holds} data-testid="dj-holds">
               <legend className="small">Active holds. Name each one you accept as the person releasing this action.</legend>
               {clearable.map((h) => (
-                <label key={h.guard} className="row small" style={{ gap: 6, alignItems: "flex-start" }}>
+                <label key={h.guard} className={`${styles.hold} small`}>
                   <input
                     type="checkbox"
                     checked={named.includes(h.guard)}
