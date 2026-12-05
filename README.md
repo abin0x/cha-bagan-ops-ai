@@ -34,7 +34,7 @@ The incident flow with the hosted model (investigation, review, plan) is covered
 
 - **The safety chain is evaluated on the diagnosis, not yet on the command routes.** Releasing a plan, approving a merge and closing check the role, the revision, the state and the kill switch. They do not run the chain, and they never return its error codes.
 - **Controlled recovery exists for one dataset only**, `corrected/scenario-A`, behind an opt-in Compose profile. The Git target is a local repository on a Docker volume, and the recovery is verified against a synthetic workload. No real cluster and no hosted Git service is involved.
-- **Rules-mode incidents stop after the review.** An incident on a time-series dataset is investigated by the rules, with no model call. After a reviewer confirms or corrects the finding the incident rests in the state `REVIEWED` (lifecycle status `ATTRIBUTED`). No plan is drafted and no recovery follows. The plan for such a dataset can be seen only in the `proposal` and `safety` blocks of its diagnosis.
+- **Rules-mode incidents are planned, not recovered.** An incident on a time-series dataset is investigated by the rules, with no model call. After a reviewer confirms or corrects the finding, the worker builds a deterministic proposal from the reviewed finding with the rules adapter, checks it with the output guardrail and records `PROPOSED`; with no revert candidate the proposal is `escalate` with its reason. No recovery follows: the controlled target accepts only corrected Case A, so a release of a rules proposal is refused (`recovery-disabled` or `target-out-of-scope`). When the dataset names no owner for the scope, the finding's owner is `null` and the gaps say "owner not established".
 - **An incident on a request-level dataset needs the hosted model.** Without a key the investigation fails with `provider_not_configured` and the incident waits for manual review (`DEGRADED`, status `NEEDS_REVIEW`). There is no automatic fallback to the rules.
 - **Budgets of the model workflow.** Twelve steps, 60,000 tokens and 300 seconds per incident are enforced. The limit of two identical plans is enforced only in the scenario R replay. Three actions per hour and the ten-minute approval timeout are not enforced ([ADR 0003](docs/adr/0003-model-proposes-rules-and-people-decide.md)).
 - **Ports and adapters.** Ten ports are declared. `ports.yaml` selects the adapter for four of them. The `Notification` port and the general `Remediation` port have no adapter, and the incident orchestration lives in an adapter package ([ADR 0001](docs/adr/0001-hexagonal-core.md)).
@@ -168,7 +168,7 @@ Open the addresses in this order. The figures are the ones the shipped datasets 
     docker compose exec api1 python manage.py create_operator alice --role sre
     ```
 
-    Start `advanced/scenario-I`. It needs no model key. When the worker has finished, the finding names the change with its evidence; confirm it. The incident then rests in `REVIEWED`, as the Partial list says. The sections further down describe the hosted-model flow and the controlled recovery of corrected Case A.
+    Start `advanced/scenario-I`. It needs no model key. When the worker has finished, the finding names the change with its evidence; confirm it. The incident moves to `PLANNING` and, on the next worker pass, to `PROPOSED` with a rules-based proposal; it goes no further, as the Partial list says. The sections further down describe the hosted-model flow and the controlled recovery of corrected Case A.
 
 ## Assumptions and readings
 
@@ -316,7 +316,7 @@ Remove-Item Env:RUN_LIVE_OPENAI
 1. Start the stack. Sign in at `/operator` as an on-call SRE using the account setup above.
 2. Select an `advanced/` or `variants/` dataset. An optional `as_of` timestamp selects the evidence cutoff. The default is the dataset's final decision time.
 3. Open the saved investigation after the worker finishes. Inspect its severity, evidence citations, candidate changes, availability and latency, and any evidence request. For example, J records a measured within-objective result, L identifies a dependency, and P asks for missing change evidence.
-4. Confirm a supported finding or record a cited correction or decline. The named review stays in the incident history. This rules workflow stops at investigation and review.
+4. Confirm a supported finding or record a cited correction or decline. The named review stays in the incident history. Acceptance queues the rules-based planner; the worker saves a checked proposal and records `PROPOSED`. This rules workflow stops at the proposal.
 
 The five-minute impact uses complete adjacent counter samples. The supplied series end one sample before the exclusive window end, so the final snapshot typically covers four of the five minutes. The longer diagnosis evaluates the recorded history separately. The PostgreSQL-backed `backend/tests/integration/test_investigator_handoff.py` exercises the saved path for all nine cases and ten variants.
 
