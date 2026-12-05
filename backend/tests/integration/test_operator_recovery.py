@@ -4,9 +4,17 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import UUID
 
+import pytest
 from django.urls import resolve
 
 from entrypoints.api import handoff
+from entrypoints.api.templatetags import agent_trajectory
+
+
+@pytest.fixture(autouse=True)
+def no_trajectory(monkeypatch):
+    """The page also reads the agent trajectory; these tests stub the incident and use no database."""
+    monkeypatch.setattr(agent_trajectory, "load_trajectory", lambda store, incident_id: {"runs": [], "steps": []})
 
 
 INCIDENT_ID = UUID("a14ccd99-426d-4a3b-801e-0613275e62d4")
