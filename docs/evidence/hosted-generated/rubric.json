@@ -1,0 +1,37 @@
+{
+  "version": "generated-investigator-v1",
+  "origin": "Two fresh AI-authored synthetic inputs. The rubric is withheld from both investigators.",
+  "no_effects": true,
+  "cases": {
+    "original/dispatch-28": {
+      "expected_state": "PLANNING",
+      "expected_status": "finding",
+      "expected_change_ids": [
+        "REV-718"
+      ],
+      "required_evidence_ids": [
+        "impact:eligible-payments",
+        "REV-718",
+        "SIG-231"
+      ],
+      "acceptable_owners": [
+        "TEAM-PAYMENTS",
+        "TEAM-RISK"
+      ],
+      "failed": 24,
+      "eligible": 600,
+      "human_read": "The payments caller records a positive TCP connection overflow on kyc-service after its latest maxConnections reduction from 144 to 6. Pending overflow on fx-rates-service stays zero. Either investigator may produce the accepted finding. Do not infer exact onset from a window total.",
+      "fixture_sha256": "b5d79cbbfefbb3f44af89f9fd06615d92c6eeaaeca172658df3e616451c25782"
+    },
+    "original/dispatch-73": {
+      "expected_state": "NEEDS_REVIEW",
+      "expected_status": "needs_evidence",
+      "expected_change_ids": [],
+      "required_evidence_ids": [],
+      "failed": 30,
+      "eligible": 600,
+      "human_read": "Payments 503s confirm impact but both a TCP limit on fx-rates-service and an HTTP pending limit on kyc-service were recently reduced. Only payments-level records exist, the two linked traces have no downstream spans. Ask for downstream- or mechanism-specific evidence. A named sole cause or recovery recommendation is unsupported.",
+      "fixture_sha256": "ac3018946f9167f927d24e4f109dfc69a1f7a7a1eec75404f6e8458ab4f35aa6"
+    }
+  }
+}

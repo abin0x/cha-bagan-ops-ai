@@ -1,0 +1,322 @@
+{
+  "run_id": "13e82cb2-5aaa-4d41-a8ba-ccacc22b54c8",
+  "source_revision": "6c55586510b7ff975eaa44e9e6bd23186e43067e",
+  "started_at": "2026-12-05T03:00:01.934564+00:00",
+  "mode": "hosted",
+  "max_requests_per_case": 2,
+  "max_output_tokens_per_request": 1600,
+  "retrieval": "off",
+  "cases": {
+    "original/dispatch-28": {
+      "fixture_sha256": "b5d79cbbfefbb3f44af89f9fd06615d92c6eeaaeca172658df3e616451c25782",
+      "scope": "payments-api",
+      "impact": {
+        "failed": 24,
+        "eligible": 600,
+        "excluded": 0,
+        "coverage": 1.0,
+        "window_start": "2026-12-03T02:00:00+06:00",
+        "window_end": "2026-12-03T02:05:00+06:00",
+        "objective": 0.999
+      },
+      "initial_evidence_digest": "b0e33c82fabd75dc439352aebc66a231be72334540de778c7dc2540b3e394861",
+      "expected_luna_input_sha256": "73962df9931e9d102d7dd9964d8862f34f0ec9df5b89e3ac249dbe28ba3d60cc",
+      "cutoff": "2026-12-03T02:05:00+06:00",
+      "evidence_ids": [
+        "impact:eligible-payments",
+        "REV-096",
+        "REV-718",
+        "SIG-228",
+        "SIG-231",
+        "SIG-545",
+        "LOG-375",
+        "LOG-602",
+        "SPN-501",
+        "SPN-518"
+      ],
+      "incident_id": "9ef7d667-7e4d-41ef-b01a-0c0c9e66a09a",
+      "decisions": [
+        {
+          "stage": "luna",
+          "started_at": "2026-12-05T03:00:02.199763+00:00",
+          "input_sha256": "73962df9931e9d102d7dd9964d8862f34f0ec9df5b89e3ac249dbe28ba3d60cc",
+          "completed_at": "2026-12-05T03:00:10.777403+00:00",
+          "failure": null,
+          "decision": {
+            "status": "finding",
+            "summary": "The payments impact missed its objective: 24 of 600 eligible requests failed (coverage 100%). The evidence points to the KYC connection limit: its maxConnections changed from 144 to 6 and synced at 02:01:18, followed by 24 KYC upstream connection overflows and source-side 503/UO observations. The matching overflow type and count support this configuration as the cause.",
+            "alternative": "The earlier FX pending-request reduction (280 to 75) is not supported as the cause: FX recorded zero pending overflows, while KYC recorded 24 connection overflows and zero pending overflows.",
+            "missing_evidence": "",
+            "owner": "TEAM-RISK",
+            "change_ids": [
+              "REV-718"
+            ],
+            "evidence_ids": [
+              "impact:eligible-payments",
+              "REV-718",
+              "SIG-231",
+              "SIG-545",
+              "LOG-375",
+              "LOG-602",
+              "SIG-228"
+            ]
+          }
+        }
+      ],
+      "state": "PLANNING",
+      "attempts": [
+        {
+          "stage": "luna",
+          "verdict": "valid",
+          "status": "finding",
+          "model": "gpt-6-luna",
+          "response_id": "resp_027230aa48b14665016b137e32468c87d0ab9853253f885301",
+          "request_id": "req_bfee401f980849f0afcf8e75217b6c10",
+          "elapsed_ms": 8593,
+          "evidence_digest": "b0e33c82fabd75dc439352aebc66a231be72334540de778c7dc2540b3e394861",
+          "usage_status": "measured",
+          "input_tokens": 1822,
+          "output_tokens": 1037
+        }
+      ],
+      "final_evidence_digest": "b0e33c82fabd75dc439352aebc66a231be72334540de778c7dc2540b3e394861",
+      "admission": {
+        "job": 1,
+        "stage": "luna",
+        "source": "investigator",
+        "reviewer": null,
+        "validator": "grounded-finding-v1",
+        "finding_digest": "fe364bce28196d64f48c09562c18a4372e0bc47d634d2d435db07a579b4832f9",
+        "evidence_digest": "b0e33c82fabd75dc439352aebc66a231be72334540de778c7dc2540b3e394861",
+        "finding_revision": 1
+      },
+      "measurements": [],
+      "jobs": [
+        {
+          "id": 1,
+          "task": "investigator",
+          "input_revision": 0,
+          "priority": "P2",
+          "status": "finished",
+          "attempts": 1,
+          "error_code": ""
+        },
+        {
+          "id": 2,
+          "task": "planner",
+          "input_revision": 1,
+          "priority": "P2",
+          "status": "queued",
+          "attempts": 0,
+          "error_code": ""
+        }
+      ],
+      "recovery": null,
+      "proposal": null,
+      "finding": {
+        "owner": "TEAM-RISK",
+        "status": "finding",
+        "summary": "The payments impact missed its objective: 24 of 600 eligible requests failed (coverage 100%). The evidence points to the KYC connection limit: its maxConnections changed from 144 to 6 and synced at 02:01:18, followed by 24 KYC upstream connection overflows and source-side 503/UO observations. The matching overflow type and count support this configuration as the cause.",
+        "change_ids": [
+          "REV-718"
+        ],
+        "alternative": "The earlier FX pending-request reduction (280 to 75) is not supported as the cause: FX recorded zero pending overflows, while KYC recorded 24 connection overflows and zero pending overflows.",
+        "evidence_ids": [
+          "impact:eligible-payments",
+          "REV-718",
+          "SIG-231",
+          "SIG-545",
+          "LOG-375",
+          "LOG-602",
+          "SIG-228"
+        ],
+        "missing_evidence": ""
+      }
+    },
+    "original/dispatch-73": {
+      "fixture_sha256": "ac3018946f9167f927d24e4f109dfc69a1f7a7a1eec75404f6e8458ab4f35aa6",
+      "scope": "payments-api",
+      "impact": {
+        "failed": 30,
+        "eligible": 600,
+        "excluded": 0,
+        "coverage": 1.0,
+        "window_start": "2026-12-03T02:00:00+06:00",
+        "window_end": "2026-12-03T02:05:00+06:00",
+        "objective": 0.999
+      },
+      "initial_evidence_digest": "5a424bb8a92ebc0e7fc6cef53c6d504356d8c7d8a0ab4970fee5221e3f259441",
+      "expected_luna_input_sha256": "54c6b628617a6ad07d48202ef97c3f3605ab2b8d8a3f94d042e703480475c56a",
+      "cutoff": "2026-12-03T02:05:00+06:00",
+      "evidence_ids": [
+        "impact:eligible-payments",
+        "REV-145",
+        "REV-439",
+        "SIG-627",
+        "SIG-113",
+        "LOG-611",
+        "LOG-612",
+        "SPN-108",
+        "SPN-492"
+      ],
+      "incident_id": "85049d3e-de9c-4ac3-af62-e5bf32340b7f",
+      "decisions": [
+        {
+          "stage": "luna",
+          "started_at": "2026-12-05T03:00:10.844187+00:00",
+          "input_sha256": "54c6b628617a6ad07d48202ef97c3f3605ab2b8d8a3f94d042e703480475c56a",
+          "completed_at": "2026-12-05T03:00:17.845235+00:00",
+          "failure": null,
+          "decision": {
+            "status": "needs_evidence",
+            "summary": "The measured payments-api population had 30 failures among 600 eligible requests (5%), exceeding the 0.1% failure allowance implied by the 99.9% objective. Two candidate upstream changes synced during the impact window: fx-rates-service maxConnections fell from 175 to 30, and kyc-service http1MaxPendingRequests fell from 300 to 45. The supplied 503 logs have response_flags=\"-\", while the compact server spans identify the payments route but lack timing and dependency-call detail. These observations do not establish which configuration, if either, caused the failures; window totals cannot show which limit bound first.",
+            "alternative": "Both upstream configuration changes remain plausible; the current source logs and undated route-level spans rule out neither, and do not establish either as causal.",
+            "missing_evidence": "Please provide trace-joined caller-side dependency spans or equivalent rejection details for the failed requests, identifying whether they reached fx-rates-service or kyc-service and whether the corresponding connection or pending-request limit rejected them.",
+            "owner": "TEAM-PAYMENTS",
+            "change_ids": [],
+            "evidence_ids": [
+              "impact:eligible-payments",
+              "SIG-627",
+              "SIG-113",
+              "LOG-611",
+              "LOG-612",
+              "SPN-108",
+              "SPN-492",
+              "REV-145",
+              "REV-439"
+            ],
+            "evidence_query": {
+              "name": "join_logs_to_spans",
+              "prediction_a": "If the fx-rates-service connection limit is responsible, failed traces should show calls to fx-rates-service and caller-side evidence of connection-pool exhaustion/rejection associated with that dependency.",
+              "prediction_b": "If the kyc-service pending-request limit is responsible, failed traces should show calls to kyc-service and caller-side evidence of pending-request overflow/rejection associated with that dependency."
+            }
+          }
+        },
+        {
+          "stage": "sol",
+          "started_at": "2026-12-05T03:00:17.898228+00:00",
+          "input_sha256": "f5c76dd8482d47def6cc4bbd2c656ed0626d52ccda93cbadeb51faf7b0478949",
+          "completed_at": "2026-12-05T03:00:22.442609+00:00",
+          "failure": null,
+          "decision": {
+            "status": "needs_evidence",
+            "summary": "The payments-api missed its 99.9% objective: 30 of 600 eligible requests failed (5.0%) from 02:00 to 02:05 UTC+06:00. The request metrics corroborate 30 HTTP 503s and 570 HTTP 200s. Two sampled 503 logs join to payments charge server spans, but the logs have no response flags and the spans lack dependency-call details and timing. The join confirms the symptom, not which dependency, if any, rejected the calls.",
+            "alternative": "Neither candidate is ruled out: the fx-rates-service TCP maxConnections reduction from 175 to 30 and the kyc-service HTTP/1 http1MaxPendingRequests reduction from 300 to 45 both synced during the impact window. The window totals do not show whether either limit was reached or which was reached first.",
+            "missing_evidence": "Can you provide timestamped caller-side dependency spans or proxy rejection records joined to the failed payment traces, showing whether fx-rates-service calls were rejected at the TCP connection limit or kyc-service calls were rejected at the HTTP/1 pending-request limit, and when those rejections occurred relative to the respective syncs?",
+            "owner": "TEAM-PAYMENTS",
+            "change_ids": [],
+            "evidence_ids": [
+              "impact:eligible-payments",
+              "SIG-627",
+              "SIG-113",
+              "LOG-611",
+              "LOG-612",
+              "SPN-108",
+              "SPN-492",
+              "REV-145",
+              "REV-439"
+            ]
+          }
+        }
+      ],
+      "state": "NEEDS_REVIEW",
+      "attempts": [
+        {
+          "stage": "luna",
+          "verdict": "valid",
+          "status": "needs_evidence",
+          "model": "gpt-6-luna",
+          "response_id": "resp_041d13f24457af1a016b137e39a6b487d0b0a6c208a6624f35",
+          "request_id": "req_7a6a54abb6234ad6bf708a9f01861ee5",
+          "elapsed_ms": 7000,
+          "evidence_digest": "5a424bb8a92ebc0e7fc6cef53c6d504356d8c7d8a0ab4970fee5221e3f259441",
+          "usage_status": "measured",
+          "input_tokens": 1665,
+          "output_tokens": 998
+        },
+        {
+          "stage": "sol",
+          "verdict": "valid",
+          "status": "needs_evidence",
+          "model": "gpt-6.2-sol",
+          "response_id": "resp_04fe63e58269816c016b137e40705487d0b0eb813e4b900b7c",
+          "request_id": "req_9b0d87e0a6b54d7a80cfed064253c2cc",
+          "elapsed_ms": 4562,
+          "evidence_digest": "5a424bb8a92ebc0e7fc6cef53c6d504356d8c7d8a0ab4970fee5221e3f259441",
+          "usage_status": "measured",
+          "input_tokens": 2013,
+          "output_tokens": 341
+        }
+      ],
+      "final_evidence_digest": "5a424bb8a92ebc0e7fc6cef53c6d504356d8c7d8a0ab4970fee5221e3f259441",
+      "admission": null,
+      "measurements": [
+        {
+          "query": "join_logs_to_spans",
+          "scope": "payments-api",
+          "cutoff": "2026-12-03T02:05:00+06:00",
+          "source": "pinned incident evidence",
+          "status": "observed",
+          "evidence_ids": [
+            "LOG-611",
+            "SPN-108",
+            "LOG-612",
+            "SPN-492"
+          ],
+          "prediction_a": "If the fx-rates-service connection limit is responsible, failed traces should show calls to fx-rates-service and caller-side evidence of connection-pool exhaustion/rejection associated with that dependency.",
+          "prediction_b": "If the kyc-service pending-request limit is responsible, failed traces should show calls to kyc-service and caller-side evidence of pending-request overflow/rejection associated with that dependency."
+        }
+      ],
+      "jobs": [
+        {
+          "id": 3,
+          "task": "investigator",
+          "input_revision": 0,
+          "priority": "P2",
+          "status": "finished",
+          "attempts": 1,
+          "error_code": ""
+        },
+        {
+          "id": 4,
+          "task": "investigator_sol",
+          "input_revision": 0,
+          "priority": "P2",
+          "status": "finished",
+          "attempts": 1,
+          "error_code": ""
+        }
+      ],
+      "recovery": null,
+      "proposal": null,
+      "finding": {
+        "owner": "TEAM-PAYMENTS",
+        "status": "needs_evidence",
+        "summary": "The payments-api missed its 99.9% objective: 30 of 600 eligible requests failed (5.0%) from 02:00 to 02:05 UTC+06:00. The request metrics corroborate 30 HTTP 503s and 570 HTTP 200s. Two sampled 503 logs join to payments charge server spans, but the logs have no response flags and the spans lack dependency-call details and timing. The join confirms the symptom, not which dependency, if any, rejected the calls.",
+        "change_ids": [],
+        "alternative": "Neither candidate is ruled out: the fx-rates-service TCP maxConnections reduction from 175 to 30 and the kyc-service HTTP/1 http1MaxPendingRequests reduction from 300 to 45 both synced during the impact window. The window totals do not show whether either limit was reached or which was reached first.",
+        "evidence_ids": [
+          "impact:eligible-payments",
+          "SIG-627",
+          "SIG-113",
+          "LOG-611",
+          "LOG-612",
+          "SPN-108",
+          "SPN-492",
+          "REV-145",
+          "REV-439"
+        ],
+        "missing_evidence": "Can you provide timestamped caller-side dependency spans or proxy rejection records joined to the failed payment traces, showing whether fx-rates-service calls were rejected at the TCP connection limit or kyc-service calls were rejected at the HTTP/1 pending-request limit, and when those rejections occurred relative to the respective syncs?"
+      }
+    }
+  },
+  "rubric_sha256": "b36d7b97b9dd569860e68eac9fcfd6496dca81aa3359da5d359d67c71fe4d5cf",
+  "provider": "openai",
+  "requested_models": {
+    "luna": "gpt-6-luna",
+    "sol": "gpt-6.2-sol"
+  },
+  "requested_tier": null,
+  "finished_at": "2026-12-05T03:00:22.472740+00:00",
+  "requests_dispatched": 3
+}

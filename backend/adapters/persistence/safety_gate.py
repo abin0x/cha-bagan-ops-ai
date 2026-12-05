@@ -71,14 +71,15 @@ def _post_apply_assessment(packet, at, policy, table, runtime):
             or change.get("path") != RETRY_PATH or change.get("object_name") != packet["scope"]
             or retries.get("name") != "payment_retry_attempts" or retries.get("value", 0) <= 0):
         raise HandoffError("safety-evidence-unavailable", 409, "The observed retry policy or its retry count is missing.")
-    synced = datetime.fromisoformat(change["synced_at"])
-    if synced > at:
-        raise HandoffError("safety-evidence-unavailable", 409, "The retry policy was observed after the decision cutoff.")
+    synced = datetime.fromisoformat(change.get("synced_at") or "")
+    if not at or at.utcoffset() is None or synced.utcoffset() is None or synced > at:
+        raise HandoffError("safety-evidence-unavailable", 409, "A retry observation within the decision window is required.")
     field = FieldChange(change["field"], change["previous_value"], change["id"], "retry_amplification")
     target = f'{change["object_kind"]}/{change["object_name"]}'
     # The probe establishes a Git revision and its observed time. Missing author, emergency
     # and ownership facts must take the same policy holds as other incomplete evidence.
-    target_change = TargetChange(change["id"], None, policy.unknown_principal, synced, "synced_at", undone_by_action=True)
+    target_change = TargetChange(change["id"], "an unnamed author", policy.unknown_principal, synced,
+                                 "synced_at", undone_by_action=True)
     action = policy.revert_action
     subject = Subject(action, target, (field,), plan_key(action, target, (field,)), at,
                       target_changes=(target_change,), objects=(target,), approvals=runtime.approvals,

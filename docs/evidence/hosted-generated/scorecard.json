@@ -1,0 +1,59 @@
+{
+  "run_id": "13e82cb2-5aaa-4d41-a8ba-ccacc22b54c8",
+  "source_revision": "6c55586510b7ff975eaa44e9e6bd23186e43067e",
+  "scope": "Hosted investigator and Django worker admission. One trial per fixture. Retrieval disabled. No planner execution or recovery.",
+  "reports": {
+    "original/dispatch-28": {
+      "passed": true,
+      "checks": {
+        "fixture_pinned": true,
+        "first_packet_pinned": true,
+        "impact": true,
+        "worker_state": true,
+        "model_answer": true,
+        "grounding": true,
+        "hosted_and_valid": true,
+        "investigation_only": true,
+        "owner": true,
+        "worker_admitted_finding": true
+      },
+      "investigator_stages": [
+        "luna"
+      ],
+      "state": "PLANNING",
+      "input_tokens": 1822,
+      "output_tokens": 1037,
+      "total_tokens": 2859,
+      "summed_model_elapsed_ms": 8593
+    },
+    "original/dispatch-73": {
+      "passed": true,
+      "checks": {
+        "fixture_pinned": true,
+        "first_packet_pinned": true,
+        "impact": true,
+        "worker_state": true,
+        "model_answer": true,
+        "grounding": true,
+        "hosted_and_valid": true,
+        "investigation_only": true,
+        "one_fallback_and_human_hold": true,
+        "specific_evidence_requested": true
+      },
+      "investigator_stages": [
+        "luna",
+        "sol"
+      ],
+      "state": "NEEDS_REVIEW",
+      "input_tokens": 3678,
+      "output_tokens": 1339,
+      "total_tokens": 5017,
+      "summed_model_elapsed_ms": 11562
+    }
+  },
+  "measured_input_tokens": 5500,
+  "measured_output_tokens": 2376,
+  "unique_hosted_responses": 3,
+  "verified_expected_decisions": 2,
+  "total_tokens": 7876
+}

@@ -35,11 +35,12 @@ The [three-minute demo](docs/demo.md) follows a payment incident from its measur
 
 The core stack needs Git and Docker Desktop or Docker Engine with the Compose plugin. The two Next.js consoles run separately and use the Node versions documented below.
 
-1. Clone and enter the repository.
+1. Clone the hackathon freeze branch and record the commit you are running.
 
    ```bash
-   git clone https://github.com/abin0x/cha-bagan-ops-ai.git
+   git clone --branch codex/final-freeze https://github.com/abin0x/cha-bagan-ops-ai.git
    cd cha-bagan-ops-ai
+   git rev-parse HEAD
    ```
 
 2. Create `.env` from the example (`copy .env.example .env` on Windows) and set the required database and Django values.

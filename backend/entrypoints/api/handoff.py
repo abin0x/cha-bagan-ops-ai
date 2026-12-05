@@ -242,7 +242,7 @@ def incident(request, incident_id, html=False):
     if (data["operator"]["can_release"] and data["state"] == "PROPOSED" and data.get("controlled_recovery_enabled")
             and data.get("proposal")):
         # Evaluated now, for this page; the release command evaluates the chain again.
-        data["release_safety"] = recovery.release_holds(incident_id, **_read_scope(roles, services))
+        data["release_safety"] = recovery.release_holds(incident_id, **_read_scope(roles, scopes))
     if html:
         finding = {k: v for k, v in (data.get("finding") or {}).items() if k != "provider"}
         return render(request, "operator_incident.html", {

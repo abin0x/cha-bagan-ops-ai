@@ -3,8 +3,12 @@ import type { DjangoHistoryEvent } from "@/lib/django/types";
 /** Plain names for the backend's event types (adapters/persistence/handoff.py and recovery.py). */
 export const EVENT_LABEL: Record<string, string> = {
   investigation_queued: "Investigation started",
+  investigation_escalated: "Sol fallback queued",
+  measurement_completed: "Investigator measurement completed",
+  finding_admitted: "Finding admitted to planning",
   reasoning_started: "Reasoning started",
   reasoning_succeeded: "Reasoning finished",
+  reasoning_finished: "Reasoning finished",
   reasoning_failed: "Reasoning failed",
   finding_reviewed: "Finding reviewed",
   controlled_pr_requested: "Released to Git",
@@ -58,8 +62,14 @@ export function describeEvent(e: DjangoHistoryEvent): { title: string; detail: s
       return { title: "Recovery held", detail: str(p.hold_reason), tone: "warn" };
     case "controlled_revision_observed":
       return { title: "Revision applied", detail: p.cause_removed === true ? "Cause removed" : where, tone: "good" };
+    case "measurement_completed":
+      return { title: eventLabel(e.type), detail: [str(p.query), str(p.status)].filter(Boolean).join(" · ") || null, tone: "info" };
     case "reasoning_succeeded":
-      return { title: e.actor === "planner" ? "Proposal ready" : "Finding ready for review", detail: where, tone: "good" };
+    case "reasoning_finished":
+      if (phase === "NEEDS_REVIEW") return { title: "Human evidence requested", detail: str(rec(p.result).missing_evidence) ?? where, tone: "warn" };
+      if (phase === "AWAITING_REVIEW") return { title: "Finding ready for review", detail: where, tone: "good" };
+      if (phase === "PROPOSED") return { title: "Proposal ready", detail: where, tone: "good" };
+      return { title: eventLabel(e.type), detail: where, tone: "info" };
     case "reasoning_failed":
       return { title: "Reasoning failed", detail: str(p.error_code) ?? where, tone: "warn" };
     case "incident_closed":
