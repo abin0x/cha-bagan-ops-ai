@@ -25,10 +25,11 @@ A *dataset* is one file of recorded telemetry for one scenario of the challenge.
 - **Recorded failure drills**: one API instance killed mid-incident with no failed request and a replayed command applied once, and the worker-stall alert firing and clearing with both notifications ([docs/monitoring.md](docs/monitoring.md), records in [docs/evidence/](docs/evidence/)).
 - **Commands applied once.** Every command carries an idempotency key. Its receipt, its event and its follow-up job are written in one PostgreSQL transaction, and the receipt can be read from either API instance.
 - **Two API instances behind HAProxy.** One instance can be stopped and requests keep being answered by the other.
-- **Configuration that is read while the platform runs.** `slo.yaml` and `safety.yaml` apply to the next request. A file that fails validation is rejected, the last valid version stays in force, and `/status` names the file and the reason.
+- **Configuration that is read while the platform runs.** `slo.yaml`, `safety.yaml` and `agent.yaml` apply to the next request. A file that fails validation is rejected, the last valid version stays in force, and `/status` names the file and the reason.
 - **Datasets that can be added or regenerated while the platform runs**, with no rebuild and no restart.
 - **An architecture test** that fails when anything under `backend/core/` imports a framework, a driver or an adapter.
 - **The scenario R replay**: recorded faulty model outputs are run through the output checks, and the run stops at the repeat limit. It executes nothing.
+- **A bounded agent loop** (`backend/core/agent/`), selected with `reasoning.loop: agent` in `ports.yaml` (default `single_shot`). The model calls one tool per step: four read-only queries over the telemetry ports (`query_metrics`, `query_logs`, `get_trace`, `list_changes`) and one proposal tool, which ends the loop only when the existing output checks accept it. Before each step the loop checks the kill switch, the incident takeover and the budgets in `backend/config/agent.yaml` (12 steps, 30 tool calls, 60,000 tokens, 300 seconds, at most 2 identical calls, counted per incident across runs). Every call is checked against the allowlist and the tool's JSON schema; an unknown tool or bad arguments is a recorded rejection that the model sees. Telemetry text that reads like an instruction is withheld from the model and flagged in the step. Each step (input digest, reasoning summary, tool, arguments, result digest, guardrail decisions, duration, tokens) is stored in the event stream `agent:<incident id>`, served by `GET /incidents/{id}/trajectory` and shown on the operator incident page. The model is the hosted OpenAI model with tool calling when a key is set, and otherwise a deterministic rules sequence. The recorded faulty outputs of scenario R can be driven through the loop as well (`run_fault_replay`): all nine are sent, each rejection names its guardrail layer, the third copy of the same plan stops the run, and the incident's step budget ends the replay.
 
 The incident flow with the hosted model (investigation, review, plan) is covered by integration tests that use simulated model responses. The two tests that call the real model are paid and are skipped unless they are switched on.
 
@@ -38,7 +39,8 @@ The incident flow with the hosted model (investigation, review, plan) is covered
 - **Controlled recovery exists for one dataset only**, `corrected/scenario-A`, behind an opt-in Compose profile. The Git target is a local repository on a Docker volume, and the recovery is verified against a synthetic workload. No real cluster and no hosted Git service is involved.
 - **Rules-mode incidents are planned, not recovered.** An incident on a time-series dataset is investigated by the rules, with no model call. After a reviewer confirms or corrects the finding, the worker builds a deterministic proposal from the reviewed finding with the rules adapter, checks it with the output guardrail and records `PROPOSED`; with no revert candidate the proposal is `escalate` with its reason. No recovery follows: the controlled target accepts only corrected Case A, so a release of a rules proposal is refused (`recovery-disabled` or `target-out-of-scope`). When the dataset names no owner for the scope, the finding's owner is `null` and the gaps say "owner not established".
 - **An incident on a request-level dataset needs the hosted model.** Without a key the investigation fails with `provider_not_configured` and the incident waits for manual review (`DEGRADED`, status `NEEDS_REVIEW`). There is no automatic fallback to the rules.
-- **Budgets of the model workflow.** Twelve steps, 60,000 tokens and 300 seconds per incident are enforced. The limit of two identical plans is enforced only in the scenario R replay. Three actions per hour and the ten-minute approval timeout are not enforced ([ADR 0003](docs/adr/0003-model-proposes-rules-and-people-decide.md)).
+- **The agent loop is not called by the incident worker yet.** `run_reasoning` in `backend/adapters/reasoning/agent_runner.py` chooses the loop or the single-shot workflow from `reasoning.loop` and answers in the shape the worker expects, but `process_one` still calls the single-shot workflow, so setting `loop: agent` changes `/status` and nothing else for now. The worker's scenario R replay is also unchanged: it checks seven outputs and stops; the nine-output replay through the loop runs in the tests.
+- **Budgets of the model workflow.** The single-shot workflow enforces twelve steps, 60,000 tokens and 300 seconds per incident; its limit of two identical plans applies only in the scenario R replay. The agent loop enforces all five loop budgets of `agent.yaml`. `max_executed_actions_per_hour: 3` is validated and recorded with each run, but nothing enforces it, because the loop executes no action. The ten-minute approval timeout is not enforced ([ADR 0003](docs/adr/0003-model-proposes-rules-and-people-decide.md)).
 - **Ports and adapters.** Ten ports are declared. `ports.yaml` selects the adapter for four of them. The `Notification` port and the general `Remediation` port have no adapter, and the incident orchestration lives in an adapter package ([ADR 0001](docs/adr/0001-hexagonal-core.md)).
 - **Event history.** Events are append-only and each carries the lifecycle status after it. Incident rows are still updated in place, and only tests rebuild a status from the events ([ADR 0002](docs/adr/0002-postgresql-event-store-and-job-queue.md)).
 - **Lifecycle moves that are in the table and not used**: resuming an escalated incident, reopening a resolved one, an approval timeout and a failed verification.
@@ -49,7 +51,7 @@ The incident flow with the hosted model (investigation, review, plan) is covered
 
 - An engineering-manager role. The roles are on-call SRE (`sre`), platform engineer (`platform`) and service owner (`owner:<service>`).
 - A notification adapter. Nobody is paged: `page` and `ticket` are values in the SLO report.
-- A tool-calling loop for the model. Each model job is one request and one structured answer.
+- In the agent loop: autonomy levels, editing a plan, and an approval timeout.
 - A local model as a backup for the hosted one.
 - A simulated-cluster adapter and any direct rollback. The only action that is ever executed is the pull request of the controlled recovery.
 - Pull requests against a hosted Git service.
@@ -241,10 +243,10 @@ The image also contains the tests, so the suite can be started inside a containe
 | Directory under `backend/tests/` | What it holds |
 |---|---|
 | `architecture/` | The boundary rule: nothing under `backend/core/` imports a framework, a driver or an adapter, or uses a dynamic import |
-| `unit/` | The SLO engine, attribution, severity, each safety guard, the lifecycle table, configuration loading |
-| `contract/` | The `Reasoning` port: the same tests for each adapter |
-| `replay/` | Shipped datasets evaluated from start to end: the decisions for the time-series datasets, the safety decision for every dataset, and lifecycle event streams |
-| `integration/` | PostgreSQL: event store, command receipts, the incident flow with simulated model responses, controlled recovery, worker crash |
+| `unit/` | The SLO engine, attribution, severity, each safety guard, the lifecycle table, configuration loading, the agent loop and each of its budgets, `agent.yaml` |
+| `contract/` | The `Reasoning` port: the same tests for each adapter. The three agent models (rules, fault, and OpenAI against a stubbed HTTP layer) |
+| `replay/` | Shipped datasets evaluated from start to end: the decisions for the time-series datasets, the safety decision for every dataset, lifecycle event streams, and the agent loop on scenario A, on the prompt-injection dataset and on the recorded faulty outputs |
+| `integration/` | PostgreSQL: event store, command receipts, the incident flow with simulated model responses, controlled recovery, worker crash, the agent trajectory route and page, the kill switch and takeover stopping the loop |
 
 ## Documentation
 
@@ -370,9 +372,9 @@ On Windows, the same check can use the pinned native executables. Extract the Wi
 
 ### Changing the configuration
 
-`backend/config/slo.yaml` (objective, exclusion rules, ladder tiers, `tier_comparison`, `long_window_history`) and `backend/config/safety.yaml` (guard order and thresholds) are mounted into the containers and read on every request. Edit one and reload the page. An invalid edit leaves the last valid version in use and reports the rejection on `/status`.
+`backend/config/slo.yaml` (objective, exclusion rules, ladder tiers, `tier_comparison`, `long_window_history`), `backend/config/safety.yaml` (guard order and thresholds) and `backend/config/agent.yaml` (the agent loop's budgets and tool allowlist) are mounted into the containers and read on every request. Edit one and reload the page. An invalid edit leaves the last valid version in use and reports the rejection on `/status`.
 
-`backend/config/ports.yaml` chooses the adapter behind each port and is applied when a process starts. After changing it, run `docker compose restart api1 api2 worker`.
+`backend/config/ports.yaml` chooses the adapter behind each port, and `reasoning.loop` chooses between the single-shot workflow and the agent loop. It is applied when a process starts. After changing it, run `docker compose restart api1 api2 worker`.
 
 `backend/config/mechanisms.yaml` (the attribution table, the severity rules and the instruction patterns) is also read on every request, but it is copied into the image and not mounted. In the Compose stack an edit needs `docker compose up -d --build`.
 

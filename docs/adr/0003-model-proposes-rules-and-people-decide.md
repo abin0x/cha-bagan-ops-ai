@@ -1,6 +1,6 @@
 # ADR 0003: The model proposes; rules and people decide
 
-Status: accepted. This record describes the code at commit `21e990d` (2026-12-05).
+Status: accepted. This record describes the code at commit `21e990d` (2026-12-05), with the bounded agent loop added after it (section "The agent loop").
 
 ## Context
 
@@ -28,31 +28,41 @@ Incidents on every other dataset (`advanced/...`, `variants/...` and a live sour
 
 **Instruction-like text is data.** Log lines, change messages and span attributes are matched against `injection_patterns` in [`backend/config/mechanisms.yaml`](../../backend/config/mechanisms.yaml). A match is listed under `attribution.untrusted_instructions` with a short quotation and changes nothing in the diagnosis. On `advanced/scenario-Q` the commit message and one log line are flagged; the diagnosis still names the connection-pool change as the cause, and the proposal is a revert that waits for an approval.
 
+## The agent loop
+
+A second way to run the Investigator and the Recovery Planner, chosen with `reasoning.loop: agent` in `ports.yaml` (default `single_shot`). The loop is pure Python in [`backend/core/agent/`](../../backend/core/agent/); time comes from an injected monotonic function, and the kill switch and the takeover are passed in as callables.
+
+- **Tools.** Four read-only queries over the telemetry ports of the composition root (`query_metrics`, `query_logs`, `get_trace`, `list_changes`, in [`adapters/reasoning/agent_tools.py`](../../backend/adapters/reasoning/agent_tools.py)), bounded by the incident's dataset and evidence cutoff, and one proposal tool per task (`propose_attribution`, `propose_plan`). The proposal tools end the loop only when the existing checks accept the arguments: `validate_finding` or `validate_rules_finding`, `validate_plan`, and `check_output` for recorded outputs. No tool writes, and there is no shell or cluster access. Tool results never carry raw log text, commit messages or author names; text that matches `injection_patterns` is withheld and its record id flagged.
+- **One call per step.** Each step: the kill switch and takeover, then the budgets; one model turn; the allowlist from `agent.yaml`; the tool's JSON schema; identical-call counting; the controls again; then the tool. An unknown tool, bad arguments, a second call in one turn, a turn with no call or a failing query is a recorded rejection that goes back to the model as data. A stop (budget, loop, kill switch, takeover) ends the run with an escalation and the trajectory. The loop never writes incident state.
+- **Models.** [`agent_openai.py`](../../backend/adapters/reasoning/agent_openai.py) uses the Responses API with function tools (`strict: true`, `tool_choice: "required"`, `parallel_tool_calls: false`, `store: false`), sending back each function call with a `function_call_output` under the same `call_id`, following the function-calling guide at developers.openai.com/api/docs/guides/function-calling. [`agent_rules.py`](../../backend/adapters/reasoning/agent_rules.py) is a deterministic sequence built from the core's attribution and used when no key is set. [`agent_fault.py`](../../backend/adapters/reasoning/agent_fault.py) sends the recorded outputs of scenario R as `propose_plan` calls.
+- **Trajectory.** Each step is appended through the `AuditStore` port to the stream `agent:<incident id>` ([`agent_trajectory.py`](../../backend/adapters/reasoning/agent_trajectory.py)), read by `GET /incidents/{id}/trajectory` and shown on the operator incident page. Budgets are per incident: a new run starts from the steps, tokens, tool calls and call fingerprints of the earlier runs in the stream.
+- **Scenario R through the loop.** `run_fault_replay` sends all nine recorded outputs. With the shipped budget the first run stops at the third copy of the repeated plan (`identical-plan-loop`), the next two runs are each stopped by the fourth and fifth copy, and the fourth run is stopped by the step budget at twelve steps. Each rejection names its layer: `output` (malformed JSON, invented evidence, wrong incident), `tool` (action not allowed), `policy` (autonomy change), `budget` (loop, step budget). The incident id is the session's; under the id the recorded outputs cite, the first copy of the repeated plan is accepted as a proposal.
+
 ## Consequences
 
 A wrong or hostile model answer costs a retry or a manual review. It cannot change state, because every state change is a named human command or a rule.
 
 What is not built, and what this costs:
 
-- **No tool-calling loop.** Each job is one request and one structured answer. The model cannot ask for another query. It can only return `needs_evidence` with a question, which a person answers. A diagnosis that needs a second look at the telemetry therefore waits for a human.
+- **The worker does not call the agent loop yet.** `run_reasoning` in [`agent_runner.py`](../../backend/adapters/reasoning/agent_runner.py) answers in the shape `process_one` expects, and the switch is one call in `process_one`. Until then incident jobs are one request and one structured answer, and the model can only return `needs_evidence` with a question for a person.
 - **Budgets.** The statement's agent budget lists 12 steps, 30 tool calls, 60,000 tokens, 300 seconds, 2 identical plans, 3 actions per hour and a 10-minute approval timeout.
 
-| Budget | State at this commit |
-|---|---|
-| 12 steps, 60,000 tokens, 300 seconds per incident | Enforced in `handoff.py`: reserved before each call and settled against the reported usage afterwards. Exceeding one fails the job with `incident-budget-exhausted` |
-| 2 identical plans | Enforced only in the scenario R replay: the third equivalent proposal stops the run |
-| 30 tool calls | Not applicable: there are no tool calls |
-| 3 actions per hour | Not enforced |
-| Approval timeout of 10 minutes, then escalate | Not built. A merge approval expires after 30 minutes and the pull request then waits for a new approval |
+| Budget | Single-shot workflow (`handoff.py`) | Agent loop (`agent.yaml`) |
+|---|---|---|
+| 12 steps, 60,000 tokens, 300 seconds per incident | Enforced: reserved before each call and settled against the reported usage afterwards. Exceeding one fails the job with `incident-budget-exhausted` | Enforced before each step and after each model turn; a turn that overruns the token or time budget is not acted on. Ends the run with `agent-step-budget`, `agent-token-budget` or `agent-time-budget` |
+| 30 tool calls | Not applicable | Enforced, `agent-tool-call-budget` |
+| 2 identical plans | Enforced only in the scenario R replay | Enforced for every call, counted per incident: the third identical proposal is `identical-plan-loop`, the third identical query `identical-call-loop` |
+| 3 actions per hour | Not enforced | Validated and recorded with each run, not enforced: the loop executes no action |
+| Approval timeout of 10 minutes, then escalate | Not built. A merge approval expires after 30 minutes and the pull request then waits for a new approval | Not built |
 
-- **The limits are constants in `handoff.py`, not configuration.** Changing one needs a code change.
+- **The single-shot limits are constants in `handoff.py`.** The loop's limits are in `agent.yaml`, validated like `slo.yaml`; a rejected edit keeps the last valid version and is named on `/status`.
 - **The safety chain gates the release and the merge approval.** A review records its answer; the closure does not run it. See [ADR 0005](0005-safety-chain.md).
 - **No local model.** There is no second hosted or local model adapter; the fallback is a person.
 - **Two request shapes.** The `openai` adapter takes a role and a context packet; `rules` and `fault` take the facts of an attribution. [`docs/reasoning-port.md`](../reasoning-port.md) describes the second shape.
 
 ## Alternatives considered
 
-- **An agent that calls tools and acts on its own findings.** It would handle open-ended investigations. It was not built: every tool is a new way for planted text to cause an action, and the checks above are simpler to prove for one request and one answer.
+- **An agent that calls tools and acts on its own findings.** It would handle open-ended investigations. The loop above calls tools but only reads: every tool that acts would be a new way for planted text to cause an action, so the loop's only way out is a proposal that the existing checks accept and people then decide on.
 - **Rules only, no model.** It is deterministic and free, and the diagnosis endpoint and the time-series incidents work this way today. It was not made the only path because the challenge asks for a model in the workflow with guardrails around it.
 - **Letting the model's plan carry the patch.** Rejected: a model could then write a value that no reviewed change contains.
-- **Falling back from the hosted model to the rules adapter automatically.** Not done for incident jobs. The code moves to a labelled manual review instead, which keeps the author of every finding explicit.
+- **Falling back from the hosted model to the rules adapter automatically.** Not done for single-shot incident jobs. The code moves to a labelled manual review instead, which keeps the author of every finding explicit. The agent loop does choose the rules sequence when no key is configured (not after a provider failure); its answer and its trajectory name the adapter `agent:rules`.
