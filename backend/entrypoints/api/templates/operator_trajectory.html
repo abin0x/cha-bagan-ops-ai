@@ -1,0 +1,27 @@
+{% if trajectory.runs %}
+  <section class="panel" aria-label="Agent trajectory">
+    <h2>Agent trajectory</h2>
+    <p class="muted">Stream <code>{{ trajectory.stream }}</code> · {{ trajectory.steps|length }} step{{ trajectory.steps|length|pluralize }} in {{ trajectory.runs|length }} run{{ trajectory.runs|length|pluralize }}</p>
+    {% for run in trajectory.runs %}
+      <h3>Run {{ run.run }}{% if run.task %} · {{ run.task }}{% endif %}{% if run.adapter %} · {{ run.adapter }}{% endif %}{% if run.model and run.model != run.adapter %} · <code>{{ run.model }}</code>{% endif %}</h3>
+      {% if run.budget %}<p class="muted">Budget: {{ run.budget.max_steps }} steps, {{ run.budget.max_tool_calls }} tool calls, {{ run.budget.max_tokens }} tokens, {{ run.budget.max_seconds }} s, {{ run.budget.max_identical_plans }} identical plans.</p>{% endif %}
+      <div class="scroll"><table>
+        <thead><tr><th>Step</th><th>Tool</th><th>Arguments</th><th>Outcome</th><th>Guardrail decisions</th><th>Tokens</th><th>Time</th></tr></thead>
+        <tbody>{% for step in run.steps %}<tr id="agent-step-{{ run.run }}-{{ step.index }}">
+          <td>{{ step.index }}</td>
+          <td>{% if step.tool %}<code>{{ step.tool }}</code>{% else %}—{% endif %}</td>
+          <td><code>{{ step.arguments_text|default:"—" }}</code></td>
+          <td>{{ step.outcome }}{% if step.result_summary %}<br><small>{{ step.result_summary }}</small>{% endif %}{% if step.reasoning_summary %}<br><small class="muted">{{ step.reasoning_summary }}</small>{% endif %}</td>
+          <td>{% for decision in step.guardrail_decisions %}{{ decision.layer }} <code>{{ decision.code }}</code> {{ decision.outcome }}{% if decision.detail %} · <small>{{ decision.detail }}</small>{% endif %}{% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}</td>
+          <td>{{ step.tokens.total }}</td>
+          <td>{{ step.duration_ms }} ms</td>
+        </tr>{% empty %}<tr><td colspan="7">No step recorded.</td></tr>{% endfor %}</tbody>
+      </table></div>
+      {% if run.finished %}
+        <p>{% if run.finished.outcome == 'proposed' %}Ended with <code>{{ run.finished.tool }}</code> accepted{% else %}Stopped: <code>{{ run.finished.reason }}</code>{% if run.finished.stopped_by %} ({{ run.finished.stopped_by }}){% endif %}{% endif %} · {{ run.finished.usage.steps }} steps, {{ run.finished.usage.tool_calls }} tool calls, {{ run.finished.usage.tokens }} tokens.</p>
+      {% else %}
+        <p class="muted">Run in progress.</p>
+      {% endif %}
+    {% endfor %}
+  </section>
+{% endif %}

@@ -68,5 +68,6 @@ def test_readyz_returns_503_when_the_database_is_down(client, db):
 
 def test_status_names_the_adapters_in_use(client, db):
     body = client.get("/status").json()
-    assert body["ports"] == {"clock": "fixture", "metrics_query": "fixture", "reasoning": "rules", "audit_store": "postgres"}
+    assert body["ports"] == {"clock": "fixture", "metrics_query": "fixture", "reasoning": "rules",
+                             "reasoning_loop": "single_shot", "audit_store": "postgres"}
     assert body["events_stored"] == 0

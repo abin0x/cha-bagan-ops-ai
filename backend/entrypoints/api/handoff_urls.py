@@ -1,7 +1,7 @@
 from django.contrib.auth.views import LoginView, LogoutView
 from django.urls import path
 
-from entrypoints.api import automation, handoff
+from entrypoints.api import automation, handoff, trajectory
 
 
 urlpatterns = [
@@ -11,6 +11,7 @@ urlpatterns = [
     path("incidents/<uuid:incident_id>/takeover", automation.control),
     path("incidents", handoff.incidents),
     path("incidents/<uuid:incident_id>", handoff.incident),
+    path("incidents/<uuid:incident_id>/trajectory", trajectory.trajectory),
     path("incidents/<uuid:incident_id>/attribution", handoff.attribution),
     path("incidents/<uuid:incident_id>/actions", handoff.actions),
     path("incidents/<uuid:incident_id>/approvals", handoff.approvals),

@@ -119,6 +119,7 @@ def status(request):
             "clock": box.ports.clock,
             "metrics_query": box.ports.metrics_query,
             "reasoning": box.ports.reasoning,
+            "reasoning_loop": box.ports.reasoning_loop,
             "audit_store": box.ports.audit_store,
         }
         platform_time = box.clock.now().isoformat()
