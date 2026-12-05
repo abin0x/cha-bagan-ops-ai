@@ -74,7 +74,7 @@ The core stack needs Git and Docker Desktop or Docker Engine with the Compose pl
 
 2. Create `.env` from the example (`copy .env.example .env` on Windows) and set the required database and Django values.
 
-   To run the bounded agent loop, set `loop: agent` under `reasoning` in `backend/config/ports.yaml` before starting the stack. The file is read once at start: after changing it on a running stack, run `docker compose restart api1 api2 worker`. With an OpenAI key the hosted model drives the loop; without one the deterministic rules sequence does. The Agent page and `GET /agent` show which loop is in use.
+   To run the bounded agent loop, set `loop: agent` under `reasoning` in `backend/config/ports.yaml` before starting the stack. The file is read once at start: after changing it on a running stack, run `docker compose restart api1 api2 worker`. With an OpenAI key the hosted model drives the loop; without one the deterministic rules sequence does. `GET /agent` shows the loop in use under `config.reasoning.loop`.
 
    ```bash
    cp .env.example .env
