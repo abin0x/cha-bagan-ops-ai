@@ -19,9 +19,10 @@ def metric(name, value, **labels):
     return f"cha_bagan_{name}{selector} {value}"
 
 
-def _controller_metrics(target):
+def controller_revisions(target):
+    """How many approved merges the controller shows as applied, applied otherwise, or not yet."""
     if target is None:
-        return []
+        return None
     expected = ControlledRecovery.objects.filter(incident__state__in=CONTROLLER_STATES).values_list(
         "incident_id", "details__merge__revision",
     )
@@ -39,9 +40,18 @@ def _controller_metrics(target):
             matching += 1
         else:
             mismatched += 1
-    return [metric("controller_revisions", value, state=state) for state, value in (
-        ("matching", matching), ("mismatched", mismatched), ("unobserved", unobserved),
-    )]
+    return {"matching": matching, "mismatched": mismatched, "unobserved": unobserved}
+
+
+def _controller_metrics(target):
+    counts = controller_revisions(target)
+    if counts is None:
+        return []
+    return [metric("controller_revisions", value, state=state) for state, value in counts.items()]
+
+
+def recovery_target():
+    return LocalGitRecovery(settings.CONTROLLED_RECOVERY_ROOT) if settings.CONTROLLED_RECOVERY_ROOT else None
 
 
 def platform_metrics():
@@ -50,7 +60,7 @@ def platform_metrics():
     attempts = EventRecord.objects.filter(type__in=("reasoning_started", "reasoning_queued", "reasoning_failed"))
     counts = dict(attempts.values("type").annotate(count=Count("pk")).order_by().values_list("type", "count"))
     budget_stops = attempts.filter(type="reasoning_failed", payload__error_code="incident-budget-exhausted").count()
-    target = LocalGitRecovery(settings.CONTROLLED_RECOVERY_ROOT) if settings.CONTROLLED_RECOVERY_ROOT else None
+    target = recovery_target()
     return [
         metric("database_ready", 1),
         metric("worker_heartbeat_timestamp_seconds", heartbeat.timestamp() if heartbeat else 0),
