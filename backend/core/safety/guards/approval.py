@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from core.safety.guards.autonomy import current_level
 from core.safety.model import BY_APPROVAL, HOLD, PASS, REFUSE, GuardResult, Subject
-from core.safety.policy import SafetyPolicy
+from core.safety.policy import LEVELS, SafetyPolicy
 
 
 class ApprovalGuard:
@@ -18,6 +19,13 @@ class ApprovalGuard:
             return GuardResult(self.name, REFUSE, f"{subject.action} is not an action the policy knows: nobody can approve it")
         if not rule.approval_roles:
             return GuardResult(self.name, PASS, f"no approval is required for {subject.action}")
+        level, _ = current_level(self.policy, subject)
+        if rule.without_approval_at is not None and LEVELS.index(level) >= LEVELS.index(rule.without_approval_at):
+            return GuardResult(
+                self.name, PASS,
+                f"{subject.action} is idempotent and reversible: at {level} it runs with no named approval",
+                details={"level": level, "without_approval_at": rule.without_approval_at},
+            )
         approval = subject.approval_from(rule.approval_roles)
         roles = " or ".join(rule.approval_roles)
         if approval is None:

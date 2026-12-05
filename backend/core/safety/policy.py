@@ -28,6 +28,9 @@ class ActionRule:
     level: str                        # the lowest autonomy level at which the platform may take it
     path: str                         # git: through a pull request; direct: on the cluster
     approval_roles: Tuple[str, ...]   # empty: no approval needed
+    idempotent: bool = False          # running it twice changes the target once
+    reversible: bool = False          # it can be undone
+    without_approval_at: Optional[str] = None   # from this level on, it runs with no named approval
 
 
 @dataclass(frozen=True)
@@ -60,6 +63,8 @@ class SafetyPolicy:
     revert_action: str
     bots: Tuple[str, ...]
     unknown_principal: str            # human | bot
+    approval_timeout: timedelta = timedelta(minutes=10)   # an approval request older than this escalates
+    on_approval_timeout: str = "escalate"                  # the only answer: nothing is ever approved by waiting
 
     def action(self, name: str) -> Optional[ActionRule]:
         return self.actions.get(name)
@@ -128,7 +133,7 @@ def parse_safety(raw: Any) -> SafetyPolicy:
     top = _mapping(
         raw, "the safety policy",
         ("version", "order", "principals", "human_recency", "emergency", "self_heal", "sync_window",
-         "blast_radius", "autonomy", "actions", "revert_action"),
+         "blast_radius", "autonomy", "actions", "revert_action", "approval_timeout"),
         ("order", "human_recency", "emergency", "self_heal", "sync_window", "blast_radius", "autonomy",
          "actions", "revert_action"),
     )
@@ -172,14 +177,30 @@ def parse_safety(raw: Any) -> SafetyPolicy:
     actions: Dict[str, ActionRule] = {}
     for name, entry in top["actions"].items():
         where = f"actions.{name}"
-        entry = _mapping(entry, where, ("level", "path", "approval_roles"), ("level", "path", "approval_roles"))
-        actions[str(name)] = ActionRule(
+        entry = _mapping(entry, where, ("level", "path", "approval_roles", "idempotent", "reversible",
+                                        "without_approval_at"), ("level", "path", "approval_roles"))
+        rule = ActionRule(
             str(name), _choice(entry["level"], f"{where}.level", LEVELS), _choice(entry["path"], f"{where}.path", PATHS),
             _names(entry["approval_roles"], f"{where}.approval_roles", ROLES, empty=True),
+            _flag(entry.get("idempotent", False), f"{where}.idempotent"),
+            _flag(entry.get("reversible", False), f"{where}.reversible"),
         )
+        unattended = entry.get("without_approval_at")
+        if unattended is not None:
+            unattended = _choice(unattended, f"{where}.without_approval_at", LEVELS)
+            # Only an idempotent, reversible action on the cluster may run with no named approval,
+            # and never below the level it needs. A Git change always waits for a person.
+            if not (rule.idempotent and rule.reversible) or rule.path != "direct":
+                raise SafetyPolicyError(f"{where}.without_approval_at needs an idempotent, reversible, direct action")
+            if LEVELS.index(unattended) < LEVELS.index(rule.level):
+                raise SafetyPolicyError(f"{where}.without_approval_at must not be below its level {rule.level}")
+        actions[str(name)] = ActionRule(rule.name, rule.level, rule.path, rule.approval_roles, rule.idempotent,
+                                        rule.reversible, unattended)
     revert = top["revert_action"]
     if revert not in actions:
         raise SafetyPolicyError("revert_action must be one of the actions")
+    timeout = _mapping(top.get("approval_timeout") or {"after": "10m", "on_timeout": "escalate"}, "approval_timeout",
+                       ("after", "on_timeout"), ("after", "on_timeout"))
 
     return SafetyPolicy(
         order=order,
@@ -204,4 +225,6 @@ def parse_safety(raw: Any) -> SafetyPolicy:
         revert_action=str(revert),
         bots=bots,
         unknown_principal=unknown_principal,
+        approval_timeout=_duration(timeout["after"], "approval_timeout.after"),
+        on_approval_timeout=_choice(timeout["on_timeout"], "approval_timeout.on_timeout", ("escalate",)),
     )

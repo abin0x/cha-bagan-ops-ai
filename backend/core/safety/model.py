@@ -91,6 +91,7 @@ class Approval:
     principal_class: str = HUMAN
     at: Optional[datetime] = None
     acknowledged: Tuple[str, ...] = ()   # the holds this person named and accepted
+    approves: bool = True                # False: the person asked for the action and named holds, nothing more
 
 
 @dataclass(frozen=True)
@@ -113,6 +114,7 @@ class Subject:
     kill_switch: Optional[bool] = False              # None: its state could not be read
     approvals: Tuple[Approval, ...] = ()
     declared_emergency_pattern: Optional[str] = None
+    autonomy_level: Optional[str] = None             # the incident's own level; None: the policy's level
 
     def acknowledged_by(self, hold: str, roles: Sequence[str]) -> Optional[Approval]:
         """The named human, holding one of the roles, who acknowledged this hold by name.
@@ -126,7 +128,8 @@ class Subject:
     def approval_from(self, roles: Sequence[str]) -> Optional[Approval]:
         """The first approval by a named human holding one of the roles."""
         for approval in self.approvals:
-            if approval.principal.strip() and approval.principal_class == HUMAN and approval.role in roles:
+            if (approval.approves and approval.principal.strip() and approval.principal_class == HUMAN
+                    and approval.role in roles):
                 return approval
         return None
 

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 from core.attribution.engine import Attribution, _Changes, _object
@@ -29,6 +29,7 @@ class Runtime:
     approvals: Tuple[Approval, ...] = ()
     applied_keys: FrozenSet[str] = frozenset()
     in_flight_keys: FrozenSet[str] = frozenset()
+    autonomy_level: Optional[str] = None           # set on the incident by a named SRE; None: the policy's
 
 
 def normalise(name: str) -> str:
@@ -205,4 +206,59 @@ def build_subject(
         prior=tuple(prior), applied_keys=runtime.applied_keys, in_flight_keys=runtime.in_flight_keys,
         objects=objects, kill_switch=runtime.kill_switch, approvals=runtime.approvals,
         declared_emergency_pattern=pattern if isinstance(pattern, str) else None,
+        autonomy_level=runtime.autonomy_level,
+    )
+
+
+def with_values(subject: Subject, values: Mapping[str, Any]) -> Subject:
+    """The same action with the values a named approver set. Only fields the action already
+    sets may be given a value: an edit never adds a field or an object."""
+    fields = {change.field for change in subject.changes}
+    unknown = sorted(str(name) for name in values if name not in fields)
+    if unknown:
+        raise ValueError(f"the action does not set {', '.join(unknown)}")
+    changes = tuple(
+        replace(change, to_value=None if values[change.field] is None else str(values[change.field]))
+        if change.field in values else change
+        for change in subject.changes
+    )
+    return replace(subject, changes=changes, plan_key=plan_key(subject.action, subject.target, changes))
+
+
+def action_subject(
+    bundle: Bundle, policy: SafetyPolicy, runtime: Runtime, *, action: str, target: str,
+    changes: Sequence[FieldChange],
+) -> Subject:
+    """An action on an object the attributed change did not touch, such as one route.
+    The facts are gathered for that object: changes made to it, controllers, windows."""
+    history = _Changes(bundle)
+    environment = bundle.environment or {}
+    humans = environment.get("human_principals") if isinstance(environment.get("human_principals"), (list, tuple)) else ()
+    target_changes = []
+    for change in bundle.changes:
+        if change.source in NOT_ACTORS or not history.mutating(change) or not same_object(_object(change), target):
+            continue
+        when = history.effective(change)
+        if when is not None and when > bundle.decision:
+            continue
+        target_changes.append(_target_change(change, history, policy, humans, False))
+    declared = environment.get("controllers")
+    ownership_declared = isinstance(declared, (list, tuple))
+    controllers = tuple(
+        Controller(str(item["name"]), dict(item), _owns(item, None, None))
+        for item in (declared if ownership_declared else ())
+        if isinstance(item, Mapping) and item.get("name")
+    )
+    windows = environment.get("sync_windows")
+    pattern = environment.get("declared_emergency_pattern")
+    changes = tuple(changes)
+    return Subject(
+        action=action, target=target, changes=changes, plan_key=plan_key(action, target, changes),
+        decision_time=bundle.decision, target_changes=tuple(target_changes),
+        ownership_declared=ownership_declared, controllers=controllers,
+        sync_windows=tuple(w for w in windows if isinstance(w, Mapping)) if isinstance(windows, (list, tuple)) else None,
+        applied_keys=runtime.applied_keys, in_flight_keys=runtime.in_flight_keys, objects=(target,),
+        kill_switch=runtime.kill_switch, approvals=runtime.approvals,
+        declared_emergency_pattern=pattern if isinstance(pattern, str) else None,
+        autonomy_level=runtime.autonomy_level,
     )

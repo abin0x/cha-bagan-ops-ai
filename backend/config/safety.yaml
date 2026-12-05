@@ -74,9 +74,23 @@ autonomy:
   kill_switch_level: L0
 
 # 8. Approval: a named human holding one of `approval_roles`.
+#    At L2 an action on the cluster that needs L3 runs only after a named human approves
+#    that exact action and its arguments. `without_approval_at` lets an idempotent,
+#    reversible action on the cluster run with no named approval from that level on; a Git
+#    change always waits for a person.
 actions:
-  open_revert_pr: {level: L1, path: git, approval_roles: [sre, platform]}
-  roll_back: {level: L2, path: direct, approval_roles: [sre, platform]}
+  open_revert_pr: {level: L1, path: git, approval_roles: [sre, platform], idempotent: true, reversible: true}
+  roll_back: {level: L2, path: direct, approval_roles: [sre, platform], idempotent: true, reversible: true}
+  circuit_break_single_route:
+    {level: L3, path: direct, approval_roles: [sre, platform], idempotent: true, reversible: true,
+     without_approval_at: L3}
 
 # The action considered when the attributed cause is a configuration change.
 revert_action: open_revert_pr
+
+# An approval request (a plan waiting for its release, a pull request waiting for its merge
+# approval, an action held for approval) older than this escalates. Nothing is approved by
+# waiting: `escalate` is the only answer allowed.
+approval_timeout:
+  after: 10m
+  on_timeout: escalate

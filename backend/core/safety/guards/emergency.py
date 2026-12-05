@@ -42,7 +42,10 @@ class Emergency:
         return None
 
     def check(self, subject: Subject) -> GuardResult:
-        undone = [c for c in subject.target_changes if c.undone_by_action]
+        # A revert is judged by the changes it would undo. An action that undoes no change
+        # (a circuit-break on a route) is judged by the changes made to its target.
+        reverting = any(change.undoes for change in subject.changes)
+        undone = [c for c in subject.target_changes if c.undone_by_action] if reverting else list(subject.target_changes)
         patterns = self._patterns(subject)
         declared, unknown = [], []
         for change in undone:
@@ -60,12 +63,12 @@ class Emergency:
             details = {"principal": change.principal, "declaration": how}
         elif unknown or not undone:
             what = f"{unknown[0].id} has no commit message or declaration to check" if unknown \
-                else "the change the action would undo is not on record"
+                else "the change the action would undo is not on record" if reverting \
+                else f"no change to {subject.target} is on record"
             reason, evidence, details = f"{NOT_ESTABLISHED}: {what}", tuple(c.id for c in unknown), {}
         else:
-            return GuardResult(
-                self.name, PASS, "no change the action would undo is a declared emergency", tuple(c.id for c in undone),
-            )
+            what = "no change the action would undo" if reverting else f"no change made to {subject.target}"
+            return GuardResult(self.name, PASS, f"{what} is a declared emergency", tuple(c.id for c in undone))
         approval = subject.acknowledged_by(self.name, self.roles)
         if approval is not None:
             return cleared(self.name, reason, approval, evidence, details)

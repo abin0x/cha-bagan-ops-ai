@@ -19,7 +19,7 @@ def test_the_shipped_levels_of_the_two_actions():
 
 def test_an_action_at_the_current_level_passes():
     result = check(action="open_revert_pr")
-    assert result.outcome == PASS and result.details == {"needs": "L1", "current": "L1", "kill_switch": False}
+    assert result.outcome == PASS and result.details == {"needs": "L1", "current": "L1", "source": "policy", "kill_switch": False}
 
 
 def test_an_action_above_the_current_level_is_held():

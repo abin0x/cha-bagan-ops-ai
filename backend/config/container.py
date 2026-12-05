@@ -30,7 +30,7 @@ from core.safety.facts import Runtime
 from core.safety.policy import SafetyPolicy
 from core.slo.policy import SloPolicy
 from core.usecases.diagnose import Diagnosis, diagnosis_snapshot
-from core.usecases.safety import Assessment, assess
+from core.usecases.safety import Assessment, assess, assess_action
 from core.usecases.slo import SloEvaluation, evaluate_dataset, evaluate_services
 
 
@@ -68,10 +68,28 @@ class Container:
 
     def assess_safety(
         self, bundle: Bundle, result: Diagnosis, runtime: Optional[Runtime] = None, action: Optional[str] = None,
+        values=None,
     ) -> Assessment:
         """The guards' answer for the action this diagnosis leads to, computed now: the
-        policy file and the moment's facts are read on every call."""
-        return assess(bundle, result, self.safety_policy(), self.mechanisms(), runtime or Runtime(), action)
+        policy file and the moment's facts are read on every call. `values`: what a named
+        approver set on the plan, by field."""
+        return assess(bundle, result, self.safety_policy(), self.mechanisms(), runtime or Runtime(), action, values)
+
+    def assess_action(self, bundle: Bundle, result: Diagnosis, runtime: Runtime, *, action: str, target: str,
+                      changes) -> Assessment:
+        """The guards' answer for one action on one object, such as a circuit-break on a route."""
+        return assess_action(bundle, result, self.safety_policy(), runtime, action=action, target=target,
+                             changes=changes)
+
+    def remediation(self):
+        """The Remediation port. `simulated` changes no cluster: it keeps the state of each
+        route it was asked to change, and says so wherever its result is shown."""
+        name = self.ports.remediation_adapter
+        if name == "simulated":
+            from adapters.remediation.simulated import DatabaseRouteStore, SimulatedRouteControl
+
+            return SimulatedRouteControl(DatabaseRouteStore())
+        raise ValueError(f"unknown remediation adapter: {name}")
 
     def decision_clock(self, at: datetime, dataset_id: str = "") -> Clock:
         """The cached container can serve overlapping replays at different cutoffs."""
