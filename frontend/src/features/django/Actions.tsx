@@ -177,7 +177,11 @@ export function Actions({ incident }: { incident: DjangoIncidentDetail }) {
               {busy === "release" ? "Releasing…" : "Release to Git"}
             </button>
             <span className="small muted">
-              {allNamed ? "Opens a pull request with the patch below." : `Name all ${clearable.length} holds to release.`}
+              {allNamed
+                ? "Opens a pull request with the patch below."
+                : clearable.length === 1
+                  ? "Name the hold to release."
+                  : `Name all ${clearable.length} holds to release.`}
             </span>
           </div>
         </div>
