@@ -66,10 +66,15 @@ def test_an_owner_reads_only_their_services_and_never_the_kill_switch(provider_w
     assert stranger.get(f"/history/{incident}").status_code == 404
     assert stranger.get("/history/kill-switch").status_code == 404
     assert stranger.get("/overview?range=1h").json()["kpis"]["open_incidents"] == 0
+    assert stranger.get(f"/overview?dataset={DATASET}").status_code == 404
 
     owner = signed_in("owner-here", f"owner:{scope}")
     assert {item["incident_id"] for item in owner.get("/history").json()["items"]} == {incident}
     assert owner.get("/overview?range=1h").json()["kpis"]["open_incidents"] == 1
+
+    merchant = signed_in("merchant-console", f"merchant:{scope}:M-1007")
+    for path in (*READS, f"/history/{incident}"):
+        assert merchant.get(path).status_code == 403
 
 
 def test_overview_counts_incidents_and_reads_the_newest_incidents_dataset(provider_wire):
@@ -90,8 +95,12 @@ def test_overview_counts_incidents_and_reads_the_newest_incidents_dataset(provid
 
     assert handoff.process_one(incident_id=incident) is True
     body = sre.get("/overview?range=1h").json()
+    assert body["queue"] == [] and body["kpis"]["needs_human"] == 0
+    assert sre.get(f"/incidents/{incident}").json()["state"] == "PLANNING"
+    assert handoff.process_one(incident_id=incident) is True
+    body = sre.get("/overview?range=1h").json()
     [waiting] = body["queue"]
-    assert waiting["id"] == incident and waiting["lifecycle"] == "ATTRIBUTED"
+    assert waiting["id"] == incident and waiting["lifecycle"] == "AWAITING_APPROVAL"
     assert waiting["severity"] == "SEV-1" and body["kpis"]["by_severity"]["SEV-1"] == 1
     assert body["kpis"]["needs_human"] == 1
     assert sre.get("/overview?range=2h").status_code == 422

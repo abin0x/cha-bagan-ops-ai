@@ -46,8 +46,12 @@ def _float(value, digits=6):
 
 
 def _signed_in(request):
-    roles, services, denied = _identify(request, False)
-    return (None, denied) if denied is not None else (_read_scope(roles, services), None)
+    roles, groups, denied = _identify(request, False)
+    if denied is not None:
+        return None, denied
+    if not roles.intersection({"owner", "sre", "platform"}):
+        return None, _error(request, False, "forbidden", "These operational reads require a service role.", 403)
+    return _read_scope(roles, groups)["services"], None
 
 
 def _invalid(request, message):
@@ -155,6 +159,8 @@ def overview(request):
     if dataset_id:
         try:
             report = box.evaluate_slo(dataset_id).report
+            if scope is not None and report.service not in scope:
+                return _error(request, False, "unknown-dataset", "Unknown dataset.", 404)
         except UnknownDataset:
             return _error(request, False, "unknown-dataset", "Unknown dataset.", 404)
         except (TelemetryUnavailable, TimeBasesDiffer) as exc:
@@ -216,8 +222,8 @@ def _alert(name, firing, condition, clear_condition, value, evidence, since=None
             "clear_condition": clear_condition, "transitions": transitions, "value": value, "evidence": evidence}
 
 
-def _page_alert(now):
-    paged = console_reads.paged_incidents()
+def _page_alert(now, services):
+    paged = console_reads.paged_incidents(services=services)
     transitions = []
     for item in reversed(paged):
         value = f"{item['dataset_id']}: {item['text'] or 'page tier firing'}"
@@ -240,7 +246,7 @@ def _page_alert(now):
 @never_cache
 @require_GET
 def platform_health(request):
-    _, denied = _signed_in(request)
+    scope, denied = _signed_in(request)
     if denied is not None:
         return denied
     now = _now()
@@ -318,7 +324,7 @@ def platform_health(request):
     jobs = worker["jobs"]
     ended = jobs["finished"] + jobs["failed"]
     alerts = [
-        _page_alert(now),
+        _page_alert(now, scope),
         _alert("Worker stalled", worker["state"] != "running" and database["status"] == "ok",
                f"no worker heartbeat for more than {stale_after} s while the database answers",
                "a fresh heartbeat arrives", f"last heartbeat {age} s ago" if beat else "no heartbeat",

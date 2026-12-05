@@ -20,7 +20,7 @@ class NotFound(Exception):
     pass
 
 
-AGENT_ACTORS = frozenset({"investigator", "planner", "fault_replay"})
+AGENT_ACTORS = frozenset({"investigator", "investigator_sol", "luna", "sol", "planner", "fault_replay"})
 CONTROLLER_ACTORS = frozenset({"controlled-recovery-worker"})
 # Commands only a named person can give, in the order an incident meets them.
 HUMAN_COMMANDS = ("finding_reviewed", "operator_takeover_changed", "h2_merge_approved",
@@ -324,14 +324,17 @@ def scopes(services=None):
     return sorted(set(rows.values_list("scope", flat=True)))
 
 
-def paged_incidents(limit=10):
+def paged_incidents(limit=10, *, services=None):
     """Incidents whose evidence fired a page tier, newest first, with when each opened and closed.
 
     Over fixtures there is no live indicator to watch; the indicator crossing the page
     threshold is what opened these incidents, and the named closure is what cleared it.
     """
     out = []
-    for row in HandoffIncident.objects.order_by("-created_at"):
+    incidents = HandoffIncident.objects.order_by("-created_at")
+    if services is not None:
+        incidents = incidents.filter(scope__in=services)
+    for row in incidents:
         diagnosis = row.packet.get("diagnosis") if isinstance(row.packet, dict) else None
         alert = (diagnosis or {}).get("alert") or {}
         if alert.get("route") != "page":
