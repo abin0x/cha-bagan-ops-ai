@@ -5,6 +5,7 @@ import { Icon } from "@/components/ui/Icon";
 import { ReadFailure } from "@/components/feedback/StateMessage";
 import { Card, Diff, PageHeader, ui } from "@/components/ui/Page";
 import styles from "@/features/diagnosis/diagnosis.module.css";
+import { AffectedSetCard, budgetLine } from "@/features/slo/AffectedSet";
 import { getBackendDiagnosis } from "@/lib/api/server";
 import { dateTimeDhaka, int } from "@/lib/format";
 import type { BackendDiagnosis, BackendGuardResult, BackendSafety, EvidenceRef, FieldDelta } from "@/lib/api/types";
@@ -126,6 +127,8 @@ function AtAGlance({ d }: { d: BackendDiagnosis }) {
         </p>
         <p className="small muted">
           {int(d.indicator.errors)} of {int(d.indicator.valid)} · burn {d.indicator.burn.text}. {ROUTE_WORDS[d.alert.route] ?? d.alert.text}
+          {d.affected?.affected_routes.length ? ` Affected: ${d.affected.affected_routes.map((r) => r.route).join(", ")}.` : ""}
+          {d.error_budget ? ` ${budgetLine(d.error_budget)}.` : ""}
         </p>
       </div>
       <div className={ui.step}>
@@ -329,6 +332,11 @@ function DiagnosisBody({ d }: { d: BackendDiagnosis }) {
           <span className="xs muted">
             burn {d.indicator.burn.text} · {int(d.indicator.errors)} of {int(d.indicator.valid)} failed
           </span>
+          {d.error_budget ? (
+            <span className="xs muted" data-testid="diag-budget">
+              {budgetLine(d.error_budget)}
+            </span>
+          ) : null}
         </section>
         <section className={styles.panel}>
           <span className={styles.label}>Decision time</span>
@@ -336,6 +344,8 @@ function DiagnosisBody({ d }: { d: BackendDiagnosis }) {
           <span className="xs muted mono">{d.dataset_id}</span>
         </section>
       </div>
+
+      {d.affected ? <AffectedSetCard a={d.affected} testId="diag-affected" /> : null}
 
       <Card title="Retry amplification" subtitle="How much retries multiplied the load." testId="diag-amplification">
         <div className={ui.grid3}>

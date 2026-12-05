@@ -811,6 +811,59 @@ export interface BackendSlo {
   };
   timeline: { start: string; label: string; valid: number; errors: number; excluded: number; error_rate: number | null; error_rate_text: string; burn: BackendBurn }[];
   time_base?: { decision_time: string; platform_time: string; skew_seconds: number };
+  /** R1: added with the error-budget report; optional for older backends. */
+  error_budget?: BackendErrorBudget | null;
+  /** R3: the affected set; optional for older backends. */
+  affected?: BackendAffected | null;
+}
+
+/** The error budget of the policy's window (backend/core/slo/budget.py). */
+export interface BackendErrorBudget {
+  status: "ok" | "no_budget" | string;
+  window: string;
+  allowed_error_rate: number | null;
+  allowed_error_rate_text: string;
+  observed: string;
+  opening_spent: number | null;
+  opening_spent_text: string;
+  spent: number | null;
+  spent_text: string;
+  remaining: number | null;
+  remaining_text: string;
+  exhausted: boolean;
+  allowed_failures: number | null;
+  time_left_seconds: number | null;
+  time_left_text: string;
+  basis_text: string;
+}
+
+export interface BackendAffectedRow {
+  service: string;
+  route?: string;
+  affected: boolean;
+  requests: number;
+  errors: number;
+  error_rate: number | null;
+  error_rate_text: string;
+  excluded: number;
+  excluded_errors: number;
+}
+
+/** The affected set (backend/core/slo/impact.py). */
+export interface BackendAffected {
+  basis: "request_rows" | "series" | string;
+  allowed_error_rate_text: string;
+  rule: string;
+  requests: number;
+  errors: number;
+  error_rate_text: string;
+  users: number | null;
+  users_text: string;
+  affected_services: string[];
+  affected_routes: { service: string; route: string }[];
+  services: (BackendAffectedRow & { affected_routes: string[] })[];
+  routes: (BackendAffectedRow & { route: string })[];
+  notes: string[];
 }
 
 /* ---------------- Django backend: health (backend/entrypoints/api/health.py) ---------------- */
@@ -978,4 +1031,6 @@ export interface BackendDiagnosis {
   amplification: BackendAmplification;
   proposal: BackendProposal | null;
   safety?: BackendSafety | null;
+  error_budget?: BackendErrorBudget | null;
+  affected?: BackendAffected | null;
 }
