@@ -7,7 +7,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from adapters.persistence import automation
+from adapters.persistence import automation, safety_gate
 from adapters.persistence.handoff import (
     CONTROLLED_DATASET, HandoffError, _digest, _incident, _receipt, _record, _result, change_phase,
 )
@@ -15,6 +15,7 @@ from adapters.persistence.models import ControlledRecovery
 from adapters.platform_tracing import span
 from adapters.remediation.local_git import LocalGitRecovery
 from core.ports.remediation import PR_BINDING_FIELDS, RecoveryTargetError
+from config.container import container
 from core.usecases.recovery import verify_recovery
 
 
@@ -70,19 +71,50 @@ def _set_state(incident, state, reason=""):
         incident.save(update_fields=["state"])
 
 
-def release(incident_id, *, actor, role, plan_revision, plan_digest, idempotency_key):
-    """Authorize only opening an isolated pull request for the reviewed patch."""
+def release_holds(incident_id, *, services=None):
+    """The holds that stand in the way of releasing this incident's proposal now, for display."""
+    incident = _incident(incident_id, services)
+    try:
+        return safety_gate.current_holds(incident.dataset_id, incident.packet.get("cutoff"),
+                                         kill_switch=automation.paused(incident))
+    except HandoffError as error:
+        return {"error": error.code, "message": error.message}
+
+
+def _refused(incident_id, actor, role, acknowledged, refusal):
+    """A release the safety chain stopped leaves an audit event and nothing under its key."""
+    with transaction.atomic():
+        incident = _incident(incident_id, lock=True)
+        _record(incident, "controlled_release_refused", actor, {
+            "error": refusal.code, "message": refusal.message, "role": role,
+            "acknowledged_holds": acknowledged or [], **refusal.details,
+        })
+
+
+def release(incident_id, *, actor, role, plan_revision, plan_digest, idempotency_key, acknowledged_holds=None):
+    """Authorize only opening an isolated pull request for the reviewed patch, after the
+    safety chain is evaluated again at this moment."""
     _require_role(role, "platform")
     _require_digest(plan_digest)
     if type(plan_revision) is not int or plan_revision < 1:
         raise HandoffError("invalid-field", 422, "Submit the displayed proposal revision.")
+    acknowledged = safety_gate.parse_acknowledged(acknowledged_holds, container().safety_policy())
+    request = [plan_revision, plan_digest] + ([sorted(acknowledged)] if acknowledged else [])
+    try:
+        return _release(incident_id, actor, role, plan_revision, plan_digest, idempotency_key, acknowledged, request)
+    except safety_gate.SafetyRefusal as refusal:
+        _refused(incident_id, actor, role, acknowledged, refusal)
+        raise
+
+
+def _release(incident_id, actor, role, plan_revision, plan_digest, idempotency_key, acknowledged, request):
     with transaction.atomic():
         incident = _incident(incident_id, lock=True)
-        receipt, created = _receipt(actor, f"release:{incident.pk}", idempotency_key,
-                                    _digest([plan_revision, plan_digest]))
+        receipt, created = _receipt(actor, f"release:{incident.pk}", idempotency_key, _digest(request))
         if not created:
             return _result(receipt, created)
-        if automation.paused(incident, lock=True):
+        paused = automation.paused(incident, lock=True)
+        if paused:
             raise HandoffError("automation-paused", 409, "Resume automation before releasing a new effect.")
         adapter = _target()
         if incident.dataset_id != CONTROLLED_DATASET or incident.scope != "payments-api":
@@ -95,12 +127,19 @@ def release(incident_id, *, actor, role, plan_revision, plan_digest, idempotency
             adapter.validate_patch(incident.proposal["patch"])
         except RecoveryTargetError as error:
             raise HandoffError(error.code, 409, str(error)) from None
-        approved = {"actor": actor, "occurred_at": timezone.now().isoformat()}
+        # Raises before anything is written: the receipt above is rolled back with it.
+        safety = safety_gate.check_release(
+            dataset_id=incident.dataset_id, cutoff=incident.packet.get("cutoff"), patch=incident.proposal["patch"],
+            actor=actor, role=role, acknowledged=acknowledged, kill_switch=paused,
+        )
+        approved = {"actor": actor, "occurred_at": timezone.now().isoformat(), "role": role,
+                    "cleared_holds": safety["cleared_holds"]}
         row = ControlledRecovery.objects.create(incident=incident, plan_revision=plan_revision, plan_digest=plan_digest,
                                                 details={"release": approved}, next_poll_at=timezone.now())
         _set_state(incident, "PREPARING_PR")
         _event(receipt, incident, "controlled_pr_requested", actor, {
             "effect_id": str(row.effect_id), "plan_revision": plan_revision, "plan_digest": plan_digest,
+            "safety": safety,
         })
         return _result(receipt, created)
 

@@ -3,13 +3,34 @@
     <h2>Open a controlled recovery PR</h2>
     <p>Release the displayed proposal revision {{ incident.proposal.finding_revision }} to the worker. Review the actual pull request at H2 before authorizing a merge.</p>
     <p class="muted">Proposal digest <code>{{ incident.proposal_digest }}</code></p>
-    <form method="post" action="{% url 'operator-release' incident_id=incident.id %}">
+    {% with safety=incident.release_safety %}
+    {% if safety.error %}
+      <p role="alert">The safety chain could not be evaluated: <code>{{ safety.error }}</code>. A release will be refused.</p>
+    {% elif safety.outcome == 'refuse' or safety.rollback_target.outcome == 'refuse' %}
+      <p role="alert">The safety chain refuses this action ({{ safety.deciding_guard|default:"rollback target" }}): {{ safety.reason }}</p>
+    {% endif %}
+    <form class="stack" method="post" action="{% url 'operator-release' incident_id=incident.id %}">
       {% csrf_token %}
       <input type="hidden" name="idempotency_key" value="{{ key }}">
       <input type="hidden" name="plan_revision" value="{{ incident.proposal.finding_revision }}">
       <input type="hidden" name="plan_digest" value="{{ incident.proposal_digest }}">
-      <button type="submit">Open recovery PR</button>
+      {% if safety.clearable %}
+        <fieldset>
+          <legend>Active holds. Name each one you accept as the person releasing this action.</legend>
+          {% for hold in safety.clearable %}
+            <div>
+              <input type="checkbox" id="ack-{{ hold.guard }}" name="acknowledged_holds" value="{{ hold.guard }}" required>
+              <label for="ack-{{ hold.guard }}"><code>{{ hold.guard }}</code>: {{ hold.reason }} <span class="muted">(may be cleared by {{ hold.roles|join:", " }})</span></label>
+            </div>
+          {% endfor %}
+        </fieldset>
+      {% endif %}
+      {% for guard in safety.guards %}{% if guard.outcome != 'pass' and guard.cleared_by != 'approval' %}
+        <p class="muted"><code>{{ guard.guard }}</code> {{ guard.outcome }}: {{ guard.reason }}</p>
+      {% endif %}{% endfor %}
+      <div><button type="submit">Open recovery PR</button></div>
     </form>
+    {% endwith %}
   </section>
 {% elif incident.state == 'PROPOSED' and incident.proposal and not incident.controlled_recovery_enabled and operator.can_release %}
   <section class="panel">

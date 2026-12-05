@@ -4,6 +4,7 @@
   <h1>Incident request unsuccessful</h1>
   <section class="panel">
     <p role="alert">{{ message }}</p>
+    {% if reasons %}<ul>{% for reason in reasons %}<li>{{ reason }}</li>{% endfor %}</ul>{% endif %}
     <p class="muted"><code>{{ error }}</code></p>
     <a href="{% url 'operator-index' %}">Return to incidents</a>
   </section>

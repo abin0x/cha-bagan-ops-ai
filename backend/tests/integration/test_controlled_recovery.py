@@ -47,7 +47,8 @@ def release_proposal(sre, platform):
     call_command("run_worker", once=True)
     proposed = platform.get(url).json()
     assert proposed["state"] == "PROPOSED", proposed["jobs"]
-    release = {"plan_revision": proposed["finding_revision"], "plan_digest": proposed["proposal_digest"]}
+    release = {"plan_revision": proposed["finding_revision"], "plan_digest": proposed["proposal_digest"],
+               "acknowledged_holds": [hold["guard"] for hold in proposed["release_safety"]["clearable"]]}
     assert command(sre, url + "/actions", "not-platform", **release).status_code == 403
     response = command(platform, url + "/actions", "release", **release)
     assert response.status_code == 202, response.content
