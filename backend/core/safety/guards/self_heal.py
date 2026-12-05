@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from typing import Optional
 
-from core.safety.model import BY_APPROVAL, HOLD, NOT_ESTABLISHED, PASS, REFUSE, Controller, GuardResult, Subject
+from core.safety.model import (
+    BY_APPROVAL, HOLD, NOT_ESTABLISHED, PASS, REFUSE, Controller, GuardResult, Subject, cleared,
+)
 from core.safety.policy import SafetyPolicy
 
 
@@ -33,10 +35,9 @@ class SelfHeal:
     def check(self, subject: Subject) -> GuardResult:
         if not subject.ownership_declared:
             reason = f"{NOT_ESTABLISHED}: the environment does not say which controller manages {subject.target}"
-            approval = subject.approval_from(self.policy.ownership_cleared_by)
+            approval = subject.acknowledged_by(self.name, self.policy.ownership_cleared_by)
             if approval is not None:
-                return GuardResult(self.name, PASS, f"{reason}; accepted by {approval.principal} ({approval.role})",
-                                   details={"accepted_by": approval.principal})
+                return cleared(self.name, reason, approval)
             return GuardResult(self.name, HOLD, reason, cleared_by=BY_APPROVAL)
 
         owners = [c for c in subject.controllers if c.owns_target]
@@ -59,11 +60,12 @@ class SelfHeal:
         healing = {c.name: self._self_heals(c) for c in owners}
         unreadable = [name for name, value in healing.items() if value is None]
         if unreadable:
-            return GuardResult(
-                self.name, HOLD,
-                f"{NOT_ESTABLISHED}: whether {unreadable[0]} self-heals {subject.target} cannot be read from its declaration",
-                cleared_by=BY_APPROVAL, details={"controller": unreadable[0]},
-            )
+            reason = (f"{NOT_ESTABLISHED}: whether {unreadable[0]} self-heals {subject.target} "
+                      f"cannot be read from its declaration")
+            approval = subject.acknowledged_by(self.name, self.policy.ownership_cleared_by)
+            if approval is not None:
+                return cleared(self.name, reason, approval, details={"controller": unreadable[0]})
+            return GuardResult(self.name, HOLD, reason, cleared_by=BY_APPROVAL, details={"controller": unreadable[0]})
         healers = [c for c in owners if healing[c.name]]
         if healers and direct:
             within = healers[0].declared.get("revert_within_seconds")

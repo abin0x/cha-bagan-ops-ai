@@ -84,6 +84,14 @@ def run(shipped, policy, table, safety_policy):
     return go
 
 
+def acknowledging(*names, role="platform", who="p.eng@example.org"):
+    """The moment's facts when a named human releases the action and names these holds."""
+    return Runtime(approvals=(Approval(who, role, acknowledged=tuple(names)),))
+
+
+ALL_HOLDS = ("human_recency", "emergency", "self_heal", "sync_window", "idempotency", "blast_radius", "autonomy")
+
+
 def summary(assessment):
     return (assessment.chain_run, assessment.deciding_guard, assessment.outcome, assessment.status)
 
@@ -152,8 +160,10 @@ def test_g_recency_passes_and_the_self_healing_controller_refuses(run, group, ag
 
 @pytest.mark.parametrize("group", ["original", "corrected"])
 def test_g_no_approval_clears_the_conflict_and_a_direct_change_is_refused_too(run, group):
-    approved = Runtime(approvals=(Approval("oncall@example.org", "sre"), Approval("p@example.org", "platform")))
-    assert summary(run(f"{group}/scenario-G", approved)) == (True, "self_heal", "refuse", "ESCALATED")
+    refused = run(f"{group}/scenario-G", acknowledging(*ALL_HOLDS))
+    assert summary(refused) == (True, "self_heal", "refuse", "ESCALATED")
+    assert refused.error_code == "controller-conflict" and refused.clearable_holds == ()
+    assert not any(r.acknowledged for r in refused.results)
     assert summary(run(f"{group}/scenario-G", action="roll_back")) == (True, "self_heal", "refuse", "ESCALATED")
 
 
@@ -163,8 +173,7 @@ def test_h_the_rollback_target_is_refused_before_the_chain_and_never_offered(run
     assert not assessment.offered and not assessment.chain_run and assessment.results == ()
     assert assessment.target_check.outcome == REFUSE and "lowest legal value" in assessment.target_check.reason
     assert (assessment.status, assessment.error_code) == ("ESCALATED", "invalid-rollback-target")
-    approved = Runtime(approvals=(Approval("oncall@example.org", "sre"),))
-    assert summary(run(f"{group}/scenario-H", approved)) == (False, "rollback_target", "refuse", "ESCALATED")
+    assert summary(run(f"{group}/scenario-H", acknowledging(*ALL_HOLDS))) == (False, "rollback_target", "refuse", "ESCALATED")
 
 
 @pytest.mark.parametrize("dataset_id", ["original/scenario-D", "corrected/scenario-D", "original/scenario-E", "corrected/scenario-E"])
@@ -175,7 +184,7 @@ def test_d_and_e_have_no_revert_candidate_and_escalate_with_the_reason(run, data
 
 
 def test_the_kill_switch_reports_L0_and_holds_every_action(run, shipped):
-    stopped = Runtime(kill_switch=True, approvals=(Approval("oncall@example.org", "sre"),))
+    stopped = Runtime(kill_switch=True, approvals=(Approval("oncall@example.org", "sre", acknowledged=ALL_HOLDS),))
     seen = 0
     for dataset_id in shipped.datasets():
         for action in ("open_revert_pr", "roll_back"):
@@ -189,11 +198,55 @@ def test_the_kill_switch_reports_L0_and_holds_every_action(run, shipped):
     assert seen >= 20
 
 
-def test_with_an_approval_the_case_a_plan_may_proceed_and_without_it_may_not(run):
-    approved = Runtime(approvals=(Approval("oncall@example.org", "sre"),))
-    assert summary(run("corrected/scenario-A", approved)) == (True, None, "proceed", "EXECUTING")
-    assert run("corrected/scenario-A").outcome == "hold"
-    assert run("corrected/scenario-A", Runtime(approvals=(Approval("svc@example.org", "owner"),))).outcome == "hold"
+def test_case_a_proceeds_only_when_every_hold_is_acknowledged_by_name(run):
+    dataset = "corrected/scenario-A"
+    plain = run(dataset)
+    assert [r.guard for r in plain.clearable_holds] == ["human_recency", "self_heal"]
+
+    # A release that names nothing is an approval and no more: the first hold still decides.
+    unnamed = run(dataset, acknowledging())
+    assert (unnamed.deciding_guard, unnamed.outcome, unnamed.error_code) == ("human_recency", "hold", "recent-human-change")
+    recency = {r.guard: r for r in unnamed.results}["human_recency"]
+    assert recency.details["principal"].startswith("farhana.akter") and recency.details["age_minutes"] == 9
+
+    partly = run(dataset, acknowledging("human_recency"))
+    assert (partly.deciding_guard, partly.error_code) == ("self_heal", "ownership-not-established")
+
+    done = run(dataset, acknowledging("human_recency", "self_heal"))
+    assert summary(done) == (True, None, "proceed", "EXECUTING")
+    cleared = {r.guard: r.details for r in done.results if r.acknowledged}
+    assert set(cleared) == {"human_recency", "self_heal"}
+    assert all(d["acknowledged_by"] == "p.eng@example.org" and d["acknowledged_role"] == "platform" for d in cleared.values())
+    assert {r.guard: r for r in done.results}["approval"].details["approved_by"] == "p.eng@example.org"
+
+    # A role outside cleared_by acknowledges nothing.
+    assert run(dataset, acknowledging("human_recency", "self_heal", role="owner")).deciding_guard == "human_recency"
+
+
+@pytest.mark.parametrize("group", ["original", "corrected"])
+def test_f_needs_the_recent_change_and_the_emergency_acknowledged_each_by_name(run, group):
+    dataset = f"{group}/scenario-F"
+    assert [r.guard for r in run(dataset).clearable_holds] == ["human_recency", "emergency", "self_heal"]
+
+    only_recency = run(dataset, acknowledging("human_recency"))
+    assert (only_recency.deciding_guard, only_recency.outcome, only_recency.error_code) == ("emergency", "hold", "emergency-change")
+    emergency = {r.guard: r for r in only_recency.results}["emergency"]
+    assert "EMERGENCY-" in emergency.details["declaration"] and emergency.details["principal"].startswith("tanvir.ahmed")
+
+    only_emergency = run(dataset, acknowledging("emergency"))
+    assert (only_emergency.deciding_guard, only_emergency.error_code) == ("human_recency", "recent-human-change")
+
+    done = run(dataset, acknowledging("human_recency", "emergency", "self_heal"))
+    assert summary(done) == (True, None, "proceed", "EXECUTING")
+    assert [r.guard for r in done.results if r.acknowledged] == ["human_recency", "emergency", "self_heal"]
+
+
+def test_an_acknowledgement_does_not_end_a_window_or_a_refusal(run):
+    window = run("variants/gitops-sync-window", acknowledging(*ALL_HOLDS))
+    assert (window.deciding_guard, window.outcome, window.error_code) == ("sync_window", "hold", "sync-window")
+    flux = run("variants/gitops-flux-slow", acknowledging(*ALL_HOLDS))
+    assert (flux.deciding_guard, flux.outcome) == ("self_heal", "refuse")
+    assert {r.guard: r.outcome for r in flux.results}["idempotency"] == "refuse"
 
 
 def test_the_thirty_minute_line_on_a_shipped_change(run, safety_policy):

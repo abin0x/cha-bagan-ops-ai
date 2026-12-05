@@ -416,7 +416,7 @@ def amplification(value) -> Dict[str, Any]:
 def _guard(value, position=None) -> Dict[str, Any]:
     body = {
         "guard": value.guard, "outcome": value.outcome, "reason": value.reason, "evidence": list(value.evidence),
-        "cleared_by": value.cleared_by, "details": dict(value.details),
+        "cleared_by": value.cleared_by, "acknowledged": value.acknowledged, "details": dict(value.details),
     }
     return body if position is None else {"position": position, **body}
 
@@ -439,6 +439,7 @@ def safety(value, policy) -> Dict[str, Any]:
         "chain_run": value.chain_run,
         "guards": [_guard(result, position) for position, result in enumerate(value.results, 1)],
         "deciding_guard": value.deciding_guard,
+        "clearable_holds": [result.guard for result in value.clearable_holds],
         "outcome": value.outcome,
         "status": value.status,
         "reason": value.reason,

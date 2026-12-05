@@ -49,8 +49,9 @@ def argocd(self_heal=True, owns=True, **more) -> Controller:
     return Controller("argocd", {"name": "argocd", "app": "infra-mesh", "path": "infra/mesh", "self_heal": self_heal, **more}, owns)
 
 
-def approval(role="sre", who="oncall@example.org", principal_class="human") -> Approval:
-    return Approval(who, role, principal_class)
+def approval(role="sre", who="oncall@example.org", principal_class="human", names=()) -> Approval:
+    """An approval; `names` are the holds the approver acknowledged by name."""
+    return Approval(who, role, principal_class, acknowledged=tuple(names))
 
 
 def subject(**overrides) -> Subject:
