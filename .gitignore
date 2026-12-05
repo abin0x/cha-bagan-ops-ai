@@ -5,6 +5,7 @@ docs/phase0-audit.md
 .venv/
 __pycache__/
 *.pyc
+.pytest_cache/
 node_modules/
 dist/
 var/

@@ -76,10 +76,22 @@ def shipped():
     return FixtureCatalog([Part1Fixtures(FIXTURES), Part2Fixtures(FIXTURES)])
 
 
+@pytest.fixture(scope="module")
+def snapshots():
+    """One diagnosis per shipped dataset for the module: the moment's facts and the action
+    change what the chain answers, never what the diagnosis found."""
+    return {}
+
+
 @pytest.fixture
-def run(shipped, policy, table, safety_policy):
+def run(shipped, policy, table, safety_policy, snapshots):
     def go(dataset_id, runtime=Runtime(), action=None, using=None):
-        return decide(shipped, policy, table, using or safety_policy, dataset_id, runtime, action)
+        if dataset_id not in snapshots:
+            clock = FixtureClock(shipped.describe(dataset_id).decision_time)
+            snapshots[dataset_id] = diagnosis_snapshot(shipped, shipped, shipped, shipped, clock, policy, table,
+                                                       dataset_id, SKEW)
+        bundle, result = snapshots[dataset_id]
+        return assess(bundle, result, using or safety_policy, table, runtime, action)
 
     return go
 

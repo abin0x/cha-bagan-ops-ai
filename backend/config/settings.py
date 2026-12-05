@@ -59,6 +59,9 @@ DATABASES = {
         "PASSWORD": required("DB_PASSWORD"),
         "CONN_MAX_AGE": 0,
         "OPTIONS": {"connect_timeout": 3},
+        # One test database per checkout, so two checkouts can run the suite at the same time.
+        # Unset: Django's default, "test_" + DB_NAME.
+        "TEST": {"NAME": os.environ.get("DB_TEST_NAME") or None},
     }
 }
 

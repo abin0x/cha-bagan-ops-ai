@@ -229,12 +229,24 @@ The quick subset leaves out the tests that need PostgreSQL and the one that rege
 .venv/Scripts/python -m pytest -q tests/architecture tests/unit tests/contract tests/replay -m "not slow"
 ```
 
+Faster runs:
+
+- `-n 4` spreads the tests over four processes (pytest-xdist); each gets its own test database (`..._gw0` to `..._gw3`).
+- `DB_TEST_NAME=test_<name>` gives a checkout its own test database, so two checkouts can run the suite at the same time.
+- `--lf` runs only the tests that failed last time; `--ff` runs them first and then the rest.
+- The test run uses a fast password hash and `synchronous_commit=off` on its own connections (`backend/tests/conftest.py`); the application keeps its defaults.
+
+```bash
+DB_TEST_NAME=test_chabagan_main .venv/Scripts/python -m pytest -q -n 4
+```
+
 Results of a run on 5 December 2026 at commit `08c912c`:
 
 | Run | Passed | Skipped | Expected failure | Time |
 |---|---|---|---|---|
 | Full suite | 1,844 | 2 | 1 | 7.5 to 12 minutes |
 | Quick subset | 1,671 (3 deselected) | 0 | 1 | about 3.5 minutes |
+| Full suite with `-n 4`, after the agent loop (5 December, 08:45) | 2,007 | 2 | 1 | 4 minutes 45 seconds |
 
 The two skipped tests call the hosted model and cost money. They run only with `RUN_LIVE_OPENAI=1` (`python -m pytest -q -m live_openai`). The expected failure records an open defect: when a configuration file is rejected, the reason can repeat the offending value (`backend/tests/unit/test_config_store.py`).
 

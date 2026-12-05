@@ -21,17 +21,22 @@ def with_directory(monkeypatch, *entries):
     monkeypatch.setattr(Part2Fixtures, "services", lambda self, dataset_id: list(entries))
 
 
-def test_every_dataset_without_a_service_directory_states_the_gap_and_leaves_no_blank_owner():
-    datasets = Part2Fixtures(FIXTURES).datasets()
-    assert len(datasets) >= 19
-    for dataset_id in datasets:
-        packet = build_packet(dataset_id)
-        finding = packet["rules_finding"]
-        assert packet["directory"] == []
-        assert finding["owner"] is None, dataset_id
-        assert len(owner_gaps(packet)) == 1 and "no service directory" in owner_gaps(packet)[0], dataset_id
-        assert validate_rules_finding(finding, packet) == finding
-        assert packet == json.loads(json.dumps(packet))
+PART_TWO_DATASETS = Part2Fixtures(FIXTURES).datasets()
+
+
+def test_every_part_two_dataset_is_listed():
+    assert len(PART_TWO_DATASETS) >= 19
+
+
+@pytest.mark.parametrize("dataset_id", PART_TWO_DATASETS)
+def test_every_dataset_without_a_service_directory_states_the_gap_and_leaves_no_blank_owner(dataset_id):
+    packet = build_packet(dataset_id)
+    finding = packet["rules_finding"]
+    assert packet["directory"] == []
+    assert finding["owner"] is None, dataset_id
+    assert len(owner_gaps(packet)) == 1 and "no service directory" in owner_gaps(packet)[0], dataset_id
+    assert validate_rules_finding(finding, packet) == finding
+    assert packet == json.loads(json.dumps(packet))
 
 
 def test_the_owner_is_the_directory_owner_of_the_failing_scope(monkeypatch):

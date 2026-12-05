@@ -8,6 +8,17 @@ FIXTURES = ROOT / "fixtures"
 BST = timezone(timedelta(hours=6))
 
 
+def pytest_configure(config):
+    """Test accounts need no strong password hash: the default costs over a second per
+    sign-in, and the integration tests sign in dozens of operators."""
+    from django.conf import settings
+
+    settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+    # The test database is thrown away after the run: a commit need not wait for the disk.
+    options = settings.DATABASES["default"].setdefault("OPTIONS", {})
+    options["options"] = f"{options.get('options', '')} -c synchronous_commit=off".strip()
+
+
 @pytest.fixture(scope="session")
 def fixtures():
     from adapters.fixtures.part1 import Part1Fixtures
