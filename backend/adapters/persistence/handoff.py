@@ -144,6 +144,8 @@ def list_incidents(*, services=None):
 
 
 def detail(incident_id, *, services=None):
+    from adapters.persistence import guarded      # imports this module's use cases
+
     # Read projection, jobs and timeline from one consistent version on both replicas.
     with transaction.atomic():
         incident = _incident(incident_id, services, lock=True)
@@ -167,6 +169,8 @@ def detail(incident_id, *, services=None):
                 **recovery.details, "status": incident.state, "plan_revision": recovery.plan_revision,
                 "plan_digest": recovery.plan_digest, "effect_id": str(recovery.effect_id),
             } if recovery else None,
+            "autonomy": guarded.autonomy_view(incident),
+            "route_actions": guarded.route_action_entries(incident),
             "usage": incident.usage,
             "jobs": list(incident.jobs.order_by("id").values(
                 "id", "task", "input_revision", "priority", "status", "attempts", "error_code"

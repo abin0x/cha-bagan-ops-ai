@@ -21,6 +21,7 @@ The statement names ten incident statuses. They and the allowed transitions betw
 | `AWAITING_H3` | `VERIFYING` | A verified recovery is on record and waits for a named acknowledgment and closure. |
 | `CLOSED` | `RESOLVED` | Closed by the on-call SRE after the verified hold. |
 | `RECOVERY_HELD` | `ESCALATED` | The recovery stopped on an error that only a person can clear. |
+| `APPROVAL_TIMED_OUT` | `ESCALATED` | The plan waited for its release longer than the policy's approval timeout (`approval_timeout` in `safety.yaml`). Nothing was approved by waiting. |
 | `NO_INCIDENT` | none | See below. |
 
 ### States without an honest counterpart
@@ -54,6 +55,7 @@ Every move the flow makes is declared with the triggers it stands for. A move wi
 | `PROPOSED` | `NEEDS_REVIEW` | `reject` |
 | `PROPOSED` | `PLANNING` | `reject`, `supply_review`, `attribute_cause`, `start_planning` |
 | `PROPOSED` | `PREPARING_PR` | `approve` |
+| `PROPOSED` | `APPROVAL_TIMED_OUT` | `approval_timed_out`, with the reason; made by the worker's approval-timeout sweep |
 | `PREPARING_PR`, `AWAITING_CI` | `AWAITING_H2` | `request_approval` |
 | `AWAITING_H2` | `AWAITING_CI` | `approve` |
 | `AWAITING_CI` | `AWAITING_APPLY` | none |
@@ -70,7 +72,7 @@ Three rows were added to the table for moves the flow really makes:
 - `EXECUTING --request_approval--> AWAITING_APPROVAL`: a step of an execution can need its own approval. Opening the pull request and merging it are two decisions.
 - `VERIFYING --withdraw_recovery--> VERIFYING`: a recorded recovery can stop holding under re-measurement. The row clears the record, so closure is refused again until a new recovery is recorded.
 
-Triggers the flow does not use yet: `start_execution`, `plan_no_action`, `approval_timed_out`, `verification_failed`, `resume`, `reopen`.
+Triggers the flow does not use yet: `start_execution`, `plan_no_action`, `verification_failed`, `resume`, `reopen`.
 
 ## One function, one answer
 

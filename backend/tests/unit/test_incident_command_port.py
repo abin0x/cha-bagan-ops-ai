@@ -16,7 +16,8 @@ from entrypoints.api import handoff as views
 INCIDENT_ID = UUID("a14ccd99-426d-4a3b-801e-0613275e62d4")
 DIGEST = "d" * 64
 COMMANDS = ["start_investigation", "confirm_attribution", "execute_action", "decide_approval",
-            "record_verification", "close_incident"]
+            "record_verification", "close_incident", "request_route_action"]
+ROUTE = "route/some-service /some/path"
 H2 = {"decision": "approve", "stage": "merge", "pr_id": "recovery-change", "repository": "controlled-git/payments",
       "target": "ledger-service", "plan_revision": 2, "base_sha": "a" * 40, "head_sha": "b" * 40, "diff_digest": DIGEST}
 ROUTES = [
@@ -38,6 +39,13 @@ ROUTES = [
     (f"/{INCIDENT_ID}/closure", {"verification_digest": DIGEST, "rationale": "held"}, "sre", "close_incident",
      (INCIDENT_ID, "named-operator", {"role": "sre", "idempotency_key": "key-1", "verification_digest": DIGEST,
                                       "rationale": "held"})),
+    (f"/{INCIDENT_ID}/route-actions", {"route": ROUTE, "dry_run": False}, "platform", "request_route_action",
+     (INCIDENT_ID, "named-operator", {"role": "platform", "idempotency_key": "key-1", "route": ROUTE,
+                                      "dry_run": False, "approve": False})),
+    (f"/{INCIDENT_ID}/route-actions", {"route": ROUTE, "dry_run": False, "approve": True, "plan_key": "plan-1",
+                                       "acknowledged_holds": ["self_heal"]}, "sre", "request_route_action",
+     (INCIDENT_ID, "named-operator", {"role": "sre", "idempotency_key": "key-1", "route": ROUTE, "dry_run": False,
+                                      "approve": True, "plan_key": "plan-1", "acknowledged_holds": ["self_heal"]})),
 ]
 
 
@@ -60,6 +68,7 @@ def test_the_adapter_implements_every_method_of_the_port_with_the_same_parameter
     ("start_investigation", ("handoff", "start")), ("confirm_attribution", ("handoff", "review")),
     ("execute_action", ("recovery", "release")), ("decide_approval", ("recovery", "approve_merge")),
     ("record_verification", ("recovery", "acknowledge")), ("close_incident", ("recovery", "close")),
+    ("request_route_action", ("guarded", "request_route_action")),
 ])
 def test_each_command_is_one_call_to_the_use_case_that_already_exists(name, use_case, monkeypatch):
     module, function = use_case

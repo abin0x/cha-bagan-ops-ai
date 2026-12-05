@@ -198,6 +198,7 @@
   {% agent_trajectory incident.id %}
 
   {% include "operator_recovery.html" with recovery=incident.recovery operator=incident.operator %}
+  {% include "operator_guarded.html" %}
 
   <section class="panel">
     <h2>Evidence at the cutoff</h2>

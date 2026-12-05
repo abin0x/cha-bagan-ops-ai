@@ -36,5 +36,10 @@ class IncidentCommand(Protocol):
     def close_incident(self, incident_id: str, actor: str, closure: Mapping[str, Any]) -> Mapping[str, Any]:
         ...
 
+    def request_route_action(self, incident_id: str, actor: str, request: Mapping[str, Any]) -> Mapping[str, Any]:
+        """Ask for one action on one affected route, see it as a dry run, or approve the held
+        request by its plan key. The safety chain decides at that moment."""
+        ...
+
     def history(self, entity_id: str) -> Sequence[StoredEvent]:
         ...

@@ -38,6 +38,7 @@ PHASES: Mapping[str, Optional[Status]] = {
     "AWAITING_H3": S.VERIFYING,            # a verified recovery waits for a named closure
     "CLOSED": S.RESOLVED,
     "RECOVERY_HELD": S.ESCALATED,          # the recovery stopped on an error only a person can clear
+    "APPROVAL_TIMED_OUT": S.ESCALATED,     # a plan waited for its release longer than the policy allows
     "NO_INCIDENT": None,
 }
 OUTSIDE = frozenset(phase for phase, status in PHASES.items() if status is None)
@@ -82,6 +83,7 @@ MOVES: Dict[Tuple[Optional[str], str], Tuple[Trigger, ...]] = {
 
     # release, pull request, merge, application, verification, closure
     ("PROPOSED", "PREPARING_PR"): (T.APPROVE,),
+    ("PROPOSED", "APPROVAL_TIMED_OUT"): (T.APPROVAL_TIMED_OUT,),   # nothing is approved by waiting
     ("PREPARING_PR", "AWAITING_H2"): (T.REQUEST_APPROVAL,),
     ("AWAITING_H2", "AWAITING_CI"): (T.APPROVE,),
     ("AWAITING_CI", "AWAITING_H2"): (T.REQUEST_APPROVAL,),

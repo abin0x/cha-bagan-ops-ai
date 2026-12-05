@@ -222,6 +222,9 @@ def incident(request, incident_id, html=False):
             and data.get("proposal")):
         # Evaluated now, for this page; the release command evaluates the chain again.
         data["release_safety"] = recovery.release_holds(incident_id, services=_read_scope(roles, services))
+    if roles & {"sre", "platform"}:     # evaluated for this page; the command evaluates the chain again
+        from adapters.persistence import guarded
+        data["route_options"] = guarded.route_options(incident_id)
     if html:
         finding = {k: v for k, v in (data.get("finding") or {}).items() if k != "provider"}
         return render(request, "operator_incident.html", {

@@ -14,7 +14,7 @@ from core.lifecycle.phases import HOLDS, MOVES, OUTSIDE, PHASES, PhaseMoveRefuse
 BACKEND = Path(__file__).resolve().parents[2]
 ROWS = {(row.source, row.trigger, row.target) for row in TRANSITIONS}
 T0 = datetime(2026, 12, 3, 2, 5, tzinfo=timezone(timedelta(hours=6)))
-FLOW_FILES = [BACKEND / "adapters" / "persistence" / name for name in ("handoff.py", "recovery.py")]
+FLOW_FILES = [BACKEND / "adapters" / "persistence" / name for name in ("handoff.py", "recovery.py", "guarded.py")]
 STATE_CHANGE = "change_phase"
 
 
@@ -38,7 +38,7 @@ def test_the_phases_of_execution_approval_and_verification_are_the_ones_document
     assert by_status[Status.AWAITING_APPROVAL] == {"PROPOSED", "AWAITING_H2"}
     assert by_status[Status.VERIFYING] == {"VERIFYING", "AWAITING_H3"}
     assert by_status[Status.RESOLVED] == {"CLOSED"}
-    assert by_status[Status.ESCALATED] == {"RECOVERY_HELD"}
+    assert by_status[Status.ESCALATED] == {"RECOVERY_HELD", "APPROVAL_TIMED_OUT"}
     assert Status.DETECTED not in by_status, "the flow passes through DETECTED inside its first event"
 
 
@@ -132,8 +132,17 @@ def test_closing_from_a_phase_without_a_verified_recovery_is_its_own_refusal(mon
     assert decide("AWAITING_H3", "CLOSED").status is Status.RESOLVED
 
 
+def test_a_plan_that_waits_too_long_for_its_release_escalates_and_is_never_approved():
+    move = decide("PROPOSED", "APPROVAL_TIMED_OUT")
+    assert [step.trigger for step in move.steps] == [Trigger.APPROVAL_TIMED_OUT]
+    assert move.status is Status.ESCALATED
+    assert not any(target == "PREPARING_PR" for source, target in MOVES if source == "APPROVAL_TIMED_OUT")
+    assert not any(source == "APPROVAL_TIMED_OUT" for source, _ in MOVES), "nothing resumes it on its own"
+
+
 def test_a_move_into_escalated_says_it_needs_a_reason():
     assert decide("AWAITING_CI", "RECOVERY_HELD").needs_reason
+    assert decide("PROPOSED", "APPROVAL_TIMED_OUT").needs_reason
     assert not decide("PROPOSED", "PREPARING_PR").needs_reason
 
 

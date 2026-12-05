@@ -1,7 +1,7 @@
 from django.contrib.auth.views import LoginView, LogoutView
 from django.urls import path
 
-from entrypoints.api import automation, handoff, trajectory
+from entrypoints.api import automation, guarded, handoff, trajectory
 
 
 urlpatterns = [
@@ -17,6 +17,8 @@ urlpatterns = [
     path("incidents/<uuid:incident_id>/approvals", handoff.approvals),
     path("incidents/<uuid:incident_id>/verification", handoff.verification),
     path("incidents/<uuid:incident_id>/closure", handoff.closure),
+    path("incidents/<uuid:incident_id>/autonomy", guarded.autonomy),
+    path("incidents/<uuid:incident_id>/route-actions", guarded.route_actions),
     path("operator/login", LoginView.as_view(template_name="operator_login.html"), name="operator-login"),
     path("operator/logout", LogoutView.as_view(), name="operator-logout"),
     path("operator", handoff.incidents, {"html": True}, name="operator-index"),
@@ -28,4 +30,7 @@ urlpatterns = [
     path("operator/<uuid:incident_id>/approvals", handoff.approvals, {"html": True}, name="operator-approve-merge"),
     path("operator/<uuid:incident_id>/verification", handoff.verification, {"html": True}, name="operator-verify"),
     path("operator/<uuid:incident_id>/closure", handoff.closure, {"html": True}, name="operator-close"),
+    path("operator/<uuid:incident_id>/autonomy", guarded.autonomy, {"html": True}, name="operator-autonomy"),
+    path("operator/<uuid:incident_id>/route-actions", guarded.route_actions, {"html": True},
+         name="operator-route-actions"),
 ]

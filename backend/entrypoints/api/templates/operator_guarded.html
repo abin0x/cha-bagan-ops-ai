@@ -1,0 +1,102 @@
+{% with autonomy=incident.autonomy %}
+{% if autonomy %}
+  <section class="panel" aria-label="Autonomy level">
+    <h2>Autonomy level</h2>
+    <dl class="metrics">
+      <div><dt>In force</dt><dd>{{ autonomy.effective|default:"unknown" }}</dd></div>
+      <div><dt>Set on this incident</dt><dd>{{ autonomy.level|default:"not set" }}</dd></div>
+      <div><dt>Policy level</dt><dd>{{ autonomy.default|default:"unknown" }}</dd></div>
+      <div><dt>Comes from</dt><dd>{{ autonomy.source|default:"unknown" }}</dd></div>
+      <div><dt>Kill switch or takeover</dt><dd>{{ autonomy.kill_switch|yesno:"on,off" }}</dd></div>
+    </dl>
+    <p class="muted">L0 observe only. L1 act through a pull request a person approves. L2 act on the cluster after a named person approves the exact action. L3 run idempotent, reversible, allowlisted actions, then report. The kill switch puts every incident at L0.</p>
+    {% if 'sre' in incident.operator.roles %}
+      <form class="stack" method="post" action="{% url 'operator-autonomy' incident_id=incident.id %}">
+        {% csrf_token %}
+        <input type="hidden" name="version" value="{{ autonomy.version }}">
+        <label for="autonomy-level">Level for this incident</label>
+        <select id="autonomy-level" name="level">
+          {% for level in autonomy.levels %}<option value="{{ level }}"{% if level == autonomy.level|default:autonomy.default %} selected{% endif %}>{{ level }}</option>{% endfor %}
+        </select>
+        <label for="autonomy-rationale">Rationale</label>
+        <textarea id="autonomy-rationale" name="rationale" rows="2" required maxlength="2000"></textarea>
+        <div><button type="submit">Set level</button></div>
+      </form>
+    {% endif %}
+  </section>
+{% endif %}
+{% endwith %}
+
+{% if incident.route_options or incident.route_actions %}
+  <section class="panel" aria-label="Simulated route actions">
+    <h2>Circuit-break one route (simulated)</h2>
+    <p class="muted">Simulated: these actions change a simulated cluster record only. No real route is changed.</p>
+    {% with options=incident.route_options %}
+    {% if options.error %}
+      <p>No route action can be requested now: <code>{{ options.error }}</code>. {{ options.message }}</p>
+    {% elif options %}
+      {% for option in options.routes %}
+        <form class="stack" method="post" action="{% url 'operator-route-actions' incident_id=incident.id %}">
+          {% csrf_token %}
+          <input type="hidden" name="idempotency_key" value="{{ key }}-route-{{ forloop.counter }}">
+          <input type="hidden" name="route" value="{{ option.target }}">
+          <p><code>{{ option.target }}</code> · {{ option.errors }} failed of {{ option.requests }} requests</p>
+          {% if option.clearable_holds %}
+            <fieldset>
+              <legend>Holds you accept by name as the person asking</legend>
+              {% for hold in option.clearable_holds %}
+                <div>
+                  <input type="checkbox" id="route-{{ forloop.parentloop.counter }}-{{ hold }}" name="acknowledged_holds" value="{{ hold }}">
+                  <label for="route-{{ forloop.parentloop.counter }}-{{ hold }}"><code>{{ hold }}</code></label>
+                </div>
+              {% endfor %}
+            </fieldset>
+          {% endif %}
+          <div class="row">
+            <button class="secondary" type="submit" name="dry_run" value="true">Dry run (simulated)</button>
+            <button type="submit" name="dry_run" value="false">Request circuit-break (simulated)</button>
+          </div>
+        </form>
+      {% empty %}
+        <p>The diagnosis names no affected route.</p>
+      {% endfor %}
+    {% endif %}
+
+    {% if incident.route_actions %}
+      <h3>Requested route actions (simulated)</h3>
+      {% for action in incident.route_actions %}
+        <div class="panel">
+          <p><code>{{ action.action }}</code> on <code>{{ action.target }}</code> · <strong>{{ action.status }}</strong> · simulated</p>
+          <p class="muted">Requested by {{ action.requested_by }} ({{ action.requested_role }}) at <time>{{ action.requested_at }}</time>{% if action.approved_by %} · approved by {{ action.approved_by }} ({{ action.approved_role }}){% endif %} · plan <code>{{ action.plan_key }}</code></p>
+          {% if action.status == 'held' %}
+            <p>Held by <code>{{ action.deciding_guard }}</code>: {{ action.reason }}</p>
+            <ul>{% for hold in action.holds %}<li><code>{{ hold.guard }}</code> {{ hold.outcome }}{% if hold.cleared_by %} (ended by {{ hold.cleared_by }}){% endif %}: {{ hold.reason }}</li>{% endfor %}</ul>
+            {% if options and not options.error %}
+              <form class="stack" method="post" action="{% url 'operator-route-actions' incident_id=incident.id %}">
+                {% csrf_token %}
+                <input type="hidden" name="idempotency_key" value="{{ key }}-approve-{{ forloop.counter }}">
+                <input type="hidden" name="route" value="{{ action.target }}">
+                <input type="hidden" name="dry_run" value="false">
+                <input type="hidden" name="approve" value="true">
+                <input type="hidden" name="plan_key" value="{{ action.plan_key }}">
+                {% for hold in action.clearable_holds %}
+                  <div>
+                    <input type="checkbox" id="approve-{{ forloop.parentloop.counter }}-{{ hold }}" name="acknowledged_holds" value="{{ hold }}">
+                    <label for="approve-{{ forloop.parentloop.counter }}-{{ hold }}"><code>{{ hold }}</code></label>
+                  </div>
+                {% endfor %}
+                <div><button type="submit">Approve this exact action (simulated)</button></div>
+              </form>
+            {% endif %}
+          {% elif action.status == 'executed' %}
+            <p>{{ action.result.detail }}</p>
+          {% elif action.status == 'escalated' %}
+            <p>The approval request timed out at <time>{{ action.escalated_at }}</time> and was escalated. It never runs.</p>
+          {% endif %}
+          {% if action.preview %}<p class="muted">Preview: circuit breaker {{ action.preview.before.circuit_breaker }} to {{ action.preview.after.circuit_breaker }} (simulated)</p>{% endif %}
+        </div>
+      {% endfor %}
+    {% endif %}
+    {% endwith %}
+  </section>
+{% endif %}

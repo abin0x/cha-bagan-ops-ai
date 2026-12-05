@@ -4,7 +4,7 @@ Each method hands its arguments to the function that already does the work in on
 database transaction. Nothing is decided here: the checks, the lifecycle move and the
 receipt stay where the transaction is.
 """
-from adapters.persistence import handoff, recovery
+from adapters.persistence import guarded, handoff, recovery
 from adapters.persistence.event_store import PostgresAuditStore
 
 
@@ -26,6 +26,9 @@ class DjangoIncidentCommand:
 
     def close_incident(self, incident_id, actor, closure):
         return recovery.close(incident_id, actor=actor, **closure)
+
+    def request_route_action(self, incident_id, actor, request):
+        return guarded.request_route_action(incident_id, actor=actor, **request)
 
     def history(self, entity_id):
         return PostgresAuditStore().load(str(entity_id))
