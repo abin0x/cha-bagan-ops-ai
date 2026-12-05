@@ -64,6 +64,8 @@ class HandoffIncident(models.Model):
     usage = models.JSONField(default=dict)
     automation_paused = models.BooleanField(default=False)
     control_version = models.PositiveIntegerField(default=0)
+    autonomy_level = models.CharField(max_length=2, null=True, blank=True)   # None: the policy's level
+    autonomy_version = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
 
@@ -114,3 +116,32 @@ class HandoffReceipt(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["actor", "route", "key"], name="handoff_receipt_unique")
         ]
+
+
+class GuardedAction(models.Model):
+    """An action on one object, decided by the safety chain each time it is looked at.
+    Held until a named human approves exactly it or the incident's level allows it; an
+    approval request older than the policy's limit escalates and never runs."""
+
+    incident = models.ForeignKey(HandoffIncident, on_delete=models.CASCADE, related_name="guarded_actions")
+    effect_key = models.CharField(max_length=64, unique=True)   # the incident, the action and its arguments
+    action = models.CharField(max_length=64)
+    target = models.CharField(max_length=300)
+    arguments = models.JSONField(default=dict)
+    status = models.CharField(max_length=16)                    # held | executed | escalated
+    requested_by = models.CharField(max_length=200)
+    requested_role = models.CharField(max_length=16)
+    requested_at = models.DateTimeField()
+    acknowledged = models.JSONField(default=list)               # holds the requester named
+    approved_by = models.CharField(max_length=200, blank=True)
+    approved_role = models.CharField(max_length=16, blank=True)
+    details = models.JSONField(default=dict)                    # dry run, the chain's answer, the result
+
+
+class SimulatedRoute(models.Model):
+    """The simulated cluster: the state of each route the simulated adapter was asked to
+    change, and the result kept under each idempotency key it applied."""
+
+    target = models.CharField(max_length=300, primary_key=True)
+    state = models.JSONField(default=dict)
+    applied = models.JSONField(default=dict)

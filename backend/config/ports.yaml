@@ -26,3 +26,9 @@ reasoning:
 
 audit_store:
   adapter: postgres        # postgres | memory
+
+remediation:
+  # simulated: no cluster. Keeps the state of each route it was asked to change, applies
+  #            each idempotency key once, supports dry-run and undo. Every result it
+  #            returns is labelled "simulated".
+  adapter: simulated

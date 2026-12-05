@@ -16,6 +16,7 @@ CHOICES = {
     "metrics_query": {"fixture", "live"},
     "reasoning": {"rules", "fault"},
     "audit_store": {"postgres", "memory"},
+    "remediation": {"simulated"},
 }
 
 
@@ -36,6 +37,7 @@ class PortsConfig:
     faults_file: str = "fixtures/agentic/llm-faults.json"
     allowed_actions: tuple = ("open_revert_pr", "apply_simulated_action", "escalate")
     live: LiveConfig | None = None
+    remediation_adapter: str = "simulated"
 
 
 def _live_config(metrics: Mapping[str, Any]) -> LiveConfig:
@@ -65,7 +67,7 @@ def parse_ports(data: Mapping[str, Any]) -> PortsConfig:
     if unknown:
         raise ConfigError(f"unknown port(s) in configuration: {sorted(unknown)}")
     # Phase 2 configurations had no reasoning entry. Keep their other choices.
-    data = {"reasoning": {"adapter": "rules"}, **data}
+    data = {"reasoning": {"adapter": "rules"}, "remediation": {"adapter": "simulated"}, **data}
     chosen = {}
     for port, allowed in CHOICES.items():
         section = data.get(port)
@@ -105,6 +107,7 @@ def parse_ports(data: Mapping[str, Any]) -> PortsConfig:
         faults_file=str(data["reasoning"].get("faults_file", "fixtures/agentic/llm-faults.json")),
         allowed_actions=tuple(data["reasoning"].get("allowed_actions") or ("escalate",)),
         live=_live_config(data["metrics_query"]) if chosen["metrics_query"] == "live" else None,
+        remediation_adapter=chosen["remediation"],
     )
 
 
