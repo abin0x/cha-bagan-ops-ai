@@ -70,12 +70,27 @@ def test_no_recorded_change_to_the_target_is_not_established():
     assert result.outcome == HOLD and NOT_ESTABLISHED in result.reason
 
 
-def test_an_approval_of_a_listed_role_clears_the_hold_and_is_named():
+def test_an_acknowledgement_by_a_listed_role_that_names_the_hold_clears_it():
     recent = (human_change(at=ago(minutes=4)),)
-    cleared = check(target_changes=recent, approvals=(approval("platform", "p.eng@example.org"),))
-    assert cleared.outcome == PASS and "p.eng@example.org" in cleared.reason
-    assert check(target_changes=recent, approvals=(approval("owner"),)).outcome == HOLD
-    assert check(target_changes=recent, approvals=(approval("sre", principal_class="bot"),)).outcome == HOLD
+    named = ("human_recency",)
+    cleared = check(target_changes=recent, approvals=(approval("platform", "p.eng@example.org", names=named),))
+    assert cleared.outcome == PASS and cleared.acknowledged is True
+    assert "p.eng@example.org" in cleared.reason and "4 minutes" in cleared.reason
+    assert cleared.details["acknowledged_by"] == "p.eng@example.org" and cleared.details["acknowledged_role"] == "platform"
+    assert check(target_changes=recent, approvals=(approval("owner", names=named),)).outcome == HOLD
+    assert check(target_changes=recent, approvals=(approval("sre", principal_class="bot", names=named),)).outcome == HOLD
+
+
+def test_an_approval_that_does_not_name_the_hold_does_not_clear_it():
+    recent = (human_change(at=ago(minutes=4)),)
+    assert check(target_changes=recent, approvals=(approval("sre"),)).outcome == HOLD
+    assert check(target_changes=recent, approvals=(approval("sre", names=("emergency",)),)).outcome == HOLD
+
+
+def test_a_guard_that_passes_on_its_own_is_not_marked_acknowledged():
+    old = (human_change(at=ago(minutes=90)),)
+    result = check(target_changes=old, approvals=(approval("sre", names=("human_recency",)),))
+    assert result.outcome == PASS and result.acknowledged is False
 
 
 def test_the_decision_time_is_the_subjects_not_the_wall_clock():

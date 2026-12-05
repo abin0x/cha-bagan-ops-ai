@@ -37,6 +37,7 @@ class Assessment:
     error_code: Optional[str]              # what a command to execute would be answered with now
     level: str                             # the autonomy level in force
     kill_switch: Optional[bool]
+    clearable_holds: Tuple[GuardResult, ...] = ()   # holds an acknowledgement ends, cleared or not
 
 
 def _level(policy: SafetyPolicy, runtime: Runtime) -> str:
@@ -67,6 +68,13 @@ def assess(
         return Assessment(True, None, False, False, None, (), None, NO_ACTION, status.value,
                           _no_candidate(attribution), None, level, runtime.kill_switch)
 
+    return assess_subject(subject, policy, table, runtime, attribution.status)
+
+
+def assess_subject(subject: Subject, policy: SafetyPolicy, table: MechanismTable, runtime: Runtime,
+                   attribution_status: str) -> Assessment:
+    """Check an evidence-supported action under the policy and approvals in effect now."""
+    level = _level(policy, runtime)
     minimums = {mechanism.id: mechanism.min_valid for mechanism in table.mechanisms}
     target = check_target(subject.changes, minimums)
     if target.outcome != PASS:
@@ -78,12 +86,14 @@ def assess(
     if deciding is None:
         outcome, status, reason, code = PROCEED, Status.EXECUTING, "every guard passes: the action may be executed", None
     elif deciding.outcome == HOLD:
-        outcome, status, reason, code = HOLD, Status.AWAITING_APPROVAL, deciding.reason, error_code(deciding.guard)
+        outcome, status, reason = HOLD, Status.AWAITING_APPROVAL, deciding.reason
+        code = error_code(deciding.guard, deciding.outcome)
     else:
-        outcome, status, reason, code = REFUSE, Status.ESCALATED, deciding.reason, error_code(deciding.guard)
-    if outcome != REFUSE and attribution.status != "ATTRIBUTED":
+        outcome, status, reason = REFUSE, Status.ESCALATED, deciding.reason
+        code = error_code(deciding.guard, deciding.outcome)
+    if outcome != REFUSE and attribution_status != "ATTRIBUTED":
         # The action rests on a cause a human has not confirmed yet: that review comes first.
         status = Status.NEEDS_REVIEW
-        reason = f"attribution is {attribution.status}: it is reviewed before the action is taken up; {reason}"
+        reason = f"attribution is {attribution_status}: it is reviewed before the action is taken up; {reason}"
     return Assessment(True, subject, True, True, target, result.results, result.deciding_guard, outcome, status.value,
-                      reason, code, level, runtime.kill_switch)
+                      reason, code, level, runtime.kill_switch, result.clearable_holds)

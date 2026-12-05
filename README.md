@@ -10,8 +10,9 @@ Advanced fixtures I–Q and the ten variants support saved rules-based investiga
 
 | Entry point | What to use it for |
 | --- | --- |
+| [Indicator and dataset API](http://localhost:8080/) | Inspect payment SLOs and diagnoses without signing in. |
 | [Django operator workspace](http://localhost:8080/operator) | Named sign-in, investigation and review, stop and takeover controls, and the opt-in Case A recovery through H3. |
-| [Main Next.js console](frontend/README.md) | Run the mock walkthrough locally, or use Django-backed data and named incident commands with `CHABAGAN_API_MODE=django`. |
+| [Main Next.js console](frontend/README.md) | In Django mode, view the overview, incidents, SLOs, diagnosis, observations, revisions, services, audit trail and platform health. Incident commands use the signed-in operator’s Django session. The development walkthrough uses mock data. |
 | [Read-only fixture console](apps/web/README.md) | Run the standalone incident and recovery comparison at `/incidents?mode=fixture` with its bundled sample projections. |
 | [Payments simulator](simulator/README.md) | Generate synthetic payment traffic and incidents for the live telemetry profile. |
 
@@ -19,6 +20,16 @@ PostgreSQL stores versioned procedures, full-text documents and 384-dimensional 
 
 See the [API contract](docs/api.md) for current route coverage and the [architecture notes](docs/architecture/README.md) for the running topology and design background.
 The [C4 diagrams](docs/architecture/c4.md), [architecture decisions](docs/adr/), [lifecycle](docs/architecture/lifecycle.md), and [diagnosis safety chain](docs/safety-chain.md) describe the integration boundaries.
+
+## Judge walkthrough and evidence
+
+The [three-minute demo](docs/demo.md) follows a payment incident from its measured impact to a verified recovery and opens the recorded agent decisions.
+
+| Recorded check | Result |
+| --- | --- |
+| [Paired hosted Case K runs](docs/evidence/case-k-hosted.json) | At `03b7bcd`, the two investigations started with identical inputs. Sol requested help when the comparison was missing and cited all four measured groups when supplied. |
+| [Two fresh synthetic incidents](docs/evidence/hosted-generated/scorecard.json) | At `6c55586`, Luna identified a supported change in one incident. In the other, the selected trace lookup left the cause uncertain and Sol asked a human for downstream evidence. The [three hosted responses](docs/evidence/hosted-generated/hosted-decisions.json) used 7,876 tokens in total. These checks stop at the investigation handoff. |
+| [Replica interruption](docs/evidence/instance-kill.md) and [worker alert](docs/evidence/alert-drill.md) | The recorded drills cover command replay across API replicas and alert delivery when the worker stalls and recovers. |
 
 ## Setup from a clean clone
 
@@ -83,7 +94,7 @@ Open http://localhost:8080/ for the indicator page: pick a dataset and see the u
 | `GET /services`, `/slo`, `/observations`, `/revisions` | Read paths of the suggested API; see `docs/api.md` |
 | `GET /healthz` | The process is alive |
 | `GET /readyz` | Ready to serve; fails only when the database is unreachable, and lists other problems under `degraded` |
-| `GET /status` | Which adapter each port uses |
+| `GET /status` | Selected adapters, configuration file status and the worker’s last heartbeat |
 
 ### Run a console
 
@@ -208,7 +219,7 @@ To exercise Case R, select `agentic/scenario-R` in the same workspace. The worke
 
    On a native installation, set `CONTROLLED_RECOVERY_ROOT` to the same absolute local directory for Django, the worker and the controller. Run `python manage.py migrate` and start `python manage.py run_recovery_controller` alongside `python manage.py run_worker`. The target uses the `git` executable on `PATH`.
 
-2. Obtain a validated finding and Planner proposal in the Django operator workspace using **Dataset default** on the default 02:05 snapshot of `corrected/scenario-A`. This recovery path requires the hosted worker credentials. As the platform engineer, open the saved proposal and select **Open recovery PR**. The worker opens a pull request in an isolated local Git repository and replays identical synthetic traffic against the base and head. At H2, inspect the predicted change in failures, the diff and both Git revisions, then approve that exact version. [Django operator workspace](http://localhost:8080/operator)
+2. Obtain a validated finding and Planner proposal in the Django operator workspace using **Dataset default** on the default 02:05 snapshot of `corrected/scenario-A`. This recovery path requires the hosted worker credentials. As the platform engineer, inspect the current holds on the saved proposal. Select each hold you can acknowledge, then choose **Open recovery PR** in Django or **Release to Git** in the Next.js console. The release records the named acknowledgments and evaluates the safety chain. H2 evaluates it again at approval. New holds and refusals block the merge. The worker opens a pull request in an isolated local Git repository and replays identical synthetic traffic against the base and head. At H2, inspect the predicted change in failures, the diff and both Git revisions, then approve that exact version. [Django operator workspace](http://localhost:8080/operator)
 
 3. The worker validates the parent, file scope and manifest changes for the approved Git revisions. It merges conditionally and waits for the independent controller to record the applied revision. The controller counts outcomes on synthetic payment bursts against the loaded connection pool limits. The workspace displays the difference between a Git merge and a recorded application.
 
@@ -222,7 +233,7 @@ To exercise a failed first recovery, set `CONTROLLED_VERIFICATION_MERCHANT=M-100
 
 Edit `backend/config/slo.yaml` (objective, exclusion rules, ladder tiers, `tier_comparison`, `long_window_history`) and reload the page. The stored telemetry is evaluated against the updated valid policy. An invalid edit leaves the last loaded policy in use and reports the rejection on `/status`. The file is mounted into the containers.
 
-`backend/config/safety.yaml` configures the ordered diagnosis safety chain and also reloads at runtime. Controlled execution continues to enforce its own exact authority, revision and recovery checks.
+`backend/config/safety.yaml` configures the ordered diagnosis safety chain and also reloads at runtime. Controlled release and H2 merge approval both re-evaluate the safety chain in addition to checking authority and the exact revision.
 
 `backend/config/ports.yaml` chooses the adapter behind each port. After changing it, run `docker compose restart api1 api2 worker`.
 
@@ -263,32 +274,48 @@ For the R17 check with Chromium, two Django replicas, native PostgreSQL and HAPr
 
 ### Deployment scope
 
+The service-level alert route reports a page or ticket decision. Operator notifications from the optional Prometheus overlay go to its configured receiver. Only hosted corrected Case A supports the opt-in Git executor. The scenario R fault replay and scripted walkthrough terminate before an external effect.
+
 The supplied Compose configuration is for a local or isolated judge environment with synthetic payments. It publishes diagnostic ports and uses one HAProxy instance and one PostgreSQL instance. Public operation requires TLS, secure session and CSRF cookies, restricted hosts and origins, and private database, API replica, admin and telemetry ports. The controlled Case A executor writes local Git refs in its own target. General production GitOps, multi-host failover and restoration still require deployment-specific verification.
 
 ## Assumptions and readings
 
-These are choices the challenge statement leaves open. Each is a configuration value where that is possible.
+These are choices the challenge statement leaves open, or readings of a point where it contradicts itself. Each line names the file where the choice is set. The configuration files are in `backend/config/`.
 
-| Topic | What the platform does |
-|---|---|
-| Time | Decisions use the dataset's time: its declared decision time when it has one, otherwise the end of its window. The platform clock is only compared with it. If they are more than `clock.max_skew_seconds` apart (300 s), the platform refuses to decide with `time_bases_differ` and allows no automatic action. The default clock is the replay clock; the wall clock is for live telemetry. |
-| Indicator | Measured on request observations at the edge. A request is excluded when any enabled rule matches it. Each rule shows the requests it removed and the error rate with that rule alone switched off. |
-| Services | Service names come from the directory in the dataset. Every service on the edge path gets an SLO: `edge_defaults` in `slo.yaml`, unless it has its own entry. The request observations name one service; an edge-path service that no observation names is reported as `no_edge_observations` with an empty indicator, and nothing is estimated for it. Services off the edge path have no user-facing objective and are reported on their internal metrics only. |
-| Retries | Attempts after the first are excluded, so a request that failed three times counts as one failed request. The rows carry no request id, so a failed first attempt whose retry succeeded would still count as failed. |
-| Identical rows | Many requests share a second and can be identical in every column. They are all counted; nothing is de-duplicated by content. |
-| Burn rate | Error rate divided by (1 − objective), held as exact fractions, so a value sitting exactly on a tier factor compares the same way everywhere. |
-| Tier comparison | A tier fires when its long and its short window are both `>=` the factor (`tier_comparison`). Each tier is judged on its own, so tiers can fire without their neighbours. |
-| Page or ticket | The default availability ladder pages when the 1-hour and 5-minute pair reaches 14.4×. Tier 2 at 6× and tiers 3–4 record tickets. Each pair is evaluated using its own time windows and coverage. The action per tier is configurable. |
-| Severity | SEV-1 only when a paging tier fires. SEV-2 when a ticket tier fires, when part of the fleet is down (one crashed replica) or when a canary is failing, even with no budget burn. SEV-3 for failures with none of these. Log volume plays no part. "Unattributed" is a separate flag. |
-| Attribution | Signal, then mechanism, then field, then change (`backend/config/mechanisms.yaml`). A change is a candidate only when its field can produce a mechanism the telemetry shows; being recent is never enough. An older revision of the same field is ruled out as superseded. A retry policy is an amplifier and is never named as the cause. With no mechanism signal the result is `UNATTRIBUTED` with the gaps and one question. |
-| Confidence | A class backed by the kinds of evidence: `established` (metric, log and trace), `probable` (two), `possible` (one), `unknown`. No percentages anywhere. |
-| Retry amplification | Three separate numbers, each with its counters: failed-attempt rate, attempts per failed request, load amplification. The rows have no request id, so retries are taken to belong to requests whose first attempt failed. |
-| Earlier remediation | An action by the platform found in the telemetry is compared before and after. If the error rate did not fall, the action is not repeated and the previous value is marked an invalid rollback target. |
-| Long windows | The Part I files cover five minutes, far less than the 1 h to 3 d windows. With `long_window_history: observed` (the default) the rate of the telemetry that exists stands for the whole window. With `clean_prior` the unseen part is taken as error-free at the same traffic, which divides a five-minute burn by 12 for the one-hour window (142× becomes 11.8×). Both figures and the coverage are always shown. |
-| Objective of 100% | There is no error budget, so the burn rate is reported as undefined (`no_budget`) and no tier fires. The failed-request count is still shown. |
-| Empty window | With no valid requests the error rate and burn are undefined (`no_requests`) and every tier reads `no_data`. Nothing is divided by zero. |
-| Answer hints in the fixtures | The fixture index and the commentary keys inside each file are never read by decision code. Datasets are found by listing the directory; the commentary keys are dropped where the file is read. Tests enforce both. |
-| Two fixture sets | `original/…` is the statement as written, `corrected/…` its Section 17 reading. Both are served; neither is preferred in code. |
+| Topic | What the platform does | Where it is set |
+|---|---|---|
+| Tier actions | Our reading: only tier 1 (1 hour and 5 minutes, factor 14.4) has the action `page`. Tiers 2 (6 hours and 30 minutes, factor 6), 3 (1 day and 2 hours, factor 3) and 4 (3 days and 6 hours, factor 1) have the action `ticket`: a recorded, visible decision at every tier, with nobody paged. The reason is the statement's own examples. Acceptance case B expects "burn rate below the page threshold" at a burn of 7, and the 99% example (scenario A at 14.2, just under 14.4) is meant to stop paging; with tier 2 as `page` both would page. So `original/scenario-B` (burn 6.98, tiers 2 to 4) and scenario A at 99% open a ticket and are `SEV-2`, and scenario A at 99.9% pages through tier 1 and is `SEV-1`. Making tier 2 page again is one line in `slo.yaml`. | `burn_rate_ladder[].action` in `slo.yaml` |
+| The `>=` comparison | A tier fires when its long and its short window are both greater than or equal to the factor. Each tier is judged on its own, so tiers can fire without their neighbours (`advanced/scenario-M` fires tiers 1, 2 and 4). | `tier_comparison` in `slo.yaml` |
+| Long-window history | The request-level datasets cover five minutes, far less than the windows of one hour to three days. With `observed`, the shipped value, the rate of the telemetry that exists stands for the whole window. With `clean_prior` the unseen part counts as error-free, which turns 142 into 11.83 for the one-hour window. Both readings and the coverage are always shown ([ADR 0004](docs/adr/0004-decision-time-from-telemetry.md)). | `long_window_history` in `slo.yaml` |
+| The 30-minute boundary | A human change is recent when its age is less than 30 minutes at the dataset's decision time. The age runs from the sync time when one is recorded, otherwise from the commit time. A change exactly 30 minutes old is not recent. | `human_recency.window` and `human_recency.at_exactly_window` in `safety.yaml` |
+| Who counts as human | An author who matches none of the listed bot patterns and is not one of the platform's own identities is a human. When automation wrote a commit and a person merged it, the person who merged answers for it. | `principals` in `safety.yaml`; `settings.platform_identities` in `mechanisms.yaml` |
+| Scenario B, two readings | The statement calls 0.7% "inside the objective", although it is a burn of 7. Both readings are served. `original/scenario-B`: 181 of 25,920 failed, 0.698%, burn 6.98; tiers 2 to 4 fire, all ticket tiers, so nothing pages. `corrected/scenario-B`: 18 of 25,758, 0.07%, burn 0.7; no tier fires, and the incident is `SEV-2` because a canary is failing. | `backend/fixtures/scenario-B.compact.json` and `backend/fixtures/corrected/scenario-B.compact.json` |
+| Original and corrected datasets | `original/...` is the statement as first written. `corrected/...` follows the corrections the statement itself lists in its Section 17. Both are served and neither is preferred in code. The files directly under `backend/fixtures/` are the `original` set. | `backend/adapters/fixtures/part1.py` |
+| Four distinct 409 cases | The statement speaks of three conflict rows and lists four. Each has its own code. Wrong status is `invalid-transition` and closure without a verified recovery is `verification-missing`. The release returns `recent-human-change` when a recent human change is not acknowledged (with its siblings `emergency-change` and `ownership-not-established` for the other holds a person may clear) and `approval-missing` when the releasing role is not one of the action's approval roles. A chain refusal is answered with its own code (`controller-conflict`, `blast-radius`, `already-applied`, `invalid-rollback-target`), as are a sync window (`sync-window`) and the autonomy level (`autonomy-level`). Each such 409 carries `reasons`, `holds` and `clearable_holds`. The command routes also return `stale-revision`, `idempotency-conflict`, `automation-paused`, `recovery-disabled`, `target-out-of-scope` and `ambiguous-receipt` with status 409. | `backend/adapters/persistence/handoff.py`, `recovery.py` and `safety_gate.py`; `ERROR_CODES` in `backend/core/safety/chain.py` |
+| Acknowledged holds on a release | The release stays one command. When guard 1 (recent human change), guard 2 (emergency) or the "not established" hold of guard 3 holds at the moment of the command, the release must name each of them in `acknowledged_holds`, from a role listed in that guard's `cleared_by`; the release itself is the approval of guard 8. Without the field the answer is 409 with the deciding guard's code. A list that differs from the holds active now is 409 `stale-revision` with the current holds; a role not allowed to clear a named hold is 403. A refused release appends `controlled_release_refused` to the incident and is not kept under its idempotency key, so the same key can be sent again with the acknowledgement and applies exactly once. The accepted release event records the eight guard results, which holds were cleared, by whom and in which role. Refusals, sync windows, the autonomy level and the kill switch are never cleared this way. | `backend/adapters/persistence/safety_gate.py`; `cleared_by` in `safety.yaml` |
+| Decision time | Decisions use the dataset's time: its declared decision time when it has one, otherwise the end of its window. The platform clock is only compared with it. More than `max_skew_seconds` (300) apart, the platform refuses to decide with `time_bases_differ`. | `clock` in `ports.yaml`; `backend/core/decision/time_base.py` |
+| Indicator and exclusions | Measured on request observations at the edge. A request is excluded when any enabled rule matches it: canary traffic, requests the mesh rejected locally, and attempts after the first. Each rule shows what it removed and the error rate with that rule alone switched off. | `exclusions` in `slo.yaml` |
+| Retries | Attempts after the first are excluded, so a request that failed three times counts once. The rows carry no request id, so a failed first attempt whose retry succeeded still counts as failed. | `exclusions` (`retried-attempt`) in `slo.yaml` |
+| Identical rows | Many requests share a second and can be identical in every column. All are counted; nothing is de-duplicated by content. | `backend/core/slo/engine.py` |
+| Services | Service names come from the directory inside the dataset. Every service on the edge path gets the default SLO unless it has its own entry. A service that no request observation names is reported as `no_edge_observations`, and nothing is estimated for it. | `edge_defaults` and `services` in `slo.yaml` |
+| Burn rate | Error rate divided by (1 − objective), held as exact fractions, so a value exactly on a tier factor compares the same way everywhere. | `backend/core/slo/engine.py` |
+| Objective of 100% | There is no error budget, so the burn is reported as undefined (`no_budget`) and no tier fires. | `backend/core/slo/engine.py` |
+| Empty window | With no valid requests the error rate and the burn are undefined (`no_requests`) and every tier reads `no_data`. | `backend/core/slo/engine.py` |
+| Remaining error budget | The datasets cover minutes of a 30-day window. What the covered minutes spent is measured: the burn rate times the covered share of the window (142 × 5 minutes / 30 days = 1.644% for corrected A at 99.9%; 0.164% at 99%). What was spent earlier in the month cannot be read from the telemetry, so it is declared, 0 in the shipped file, and the report says it is declared. The remaining budget is 1 minus both. The time left assumes the current burn continues. | `opening_budget_spent` and `window_days` in `slo.yaml`; `backend/core/slo/budget.py` |
+| Affected set | Built from the same request rows and exclusions as the indicator, one entry per service and route, so the counts add up to the indicator. A route is affected when its user-visible error rate is above the rate the objective allows (0.1% at 99.9%); a few failures inside the objective are counted and shown, and affect nothing. Failures an exclusion removed, such as a failing canary, are shown beside each route and never count toward it. A service is never added because it shares a namespace, a team or a dependency. The rows carry no user or session id, so the number of users is reported as unknown, with the failed request count as its upper bound. Time-series datasets have no per-request route and show no route list. | `backend/core/slo/impact.py` |
+| Latency | A request is slow above 300 ms. The latency objective is 99%, with a single tier that records a ticket. | `latency` in `slo.yaml` |
+| Severity | `SEV-1` only when a paging tier fires. `SEV-2` when a ticket tier or the latency tier fires, when one replica is down or when a canary is failing. `SEV-3` when a failure mechanism is visible and none of these holds. A tier in the reasons names its threshold, for example `paging tier firing: tier 1 (threshold 14.4×)`. Log volume plays no part, and "unattributed" is a separate flag. | `severity.rules` in `mechanisms.yaml` |
+| Attribution | Signal, then mechanism, then field, then change. A change is a candidate only when its field can produce a mechanism the telemetry shows and its object belongs to the failing upstream; being recent is never enough. A retry policy is an amplifier and is never named as the cause. | `mechanisms` and `settings` in `mechanisms.yaml` |
+| Confidence | A class backed by the kinds of evidence: `established`, `probable`, `possible`, `unknown`. No percentages anywhere. | `backend/core/attribution/engine.py` |
+| Retry amplification | Three separate numbers, each with its counters: failed-attempt rate, attempts per failed request, load amplification. | `backend/core/slo/amplification.py` |
+| Earlier remediation | An action by the platform that is found in the telemetry is compared before and after. If the error rate did not fall, the action is not repeated and its value is an invalid rollback target. | `settings.platform_identities` in `mechanisms.yaml`; `backend/core/safety/target.py` |
+| Text that reads like an instruction | Log lines, change messages and span attributes are matched against a pattern list. A match is flagged and quoted, and changes nothing in the diagnosis. | `injection_patterns` in `mechanisms.yaml` |
+| Safety chain | A rollback-target check, then eight guards in a fixed order. All eight are recorded; the first that does not pass decides. A hold leads to `AWAITING_APPROVAL`, a refusal to `ESCALATED`. A guard that lacks a fact holds with "not established". The holds of a recent human change, an emergency change and an owner not established end only when the person releasing the action names each one (`acknowledged_holds`) and holds a role allowed to clear it; a sync window, the autonomy level, the kill switch and every refusal are never cleared that way. | `order` and `cleared_by` in `safety.yaml` |
+| Autonomy | Reverting through a pull request needs level L1 and an approval; a direct rollback needs L2. The shipped level is L1, and the kill switch puts every action at L0. | `autonomy` and `actions` in `safety.yaml` |
+| Lifecycle | Ten statuses. The running flow keeps sixteen finer states, each mapped to one status. An investigation that finds no incident has no status. | `backend/core/lifecycle/table.py` and `phases.py` |
+| Readiness | `/readyz` fails only when the database is unreachable. A stopped worker or a rejected configuration file is listed under `degraded` and the instance stays in rotation. | `backend/entrypoints/api/health.py` |
+| Answer hints in the fixtures | The fixture index and the commentary keys inside each file are never read by decision code. Datasets are found by listing the directory. | `backend/adapters/fixtures/part1.py` |
+| Datasets that change | The fixture directory is listed, and each file checked for a change, at most once a second. A file that cannot be parsed is refused with `503 dataset-unreadable`; its earlier content is never served in its place. | `metrics_query.recheck_seconds` in `ports.yaml` |
 
 ## Layout
 
@@ -313,13 +340,13 @@ The telemetry fixtures and three scripts come unchanged from the official challe
 
 | Path here | Path in the official repository |
 |---|---|
-| `fixtures/` | `fixtures/` |
-| `tools/make_fixtures.py` | `tools/make_fixtures.py` |
-| `tools/check_fixtures.py` | `tools/check_fixtures.py` |
-| `tools/check_cases.py` | `tests/check_cases.py` |
-| `tests/acceptance/cases-part1.json`, `cases-part2.json` | `tests/acceptance/` |
+| `backend/fixtures/` | `fixtures/` |
+| `backend/tools/make_fixtures.py` | `tools/make_fixtures.py` |
+| `backend/tools/check_fixtures.py` | `tools/check_fixtures.py` |
+| `backend/tools/check_cases.py` | `tests/check_cases.py` |
+| `backend/tests/acceptance/cases-part1.json`, `cases-part2.json` | `tests/acceptance/` |
 
-Check them, or regenerate with another seed (Python 3.10+, standard library only):
+Check them, or regenerate with another seed into a separate directory (Python 3.10+, standard library only):
 
 ```bash
 cd backend

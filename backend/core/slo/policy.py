@@ -195,10 +195,17 @@ class SloPolicy:
     series_indicator: Optional[SeriesIndicator] = None
     latency: Optional[LatencyIndicator] = None
     min_window_requests: int = 20
+    # Share of the window's error budget already spent when the telemetry starts. Declared,
+    # because minutes of telemetry cannot show what the rest of the month spent.
+    opening_budget_spent: Fraction = Fraction(0)
 
     @property
     def budget(self) -> Fraction:
         return 1 - self.objective
+
+    @property
+    def budget_window(self) -> timedelta:
+        return timedelta(days=self.window_days)
 
     def with_objective(self, raw: Any) -> "SloPolicy":
         return replace(self, objective=parse_objective(raw))
@@ -283,6 +290,15 @@ def parse_policy(data: Mapping[str, Any], service: Optional[str] = None) -> SloP
     window_days = body.get("window_days", 30)
     if isinstance(window_days, bool) or not isinstance(window_days, int) or window_days <= 0:
         raise PolicyError("window_days must be a positive whole number")
+    opening = body.get("opening_budget_spent", 0)
+    try:
+        if isinstance(opening, bool):
+            raise ValueError
+        opening = Fraction(str(opening))
+    except (ValueError, ZeroDivisionError) as exc:
+        raise PolicyError(f"opening_budget_spent is not a number: {opening!r}") from exc
+    if not (0 <= opening <= 1):
+        raise PolicyError("opening_budget_spent must be between 0 and 1 (0.25 = a quarter already spent)")
     return SloPolicy(
         service=str(service),
         measured_at=str(body.get("measured_at", "")),
@@ -297,4 +313,5 @@ def parse_policy(data: Mapping[str, Any], service: Optional[str] = None) -> SloP
         series_indicator=_parse_series_indicator(data.get("series_indicator"), str(service)),
         latency=_parse_latency(data.get("latency"), str(service)),
         min_window_requests=minimum,
+        opening_budget_spent=opening,
     )

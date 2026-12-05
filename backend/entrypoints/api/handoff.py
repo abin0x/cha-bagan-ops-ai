@@ -44,8 +44,8 @@ def _access(request):
     return roles, ScopedGroups(services, merchants)
 
 
-def _error(request, html, code, message, status):
-    data = {"error": code, "message": message}
+def _error(request, html, code, message, status, details=None):
+    data = {"error": code, "message": message, **(details or {})}
     if html:
         return render(request, "operator_error.html", data, status=status)
     return JsonResponse(data, status=status)
@@ -69,7 +69,7 @@ def _read_scope(roles, scopes):
 def _handoff_error(request, html, error):
     if isinstance(error, handoff.ReceiptConflict):
         handoff.record_command_attempt(error.receipt_id, "command_conflicted")
-    return _error(request, html, error.code, error.message, error.status)
+    return _error(request, html, error.code, error.message, error.status, getattr(error, "details", None))
 
 
 @never_cache
@@ -239,6 +239,10 @@ def incident(request, incident_id, html=False):
         "can_close": not read_only_replay and "sre" in roles,
         "can_takeover": "sre" in roles,
     }
+    if (data["operator"]["can_release"] and data["state"] == "PROPOSED" and data.get("controlled_recovery_enabled")
+            and data.get("proposal")):
+        # Evaluated now, for this page; the release command evaluates the chain again.
+        data["release_safety"] = recovery.release_holds(incident_id, **_read_scope(roles, services))
     if html:
         finding = {k: v for k, v in (data.get("finding") or {}).items() if k != "provider"}
         return render(request, "operator_incident.html", {
@@ -327,10 +331,15 @@ def _recovery_command(request, incident_id, html, role, command, arguments):
 
 
 def _release_arguments(data, html):
-    return {
+    arguments = {
         "plan_revision": _positive_integer(data, "plan_revision", html),
         "plan_digest": _required_text(data, "plan_digest"),
     }
+    # Optional and additive: passed on only when the command names holds.
+    acknowledged = data.getlist("acknowledged_holds") if html else data.get("acknowledged_holds")
+    if acknowledged not in (None, "", []):
+        arguments["acknowledged_holds"] = acknowledged
+    return arguments
 
 
 def _merge_arguments(data, html):

@@ -109,6 +109,103 @@ def latency(value) -> Optional[Dict[str, Any]]:
     }
 
 
+def duration(value: Optional[timedelta]) -> Optional[str]:
+    """A rough length for reading: 4h 59m, 2d 2h, 42d."""
+    if value is None:
+        return None
+    minutes = int(value.total_seconds() // 60)
+    days, rest = divmod(minutes, 1440)
+    hours, minutes = divmod(rest, 60)
+    if days >= 7:
+        return f"{days}d"
+    if days:
+        return f"{days}d {hours}h"
+    if hours:
+        return f"{hours}h {minutes}m"
+    return f"{minutes}m"
+
+
+def error_budget(value) -> Optional[Dict[str, Any]]:
+    if value is None:
+        return None
+    defined = value.status == "ok"
+    if not defined:
+        left = BURN_STATUS_TEXT["no_budget"]
+    elif value.exhausted:
+        left = "exhausted"
+    elif value.time_left is None:
+        left = "nothing is burning it"
+    else:
+        left = f"runs out in about {duration(value.time_left)} at the current burn"
+    return {
+        "status": value.status,
+        "window": span(value.window),
+        "allowed_error_rate": number(value.allowed_error_rate),
+        "allowed_error_rate_text": percent(value.allowed_error_rate),
+        "observed": span(value.observed) if value.observed else "0s",
+        "opening_spent": number(value.opening_spent),
+        "opening_spent_text": percent(value.opening_spent),
+        "spent": number(value.spent),
+        "spent_text": percent(value.spent) if defined else BURN_STATUS_TEXT["no_budget"],
+        "remaining": number(value.remaining),
+        "remaining_text": percent(value.remaining) if defined else BURN_STATUS_TEXT["no_budget"],
+        "exhausted": value.exhausted,
+        "allowed_failures": value.allowed_failures,
+        "time_left_seconds": None if value.time_left is None else int(value.time_left.total_seconds()),
+        "time_left_text": left,
+        "basis_text": (
+            f"spent by the failures in {span(value.observed) if value.observed else 'no'} of telemetry, as a share "
+            f"of the {span(value.window)} budget; the {percent(value.opening_spent)} spent before the telemetry "
+            "starts is declared in slo.yaml (opening_budget_spent), not measured"
+        ),
+    }
+
+
+def _users_text(value) -> str:
+    if value.users is not None:
+        return f"{value.users} users saw a failure"
+    if not value.errors:
+        return "no user-visible failures"
+    return (f"unknown: the request rows carry no user or session id; {value.errors:,} user-visible failed "
+            "requests is the most users who can have seen one")
+
+
+def affected_set(value) -> Optional[Dict[str, Any]]:
+    if value is None:
+        return None
+    notes = []
+    if value.basis == "series":
+        notes.append("the source has counters only: they carry no per-request route, so there is no route list")
+    return {
+        "basis": value.basis,
+        "allowed_error_rate_text": percent(value.allowed_error_rate),
+        "rule": (f"a service or route is affected when its user-visible error rate is above "
+                 f"{percent(value.allowed_error_rate)}, the rate the objective allows"),
+        "requests": value.requests,
+        "errors": value.errors,
+        "error_rate_text": percent(value.error_rate),
+        "users": value.users,
+        "users_text": _users_text(value),
+        "affected_services": [item.service for item in value.affected_services],
+        "affected_routes": [{"service": item.service, "route": item.route} for item in value.affected_routes],
+        "services": [
+            {"service": item.service, "affected": item.affected, "requests": item.requests, "errors": item.errors,
+             "error_rate": number(item.error_rate), "error_rate_text": percent(item.error_rate),
+             "excluded": item.excluded, "excluded_errors": item.excluded_errors,
+             "affected_routes": list(item.affected_routes)}
+            for item in value.services
+        ],
+        "routes": [
+            {"service": item.service, "route": item.route, "affected": item.affected, "requests": item.requests,
+             "errors": item.errors, "error_rate": number(item.error_rate),
+             "error_rate_text": percent(item.error_rate), "excluded": item.excluded,
+             "excluded_errors": item.excluded_errors}
+            for item in value.routes
+        ],
+        "notes": notes,
+    }
+
+
 def indicator(value: SloReport) -> Dict[str, Any]:
     return {
         "valid": value.valid,
@@ -142,6 +239,8 @@ def report(value: SloReport) -> Dict[str, Any]:
             "unclassified": value.unclassified,
         },
         "indicator": indicator(value),
+        "error_budget": error_budget(value.error_budget),
+        "affected": affected_set(value.impact),
         "exclusions": [
             {
                 "rule": item.rule_id,
@@ -317,7 +416,7 @@ def amplification(value) -> Dict[str, Any]:
 def _guard(value, position=None) -> Dict[str, Any]:
     body = {
         "guard": value.guard, "outcome": value.outcome, "reason": value.reason, "evidence": list(value.evidence),
-        "cleared_by": value.cleared_by, "details": dict(value.details),
+        "cleared_by": value.cleared_by, "acknowledged": value.acknowledged, "details": dict(value.details),
     }
     return body if position is None else {"position": position, **body}
 
@@ -340,6 +439,7 @@ def safety(value, policy) -> Dict[str, Any]:
         "chain_run": value.chain_run,
         "guards": [_guard(result, position) for position, result in enumerate(value.results, 1)],
         "deciding_guard": value.deciding_guard,
+        "clearable_holds": [result.guard for result in value.clearable_holds],
         "outcome": value.outcome,
         "status": value.status,
         "reason": value.reason,
@@ -377,6 +477,8 @@ def _diagnosis(value, proposal) -> Dict[str, Any]:
         "latency": latency(value.latency),
         "alert": {"route": value.report.alert.route, "text": ALERT_TEXT[value.report.alert.route]},
         "indicator": indicator(value.report),
+        "error_budget": error_budget(value.report.error_budget),
+        "affected": affected_set(value.report.impact),
         "attribution": attribution(value.attribution),
         "amplification": amplification(value.amplification),
         "proposal": proposal,

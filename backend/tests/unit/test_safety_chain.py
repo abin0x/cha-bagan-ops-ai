@@ -49,11 +49,35 @@ def test_a_refusal_decides_when_everything_before_it_passes():
     assert (result.deciding_guard, result.outcome) == ("self_heal", REFUSE)
 
 
+def test_the_holds_an_acknowledgement_ends_are_listed_cleared_or_not():
+    recent = (human_change(at=ago(minutes=5), message="EMERGENCY-1: cap"),)
+    open_holds = run(target_changes=recent, ownership_declared=False, controllers=())
+    assert [r.guard for r in open_holds.clearable_holds] == ["human_recency", "emergency", "self_heal"]
+    assert open_holds.deciding_guard == "human_recency"
+
+    partly = run(target_changes=recent, approvals=(approval("sre", names=("human_recency",)),))
+    assert [r.guard for r in partly.clearable_holds] == ["human_recency", "emergency"]
+    assert partly.deciding_guard == "emergency"
+
+    names = ("human_recency", "emergency")
+    done = run(target_changes=recent, approvals=(approval("platform", names=names),))
+    assert [r.guard for r in done.clearable_holds] == ["human_recency", "emergency"]
+    assert done.outcome == PASS and done.deciding_guard is None
+    assert [r.acknowledged for r in done.results] == [True, True] + [False] * 6
+
+
+def test_the_approval_guard_and_holds_no_acknowledgement_ends_are_not_clearable():
+    stopped = run(kill_switch=True)
+    assert stopped.clearable_holds == ()
+    assert {r.guard for r in stopped.results if r.outcome == HOLD} == {"autonomy", "approval"}
+
+
 def test_an_approval_does_not_reach_past_a_refusal_or_the_kill_switch():
     seen = (Correction("LOG-9", "argocd", ago(minutes=2), "log"),)
-    refused = run(controllers=(argocd(self_heal=True),), reapplies=seen, approvals=(approval("sre"),))
+    names = ("human_recency", "emergency", "self_heal", "sync_window", "autonomy", "idempotency", "blast_radius")
+    refused = run(controllers=(argocd(self_heal=True),), reapplies=seen, approvals=(approval("sre", names=names),))
     assert (refused.deciding_guard, refused.outcome) == ("self_heal", REFUSE)
-    stopped = run(kill_switch=True, approvals=(approval("sre"),))
+    stopped = run(kill_switch=True, approvals=(approval("sre", names=names),))
     assert (stopped.deciding_guard, stopped.outcome) == ("autonomy", HOLD)
 
 
@@ -75,3 +99,9 @@ def test_the_order_is_read_from_the_policy():
 def test_each_deciding_guard_has_its_own_error_code(guard, code):
     assert error_code(guard) == code
     assert len({error_code(name) for name in GUARDS + ("rollback_target",)}) == 9
+
+
+def test_a_hold_of_the_ownership_guard_has_its_own_code():
+    assert error_code("self_heal", HOLD) == "ownership-not-established"
+    assert error_code("self_heal", REFUSE) == "controller-conflict"
+    assert error_code("human_recency", HOLD) == "recent-human-change"

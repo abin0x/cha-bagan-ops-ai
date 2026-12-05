@@ -169,6 +169,25 @@ function summary(inc) {
   };
 }
 
+// As safety_gate.current_holds answers for corrected Case A: a recent human change the releasing
+// platform engineer must name in acknowledged_holds.
+const RELEASE_HOLDS = [
+  {
+    guard: "human_recency",
+    outcome: "hold",
+    reason: "a person changed ledger-service 9 minutes before the cutoff; an automated change waits 30 minutes",
+    evidence: ["CFG-014"],
+    cleared_by: null,
+    details: {},
+    roles: ["platform"],
+  },
+];
+
+function releaseSafety(inc) {
+  if (inc.state !== "PROPOSED" || inc.dataset_id !== CONTROLLED_DATASET || !inc.proposal || inc.recovery) return undefined;
+  return { clearable: RELEASE_HOLDS, deciding_guard: "human_recency", outcome: "hold", status: "held", reason: RELEASE_HOLDS[0].reason, guards: RELEASE_HOLDS, rollback_target: null };
+}
+
 function detail(inc) {
   return {
     ...summary(inc),
@@ -183,6 +202,7 @@ function detail(inc) {
     proposal: inc.proposal,
     proposal_digest: inc.proposal ? deepDigest(inc.proposal) : null,
     controlled_recovery_enabled: inc.dataset_id === CONTROLLED_DATASET,
+    release_safety: releaseSafety(inc),
     recovery: inc.recovery ? { ...inc.recovery.details, status: inc.state, plan_revision: inc.recovery.plan_revision, plan_digest: inc.recovery.plan_digest, effect_id: inc.recovery.effect_id } : null,
     usage: {},
     jobs: inc.jobs,
@@ -337,7 +357,7 @@ function step(inc) {
         v.digest = deepDigest({ effect: r.effect_id, applied: r.details.applied, proof: v.proof });
         setPhase(inc, "AWAITING_H3");
       }
-      record(inc, "controlled_recovery_measured", "recovery-worker", { status: v.status, consecutive_healthy: v.consecutive_healthy, required: v.required });
+      record(inc, "controlled_recovery_measured", "recovery-worker", { effect_id: r.effect_id, verification: { ...v }, hold_reason: null });
       break;
     }
     default:
@@ -424,6 +444,11 @@ function release(inc, who, data, key) {
   if (inc.dataset_id !== CONTROLLED_DATASET) return { status: 409, code: "target-out-of-scope", message: "The controlled target is scoped to corrected Case A payments." };
   if (!inc.proposal || data.plan_revision !== inc.finding_revision || data.plan_digest !== deepDigest(inc.proposal)) return { status: 409, code: "stale-revision", message: "The reviewed proposal has changed. Reload the incident." };
   if (inc.state !== "PROPOSED" || inc.recovery) return { status: 409, code: "invalid-transition", message: "This proposal is already released or unavailable." };
+  const named = Array.isArray(data.acknowledged_holds) ? data.acknowledged_holds : [];
+  if (RELEASE_HOLDS.some((h) => !named.includes(h.guard))) {
+    record(inc, "controlled_release_refused", who.username, { role: "platform", error: "recent-human-change", acknowledged_holds: named });
+    return { status: 409, code: "recent-human-change", message: "A recent human change holds this action; name the hold to release it." };
+  }
   inc.recovery = { effect_id: randomUUID(), plan_revision: data.plan_revision, plan_digest: data.plan_digest, details: { release: { actor: who.username, occurred_at: now() }, hold_reason: null } };
   setPhase(inc, "PREPARING_PR");
   const seq = record(inc, "controlled_pr_requested", who.username, { role: "platform", effect_id: inc.recovery.effect_id, plan_revision: data.plan_revision, plan_digest: data.plan_digest });

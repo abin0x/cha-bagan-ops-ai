@@ -11,7 +11,9 @@ def check(policy=None, **overrides):
 def test_no_declared_ownership_is_not_established_and_a_human_may_accept_it():
     result = check(ownership_declared=False, controllers=())
     assert result.outcome == HOLD and NOT_ESTABLISHED in result.reason and result.cleared_by == BY_APPROVAL
-    assert check(ownership_declared=False, controllers=(), approvals=(approval("platform"),)).outcome == PASS
+    assert check(ownership_declared=False, controllers=(), approvals=(approval("platform"),)).outcome == HOLD
+    named = check(ownership_declared=False, controllers=(), approvals=(approval("platform", names=("self_heal",)),))
+    assert named.outcome == PASS and named.acknowledged is True
 
 
 def test_a_controller_that_does_not_manage_the_target_is_no_obstacle():
@@ -25,8 +27,9 @@ def test_a_self_healing_owner_refuses_a_direct_change():
 
 
 def test_no_approval_clears_a_refusal():
-    result = check(action="roll_back", controllers=(argocd(self_heal=True),), approvals=(approval("sre"), approval("platform")))
-    assert result.outcome == REFUSE
+    everyone = (approval("sre", names=("self_heal",)), approval("platform", names=("self_heal",)))
+    result = check(action="roll_back", controllers=(argocd(self_heal=True),), approvals=everyone)
+    assert result.outcome == REFUSE and result.acknowledged is False
 
 
 def test_a_self_healing_owner_lets_a_change_through_git_pass():

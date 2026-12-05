@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Optional, Tuple
 
 from core.safety.guards import BY_NAME
-from core.safety.model import PASS, GuardResult, Subject
+from core.safety.model import BY_APPROVAL, HOLD, PASS, GuardResult, Subject
 from core.safety.policy import SafetyPolicy
 
 ROLLBACK_TARGET = "rollback_target"   # the check made before the chain
@@ -28,7 +28,14 @@ ERROR_CODES = {
 }
 
 
-def error_code(guard: str) -> str:
+# A hold of the ownership guard is a missing fact, not a conflict: it has its own code.
+OWNERSHIP_NOT_ESTABLISHED = "ownership-not-established"
+APPROVAL = "approval"
+
+
+def error_code(guard: str, outcome: Optional[str] = None) -> str:
+    if guard == "self_heal" and outcome == HOLD:
+        return OWNERSHIP_NOT_ESTABLISHED
     return ERROR_CODES[guard]
 
 
@@ -44,6 +51,16 @@ class ChainResult:
     @property
     def outcome(self) -> str:
         return self.deciding.outcome if self.deciding else PASS
+
+    @property
+    def clearable_holds(self) -> Tuple[GuardResult, ...]:
+        """The holds a named human ends by acknowledging them, whether or not that has
+        happened yet. The approval guard is not one of them: the approval itself ends it."""
+        return tuple(
+            result for result in self.results
+            if result.guard != APPROVAL
+            and (result.acknowledged or (result.outcome == HOLD and result.cleared_by == BY_APPROVAL))
+        )
 
 
 class SafetyChain:

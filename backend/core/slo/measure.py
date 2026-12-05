@@ -18,8 +18,10 @@ from core.domain.events import require_aware
 from core.domain.telemetry import MetricSeries, RequestObservation
 from core.ports import MetricsQuery
 from core.slo.engine import (
-    Alert, Bucket, ExclusionCount, Sample, SloReport, TierResult, alert_of, burn_of, evaluate, ladder, rate_of,
+    Alert, Bucket, ExclusionCount, Sample, SloReport, TierResult, alert_of, budget_for, burn_of, evaluate, ladder,
+    rate_of,
 )
+from core.slo.impact import impact_of
 from core.slo.policy import SloPolicy
 from core.slo.series import summed
 
@@ -125,6 +127,8 @@ def from_series(
         errors=errors, error_rate=rate_of(errors, valid), burn=burn, comparison=policy.comparison,
         long_window_history=policy.long_window_history, tiers=tiers, alert=alert_of(tiers), timeline=timeline,
         basis="series", notes=tuple(notes), no_data_steps=len(gaps), counter_resets=len(resets),
+        error_budget=budget_for(errors, valid, policy, dataset, decision),
+        impact=impact_of((), "series", valid, errors, policy.budget),
     )
 
 

@@ -463,6 +463,11 @@ def review(incident_id, *, actor, role, services, decision, finding_revision, ev
         }
         if previous_finding is not None:
             review_event["previous_finding"] = previous_finding
+        if decision != "decline":
+            # Evaluated now and recorded with the review; the release evaluates it again.
+            from adapters.persistence import safety_gate      # imports this module's errors
+            review_event["safety"] = safety_gate.review_record(
+                incident.dataset_id, incident.packet.get("cutoff"), automation.paused(incident), packet=incident.packet)
         receipt.event_seq = _record(incident, "finding_reviewed", actor, review_event)
         receipt.save(update_fields=["incident", "event_seq"])
         return _result(receipt, created)

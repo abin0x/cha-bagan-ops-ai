@@ -52,7 +52,8 @@ def diagnosis_snapshot(
         report=bundle.report,
         attribution=attribution,
         severity=severity_of(
-            bundle.report.alert, attribution, table.severity, bundle.latency.alert if bundle.latency else None
+            bundle.report.alert, attribution, table.severity, bundle.latency.alert if bundle.latency else None,
+            ladder=bundle.report.tiers,
         ),
         amplification=amplification(bundle.requests),
         latency=bundle.latency,

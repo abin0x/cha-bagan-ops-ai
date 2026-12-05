@@ -7,11 +7,11 @@ sight, there is no severity and no incident. "Unattributed" is a separate flag.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from core.attribution.engine import Attribution
 from core.decision.severity_rules import DEFAULT_RULES, SeverityRules
-from core.slo.engine import Alert
+from core.slo.engine import Alert, TierResult
 
 NO_INCIDENT = {
     "NO_FAILURE": "no failed requests",
@@ -27,9 +27,17 @@ class Severity:
     incident: bool = False
 
 
+def _tiers_text(numbers: Sequence[int], ladder: Sequence[TierResult]) -> str:
+    """tier 1 (threshold 14.4×): the threshold is named when the tier results are given."""
+    factors = {t.tier: t.factor for t in ladder}
+    return ", ".join(
+        f"tier {n} (threshold {float(factors[n]):g}×)" if n in factors else f"tier {n}" for n in numbers
+    )
+
+
 def severity_of(
     alert: Alert, attribution: Attribution, rules: Optional[SeverityRules] = None,
-    latency_alert: Optional[Alert] = None,
+    latency_alert: Optional[Alert] = None, ladder: Sequence[TierResult] = (),
 ) -> Severity:
     rules = rules or DEFAULT_RULES
     if attribution.status in NO_INCIDENT:
@@ -38,9 +46,9 @@ def severity_of(
     cause = attribution.cause
     facts: Dict[str, str] = {}
     if alert.route == "page":
-        facts["page_tier_firing"] = "paging tier firing: " + ", ".join(f"tier {t}" for t in alert.page_tiers)
+        facts["page_tier_firing"] = "paging tier firing: " + _tiers_text(alert.page_tiers, ladder)
     if alert.route == "ticket":
-        facts["ticket_tier_firing"] = "ticket tier firing: " + ", ".join(f"tier {t}" for t in alert.ticket_tiers)
+        facts["ticket_tier_firing"] = "ticket tier firing: " + _tiers_text(alert.ticket_tiers, ladder)
     if latency_alert is not None and latency_alert.route != "none":
         tiers = latency_alert.page_tiers + latency_alert.ticket_tiers
         facts["latency_tier_firing"] = "latency tier firing: " + ", ".join(f"tier {t}" for t in tiers)

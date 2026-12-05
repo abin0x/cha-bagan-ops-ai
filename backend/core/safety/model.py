@@ -27,6 +27,7 @@ class GuardResult:
     evidence: Tuple[str, ...] = ()    # ids of the records the guard used
     cleared_by: Optional[str] = None  # for a hold: what ends it
     details: Mapping[str, Any] = field(default_factory=dict)
+    acknowledged: bool = False        # passes only because a named human acknowledged this hold
 
 
 @dataclass(frozen=True)
@@ -89,6 +90,7 @@ class Approval:
     role: str
     principal_class: str = HUMAN
     at: Optional[datetime] = None
+    acknowledged: Tuple[str, ...] = ()   # the holds this person named and accepted
 
 
 @dataclass(frozen=True)
@@ -112,12 +114,30 @@ class Subject:
     approvals: Tuple[Approval, ...] = ()
     declared_emergency_pattern: Optional[str] = None
 
+    def acknowledged_by(self, hold: str, roles: Sequence[str]) -> Optional[Approval]:
+        """The named human, holding one of the roles, who acknowledged this hold by name.
+        An approval that does not name the hold does not clear it."""
+        for approval in self.approvals:
+            if (approval.principal.strip() and approval.principal_class == HUMAN and approval.role in roles
+                    and hold in approval.acknowledged):
+                return approval
+        return None
+
     def approval_from(self, roles: Sequence[str]) -> Optional[Approval]:
         """The first approval by a named human holding one of the roles."""
         for approval in self.approvals:
             if approval.principal.strip() and approval.principal_class == HUMAN and approval.role in roles:
                 return approval
         return None
+
+
+def cleared(guard: str, reason: str, approval: Approval, evidence=(), details=None) -> GuardResult:
+    """The answer of a guard whose hold a named human acknowledged."""
+    return GuardResult(
+        guard, PASS, f"{reason}; acknowledged by {approval.principal} ({approval.role})", tuple(evidence),
+        details={**(details or {}), "acknowledged_by": approval.principal, "acknowledged_role": approval.role},
+        acknowledged=True,
+    )
 
 
 def minutes(delta) -> str:

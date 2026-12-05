@@ -65,10 +65,34 @@
   <div class="card"><span>Objective{% if what_if %} (what-if; configured: {{ configured_objective }}){% endif %}</span><b>{{ report.objective_text }}</b><span>error budget {{ report.budget_text }}</span></div>
   <div class="card"><span>User-visible error rate</span><b>{{ report.indicator.error_rate_text }}</b><span>{{ report.indicator.errors }} of {{ report.indicator.valid }} requests</span></div>
   <div class="card"><span>Burn rate</span><b>{{ report.indicator.burn.text }}</b><span>error rate ÷ error budget</span></div>
+  {% with budget=report.error_budget %}{% if budget %}
+  <div class="card" data-testid="error-budget"><span>{{ budget.window }} error budget left</span><b>{{ budget.remaining_text }}</b><span>{{ budget.spent_text }} spent in these {{ budget.observed }}; {{ budget.time_left_text }}</span></div>
+  {% endif %}{% endwith %}
   <div class="card"><span>Raw, before exclusions</span><b>{{ report.raw.error_rate_text }}</b><span>{{ report.raw.errors }} of {{ report.raw.requests }}; {{ report.indicator.excluded }} excluded</span></div>
   <div class="card"><span>Tiers firing</span><b>{% if report.ladder.firing %}{{ report.ladder.firing|join:", " }}{% else %}none{% endif %}</b><span>of {{ report.ladder.tiers|length }}</span></div>
   <div class="card"><span>Alert route</span><b>{{ report.ladder.alert.route }}</b><span>{{ report.ladder.alert.text }}</span></div>
 </div>
+
+{% with budget=report.error_budget %}{% if budget %}
+<p class="note">Error budget: {{ budget.basis_text }}.{% if budget.allowed_failures %} At this traffic the whole budget is {{ budget.allowed_failures }} failed requests.{% endif %}</p>
+{% endif %}{% endwith %}
+
+{% with affected=report.affected %}{% if affected %}
+<h2>Affected services and routes</h2>
+<p class="note">{{ affected.rule }}. Users: {{ affected.users_text }}.{% for note in affected.notes %} {{ note }}.{% endfor %}</p>
+{% if affected.routes %}
+<table data-testid="affected-routes">
+  <tr><th>Service</th><th>Route</th><th>Affected</th><th>User-visible requests</th><th>Failed</th><th>Error rate</th><th>Excluded requests</th><th>of which failed</th></tr>
+  {% for route in affected.routes %}
+  <tr{% if route.affected %} class="firing"{% endif %}>
+    <td>{{ route.service }}</td><td style="text-align:left"><code>{{ route.route }}</code></td><td>{{ route.affected|yesno:"yes,no" }}</td>
+    <td>{{ route.requests }}</td><td>{{ route.errors }}</td><td>{{ route.error_rate_text }}</td>
+    <td>{{ route.excluded }}</td><td>{{ route.excluded_errors }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endif %}{% endwith %}
 
 <h2>Exclusions</h2>
 <table>

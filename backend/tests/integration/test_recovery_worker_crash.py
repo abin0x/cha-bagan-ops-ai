@@ -80,7 +80,8 @@ def test_restart_reconciles_committed_pr_and_merge_once(tmp_path, monkeypatch, p
     assert reviewed.status_code == 202, reviewed.json()
     call_command("run_worker", once=True)
     plan = platform.get(url).json()
-    arguments = {"plan_revision": plan["finding_revision"], "plan_digest": plan["proposal_digest"]}
+    arguments = {"plan_revision": plan["finding_revision"], "plan_digest": plan["proposal_digest"],
+                 "acknowledged_holds": [hold["guard"] for hold in plan["release_safety"]["clearable"]]}
     release = command(platform, url + "/actions", "release", **arguments)
     assert release.status_code == 202, release.json()
     accepted = release.json()

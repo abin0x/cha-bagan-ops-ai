@@ -46,6 +46,12 @@ export function Actions({ incident }: { incident: DjangoIncidentDetail }) {
     JSON.stringify(Object.fromEntries(FINDING_FIELDS.map((k) => [k, incident.finding?.[k] ?? (k.endsWith("_ids") ? [] : "")])), null, 2),
   );
   const [jsonError, setJsonError] = useState<string | null>(null);
+  // Holds the platform engineer names at release, as the backend's own release form asks.
+  const safety = incident.release_safety ?? null;
+  const clearable = safety?.clearable ?? [];
+  const [named, setNamed] = useState<string[]>([]);
+  const allNamed = clearable.every((h) => named.includes(h.guard));
+  const refused = safety?.outcome === "refuse" || safety?.rollback_target?.outcome === "refuse";
   const run = async (name: string, route: string, body: Record<string, unknown>) => {
     const out = await send(name, route, body);
     if (out.kind === "accepted") setRationale("");
@@ -116,21 +122,68 @@ export function Actions({ incident }: { incident: DjangoIncidentDetail }) {
       ) : null}
 
       {showRelease ? (
-        <div className={styles.actionRow}>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={busy !== null}
-            data-testid="dj-release"
-            onClick={() =>
-              // TODO(acknowledged_holds): send the holds the platform engineer acknowledged once the
-              // backend's release command accepts that field (not in docs/api.md on main yet).
-              run("release", "actions", { plan_revision: incident.proposal?.finding_revision, plan_digest: incident.proposal_digest })
-            }
-          >
-            {busy === "release" ? "Releasing…" : "Release to Git"}
-          </button>
-          <span className="small muted">Opens a pull request with the patch below.</span>
+        <div className={styles.actions} data-testid="dj-release-form">
+          {safety?.error ? (
+            <p className="small" role="alert" style={{ color: "var(--red-ink)" }} data-testid="dj-release-error">
+              The safety chain could not be evaluated ({safety.error}). A release will be refused.
+            </p>
+          ) : refused ? (
+            <p className="small" role="alert" style={{ color: "var(--red-ink)" }} data-testid="dj-release-refused">
+              The safety chain refuses this action ({safety?.deciding_guard ?? safety?.rollback_target?.guard ?? "rollback target"}):{" "}
+              {safety?.reason ?? safety?.rollback_target?.reason}
+            </p>
+          ) : null}
+          {clearable.length ? (
+            <fieldset className={styles.holds} data-testid="dj-holds">
+              <legend className="small">Active holds. Name each one you accept as the person releasing this action.</legend>
+              {clearable.map((h) => (
+                <label key={h.guard} className={`${styles.hold} small`}>
+                  <input
+                    type="checkbox"
+                    checked={named.includes(h.guard)}
+                    onChange={(e) => setNamed((now) => (e.target.checked ? [...now, h.guard] : now.filter((g) => g !== h.guard)))}
+                    data-testid={`dj-hold-${h.guard}`}
+                  />
+                  <span>
+                    <code>{h.guard}</code>: {h.reason}
+                    {h.roles?.length ? <span className="muted"> (may be cleared by {h.roles.join(", ")})</span> : null}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          ) : null}
+          {(safety?.guards ?? [])
+            .filter((g) => g.outcome !== "pass" && g.cleared_by !== "approval" && !clearable.some((h) => h.guard === g.guard))
+            .map((g) => (
+              <p key={g.guard} className="small muted">
+                <code>{g.guard}</code> {g.outcome}: {g.reason}
+              </p>
+            ))}
+          <div className={styles.actionRow}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy !== null || !allNamed}
+              data-testid="dj-release"
+              onClick={() =>
+                run("release", "actions", {
+                  plan_revision: incident.proposal?.finding_revision,
+                  plan_digest: incident.proposal_digest,
+                  // Only the holds this page listed; the backend evaluates the chain again and refuses a new one.
+                  ...(clearable.length ? { acknowledged_holds: clearable.map((h) => h.guard).filter((g) => named.includes(g)) } : {}),
+                })
+              }
+            >
+              {busy === "release" ? "Releasing…" : "Release to Git"}
+            </button>
+            <span className="small muted">
+              {allNamed
+                ? "Opens a pull request with the patch below."
+                : clearable.length === 1
+                  ? "Name the hold to release."
+                  : `Name all ${clearable.length} holds to release.`}
+            </span>
+          </div>
         </div>
       ) : null}
 

@@ -53,7 +53,7 @@ export const ROLES = {
 
 const TIERS = [
   { tier: 1, long: "1h", short: "5m", threshold: 14.4, route: "page" },
-  { tier: 2, long: "6h", short: "30m", threshold: 6, route: "page" },
+  { tier: 2, long: "6h", short: "30m", threshold: 6, route: "ticket" },
   { tier: 3, long: "24h", short: "2h", threshold: 3, route: "ticket" },
   { tier: 4, long: "72h", short: "6h", threshold: 1, route: "ticket" },
 ];

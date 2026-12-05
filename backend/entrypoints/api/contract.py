@@ -127,6 +127,8 @@ def slo(request):
         "objective": presenters.number(policy.objective),
         "objective_text": presenters.percent(policy.objective),
         "window_days": policy.window_days,
+        "opening_budget_spent": presenters.number(policy.opening_budget_spent),
+        "opening_budget_spent_text": presenters.percent(policy.opening_budget_spent),
         "exclusions": [
             {"id": rule.id, "enabled": rule.enabled, "condition": rule.describe()} for rule in policy.exclusions
         ],

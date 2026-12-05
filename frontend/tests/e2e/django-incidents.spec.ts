@@ -84,8 +84,16 @@ test("an SRE and a platform engineer take one incident from start to close", asy
   await expect(page.getByTestId("dj-incident")).toHaveCount(1);
   await page.goto(detailUrl);
   await expect(page.getByTestId("dj-review-submit")).toHaveCount(0);
+  // The safety chain holds the release on a recent human change until the platform engineer names it.
+  await expect(page.getByTestId("dj-holds")).toContainText("human_recency");
+  await expect(page.getByTestId("dj-release")).toBeDisabled();
+  await page.getByTestId("dj-hold-human_recency").check();
+  const released = page.waitForRequest((req) => req.url().endsWith("/actions") && req.method() === "POST");
   await page.getByTestId("dj-release").click();
+  expect(JSON.parse((await released).postData() ?? "{}").acknowledged_holds).toEqual(["human_recency"]);
   await expect(phase(page)).toHaveText("AWAITING_H2", { timeout: 15_000 });
+  // Worker steps that arrive while the page is open are announced as toasts.
+  await expect(page.getByTestId("dj-toast").filter({ hasText: /Pull request PR-\d+ opened/ })).toBeVisible();
   await expect(page.getByTestId("dj-diff")).toContainText("+        maxConnections: 200");
   await expect(page.getByTestId("dj-pr")).toContainText("infra/mesh");
 
@@ -103,6 +111,7 @@ test("an SRE and a platform engineer take one incident from start to close", asy
   // CI, merge, apply and the five healthy minutes come from the worker.
   await expect(page.getByTestId("dj-ci")).toContainText("passed", { timeout: 15_000 });
   await expect(phase(page)).toHaveText("AWAITING_H3", { timeout: 20_000 });
+  await expect(page.getByTestId("dj-toast").filter({ hasText: "of 5 healthy" }).last()).toBeVisible();
   await expect(page.getByTestId("dj-healthy")).toHaveText("5");
   await expect(page.getByTestId("dj-verification")).toContainText("of 5 healthy minutes");
   await expect(page.getByTestId("dj-merge")).not.toContainText("not merged");

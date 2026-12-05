@@ -8,7 +8,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from adapters.persistence import automation
+from adapters.persistence import automation, safety_gate
 from adapters.persistence.handoff import (
     CONTROLLED_DATASET, HandoffError, _digest, _incident, _receipt, _record, _result, change_phase,
     reopen_investigation,
@@ -18,6 +18,7 @@ from adapters.platform_tracing import span
 from adapters.remediation.local_git import LocalGitRecovery, RETRY_PATH
 from core.lifecycle.phases import VERIFICATION_RETRIES
 from core.ports.remediation import PR_BINDING_FIELDS, RecoveryTargetError
+from config.container import container
 from core.usecases.recovery import verify_recovery
 
 
@@ -92,19 +93,50 @@ def _verification_target(incident):
             "source": target.get("source", "configured controlled workload")}
 
 
-def release(incident_id, *, actor, role, plan_revision, plan_digest, idempotency_key):
-    """Authorize only opening an isolated pull request for the reviewed patch."""
+def release_holds(incident_id, *, services=None, merchants=()):
+    """The holds that stand in the way of releasing this incident's proposal now, for display."""
+    incident = _incident(incident_id, services, merchants=merchants)
+    try:
+        return safety_gate.current_holds(incident.dataset_id, incident.packet.get("cutoff"),
+                                         kill_switch=automation.paused(incident), packet=incident.packet)
+    except HandoffError as error:
+        return {"error": error.code, "message": error.message}
+
+
+def _refused(incident_id, actor, role, acknowledged, refusal, kind="controlled_release_refused"):
+    """A command the safety chain stopped leaves an audit event and nothing under its key."""
+    with transaction.atomic():
+        incident = _incident(incident_id, lock=True)
+        _record(incident, kind, actor, {
+            "error": refusal.code, "message": refusal.message, "role": role,
+            "acknowledged_holds": acknowledged or [], **refusal.details,
+        })
+
+
+def release(incident_id, *, actor, role, plan_revision, plan_digest, idempotency_key, acknowledged_holds=None):
+    """Authorize only opening an isolated pull request for the reviewed patch, after the
+    safety chain is evaluated again at this moment."""
     _require_role(role, "platform")
     _require_digest(plan_digest)
     if type(plan_revision) is not int or plan_revision < 1:
         raise HandoffError("invalid-field", 422, "Submit the displayed proposal revision.")
+    acknowledged = safety_gate.parse_acknowledged(acknowledged_holds, container().safety_policy())
+    request = [plan_revision, plan_digest] + ([sorted(acknowledged)] if acknowledged else [])
+    try:
+        return _release(incident_id, actor, role, plan_revision, plan_digest, idempotency_key, acknowledged, request)
+    except safety_gate.SafetyRefusal as refusal:
+        _refused(incident_id, actor, role, acknowledged, refusal)
+        raise
+
+
+def _release(incident_id, actor, role, plan_revision, plan_digest, idempotency_key, acknowledged, request):
     with transaction.atomic():
         incident = _incident(incident_id, lock=True)
-        receipt, created = _receipt(actor, f"release:{incident.pk}", idempotency_key,
-                                    _digest([plan_revision, plan_digest]))
+        receipt, created = _receipt(actor, f"release:{incident.pk}", idempotency_key, _digest(request))
         if not created:
             return _result(receipt, created)
-        if automation.paused(incident, lock=True):
+        paused = automation.paused(incident, lock=True)
+        if paused:
             raise HandoffError("automation-paused", 409, "Resume automation before releasing a new effect.")
         adapter = _target()
         if (incident.packet.get("mode", "hosted") != "hosted" or incident.dataset_id != CONTROLLED_DATASET
@@ -127,7 +159,12 @@ def release(incident_id, *, actor, role, plan_revision, plan_digest, idempotency
             raise HandoffError("ineffective-action", 409, "This action already failed to restore the same incident.")
         if incident.proposal["patch"][0]["path"] == RETRY_PATH and not failures:
             raise HandoffError("invalid-transition", 409, "The retry-policy change requires post-recovery evidence.")
-        approved = {"actor": actor, "occurred_at": timezone.now().isoformat()}
+        safety = safety_gate.check_release(
+            dataset_id=incident.dataset_id, cutoff=incident.packet.get("cutoff"), patch=incident.proposal["patch"],
+            actor=actor, role=role, acknowledged=acknowledged, kill_switch=paused, packet=incident.packet,
+        )
+        approved = {"actor": actor, "occurred_at": timezone.now().isoformat(), "role": role,
+                    "cleared_holds": safety["cleared_holds"]}
         row = previous or ControlledRecovery(incident=incident)
         verification_target = (previous.details.get("verification_target", {"scope": incident.scope, "merchants": []})
                                if previous else _verification_target(incident))
@@ -144,12 +181,24 @@ def release(incident_id, *, actor, role, plan_revision, plan_digest, idempotency
         _event(receipt, incident, "controlled_pr_requested", actor, {
             "effect_id": str(row.effect_id), "plan_revision": plan_revision, "plan_digest": plan_digest,
             "action_digest": action_digest, "verification_target": verification_target,
+            "safety": safety,
         })
         return _result(receipt, created)
 
 
 def approve_merge(incident_id, *, actor, role, pr_id, repository, target, plan_revision, base_sha, head_sha,
                   diff_digest, rationale="", idempotency_key):
+    """H2, after the safety chain is evaluated again at this moment."""
+    try:
+        return _approve_merge(incident_id, actor, role, pr_id, repository, target, plan_revision, base_sha,
+                              head_sha, diff_digest, rationale, idempotency_key)
+    except safety_gate.SafetyRefusal as refusal:
+        _refused(incident_id, actor, role, None, refusal, kind="h2_merge_refused")
+        raise
+
+
+def _approve_merge(incident_id, actor, role, pr_id, repository, target, plan_revision, base_sha, head_sha,
+                   diff_digest, rationale, idempotency_key):
     _require_role(role, "platform")
     _require_digest(diff_digest)
     _require_rationale(rationale)
@@ -180,6 +229,11 @@ def approve_merge(incident_id, *, actor, role, pr_id, repository, target, plan_r
             raise HandoffError(error.code, 409, str(error)) from None
         if binding != _binding(actual):
             raise HandoffError("stale-revision", 409, "The pull request has changed. Review the current Git diff.")
+        # Raises before anything is written: the receipt above is rolled back with it.
+        safety = safety_gate.check_merge(
+            dataset_id=incident.dataset_id, cutoff=incident.packet.get("cutoff"), patch=incident.proposal["patch"],
+            actor=actor, role=role, release=row.details.get("release") or {}, kill_switch=False, packet=incident.packet,
+        )
         now = timezone.now()
         grant = {
             "id": str(uuid4()), "actor": actor, "purpose": "conditional-merge", "status": "active",
@@ -192,7 +246,7 @@ def approve_merge(incident_id, *, actor, role, pr_id, repository, target, plan_r
         row.lease_token = row.lease_until = None
         row.save(update_fields=["details", "next_poll_at", "lease_token", "lease_until"])
         _set_state(incident, "AWAITING_CI")
-        _event(receipt, incident, "h2_merge_approved", actor, grant)
+        _event(receipt, incident, "h2_merge_approved", actor, {**grant, "safety": safety})
         return _result(receipt, created)
 
 

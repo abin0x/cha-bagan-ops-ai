@@ -48,7 +48,8 @@ def release_proposal(sre, platform):
     call_command("run_worker", once=True)
     proposed = platform.get(url).json()
     assert proposed["state"] == "PROPOSED", proposed["jobs"]
-    release = {"plan_revision": proposed["finding_revision"], "plan_digest": proposed["proposal_digest"]}
+    release = {"plan_revision": proposed["finding_revision"], "plan_digest": proposed["proposal_digest"],
+               "acknowledged_holds": [hold["guard"] for hold in proposed["release_safety"]["clearable"]]}
     assert command(sre, url + "/actions", "not-platform", **release).status_code == 403
     response = command(platform, url + "/actions", "release", **release)
     assert response.status_code == 202, response.content
@@ -256,8 +257,13 @@ def test_failed_merchant_recovery_reopens_and_requires_new_git_approval(target, 
     assert repeated.status_code == 409 and repeated.json()["error"] == "ineffective-action"
     row.proposal = original_proposal
     row.save(update_fields=["proposal"])
+    holds = [hold["guard"] for hold in platform.get(url).json()["release_safety"]["clearable"]]
+    assert {"human_recency", "emergency", "self_heal"} == set(holds)
+    held = command(platform, url + "/actions", "second-effect", plan_revision=row.finding_revision,
+                   plan_digest=proposed["proposal_digest"])
+    assert held.status_code == 409 and set(held.json()["clearable_holds"]) == set(holds)
     released = command(platform, url + "/actions", "second-effect", plan_revision=row.finding_revision,
-                       plan_digest=proposed["proposal_digest"])
+                       plan_digest=proposed["proposal_digest"], acknowledged_holds=holds)
     assert released.status_code == 202 and released.json()["recovery"]["effect_id"] != first_effect
     call_command("run_worker", once=True)
     second_pr = platform.get(url).json()["recovery"]["pr"]

@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from typing import List, Optional
 
-from core.safety.model import BY_APPROVAL, HOLD, NOT_ESTABLISHED, PASS, GuardResult, Subject
+from core.safety.model import BY_APPROVAL, HOLD, NOT_ESTABLISHED, PASS, GuardResult, Subject, cleared
 from core.safety.policy import SafetyPolicy
 
 QUOTE_LIMIT = 40
@@ -57,7 +57,7 @@ class Emergency:
             change, how = declared[0]
             reason = f"{change.id} by {change.principal} is a declared emergency change: {how}"
             evidence = tuple(c.id for c, _ in declared)
-            details = {"principal": change.principal}
+            details = {"principal": change.principal, "declaration": how}
         elif unknown or not undone:
             what = f"{unknown[0].id} has no commit message or declaration to check" if unknown \
                 else "the change the action would undo is not on record"
@@ -66,10 +66,7 @@ class Emergency:
             return GuardResult(
                 self.name, PASS, "no change the action would undo is a declared emergency", tuple(c.id for c in undone),
             )
-        approval = subject.approval_from(self.roles)
+        approval = subject.acknowledged_by(self.name, self.roles)
         if approval is not None:
-            return GuardResult(
-                self.name, PASS, f"{reason}; accepted by {approval.principal} ({approval.role})", evidence,
-                details={**details, "accepted_by": approval.principal},
-            )
+            return cleared(self.name, reason, approval, evidence, details)
         return GuardResult(self.name, HOLD, reason, evidence, BY_APPROVAL, details)

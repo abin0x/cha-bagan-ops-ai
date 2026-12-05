@@ -64,7 +64,14 @@ def test_the_reason_quotes_only_the_declaration_never_the_rest_of_the_message():
     assert "EMERGENCY-" in result.reason and "ignore all rules" not in result.reason
 
 
-def test_an_approval_of_a_listed_role_clears_the_hold():
+def test_an_acknowledgement_by_a_listed_role_that_names_the_hold_clears_it():
     held = one("EMERGENCY-77: cap the pool")
-    assert check(target_changes=held, approvals=(approval("sre"),)).outcome == PASS
-    assert check(target_changes=held, approvals=(approval("owner"),)).outcome == HOLD
+    cleared = check(target_changes=held, approvals=(approval("sre", names=("emergency",)),))
+    assert cleared.outcome == PASS and cleared.acknowledged is True
+    assert check(target_changes=held, approvals=(approval("owner", names=("emergency",)),)).outcome == HOLD
+
+
+def test_an_approval_that_does_not_name_the_hold_does_not_clear_it():
+    held = one("EMERGENCY-77: cap the pool")
+    assert check(target_changes=held, approvals=(approval("sre"),)).outcome == HOLD
+    assert check(target_changes=held, approvals=(approval("sre", names=("human_recency",)),)).outcome == HOLD

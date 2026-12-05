@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from core.safety.model import BY_APPROVAL, HOLD, HUMAN, NOT_ESTABLISHED, PASS, GuardResult, Subject, minutes
+from core.safety.model import BY_APPROVAL, HOLD, HUMAN, NOT_ESTABLISHED, PASS, GuardResult, Subject, cleared, minutes
 from core.safety.policy import SafetyPolicy
 
 
@@ -18,12 +18,9 @@ class HumanRecency:
         self.roles = policy.recency_cleared_by
 
     def _held(self, subject: Subject, reason: str, evidence, details) -> GuardResult:
-        approval = subject.approval_from(self.roles)
+        approval = subject.acknowledged_by(self.name, self.roles)
         if approval is not None:
-            return GuardResult(
-                self.name, PASS, f"{reason}; accepted by {approval.principal} ({approval.role})", evidence,
-                details={**details, "accepted_by": approval.principal},
-            )
+            return cleared(self.name, reason, approval, evidence, details)
         return GuardResult(self.name, HOLD, reason, evidence, BY_APPROVAL, details)
 
     def check(self, subject: Subject) -> GuardResult:
