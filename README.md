@@ -34,6 +34,7 @@ A *dataset* is one file of recorded telemetry for one scenario of the challenge.
 - **An autonomy level per incident** (`GET/POST /incidents/{id}/autonomy`). A named SRE sets L0 to L3 from the displayed version, with a rationale; the change is recorded as `autonomy_level_changed` and the incident's held actions are evaluated again at once. The kill switch puts every incident at L0. No model output can raise a level.
 - **One action at L3 through the Remediation port**: `circuit_break_single_route` on one affected route (`POST /incidents/{id}/route-actions`), with a dry run and an idempotency key. The safety chain decides each request. At L2 the action is held until a named SRE or platform engineer approves that exact action; at L3 it runs with no approval (`without_approval_at: L3` in `safety.yaml`). The adapter is a simulated cluster, and every record says "simulated".
 - **An approval timeout.** The worker escalates a held route action or a plan waiting in `PROPOSED` once the request is older than `approval_timeout.after` (10 minutes in `safety.yaml`). Nothing is approved by waiting; the plan moves to `APPROVAL_TIMED_OUT` (status `ESCALATED`) and the event is `approval_timed_out`.
+- **Editing a plan before its release** (`POST /incidents/{id}/plan-edits`). A named SRE or platform engineer changes a value of the proposed plan, with a rationale, from the displayed revision and digest. The safety chain checks the edited values first ("0" is refused as `invalid-rollback-target`). The edit is kept on the proposal and in the `plan_edited` event as a correction: who, role, time, rationale, before and after. The release and the pull request use the edited values, and the old digest is refused with `stale-revision`.
 
 The incident flow with the hosted model (investigation, review, plan) is covered by integration tests that use simulated model responses. The two tests that call the real model are paid and are skipped unless they are switched on.
 
@@ -55,7 +56,6 @@ The incident flow with the hosted model (investigation, review, plan) is covered
 
 - An engineering-manager role. The roles are on-call SRE (`sre`), platform engineer (`platform`) and service owner (`owner:<service>`).
 - A notification adapter. Nobody is paged: `page` and `ticket` are values in the SLO report.
-- Editing a plan before its release.
 - A Remediation adapter other than the simulated cluster for the route action.
 - A local model as a backup for the hosted one.
 - Any direct rollback. The actions that are executed are the pull request of the controlled recovery and the simulated `circuit_break_single_route`.
