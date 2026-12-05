@@ -9,6 +9,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db import close_old_connections, connections
 
+from adapters.persistence.guarded import expire_approvals
 from adapters.persistence.handoff import process_one
 from adapters.persistence.models import WorkerHeartbeat
 from adapters.persistence.recovery import process_one as process_recovery
@@ -30,6 +31,7 @@ class Command(BaseCommand):
         provider = OpenAIReasoning(api_key=api_key, model=model, service_tier=service_tier)
         if options["once"]:
             self.beat(worker_id, provider.configured)
+            expire_approvals()
             if not process_recovery():
                 process_one(provider=provider)
             return
@@ -48,6 +50,11 @@ class Command(BaseCommand):
                         self.beat(worker_id, provider.configured)
                     except Exception:
                         log.exception("heartbeat failed; retrying")
+                    try:
+                        # An approval request older than the policy's limit escalates; nothing is approved.
+                        expire_approvals()
+                    except Exception:
+                        log.exception("approval timeout sweep failed; retrying at the next beat")
                     close_old_connections()
                     self.stop_signal.wait(settings.WORKER_HEARTBEAT_SECONDS)
             finally:
