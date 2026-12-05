@@ -166,7 +166,7 @@ def _users_text(value) -> str:
         return f"{value.users} users saw a failure"
     if not value.errors:
         return "no user-visible failures"
-    return (f"unknown: the request rows carry no user or session id; {value.errors} user-visible failed "
+    return (f"unknown: the request rows carry no user or session id; {value.errors:,} user-visible failed "
             "requests is the most users who can have seen one")
 
 
