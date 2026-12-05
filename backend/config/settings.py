@@ -80,6 +80,7 @@ PORTS_CONFIG = Path(os.environ.get("PORTS_CONFIG", BASE_DIR / "config" / "ports.
 MECHANISMS_CONFIG = Path(os.environ.get("MECHANISMS_CONFIG", BASE_DIR / "config" / "mechanisms.yaml"))
 SLO_CONFIG = Path(os.environ.get("SLO_CONFIG", BASE_DIR / "config" / "slo.yaml"))
 SAFETY_CONFIG = Path(os.environ.get("SAFETY_CONFIG", BASE_DIR / "config" / "safety.yaml"))
+AGENT_CONFIG = Path(os.environ.get("AGENT_CONFIG", BASE_DIR / "config" / "agent.yaml"))
 _controlled_root = os.environ.get("CONTROLLED_RECOVERY_ROOT", "").strip()
 CONTROLLED_RECOVERY_ROOT = Path(_controlled_root).resolve() if _controlled_root else None
 

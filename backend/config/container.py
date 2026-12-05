@@ -10,6 +10,7 @@ from typing import Optional
 from django.conf import settings
 
 from adapters.clock.clocks import FixtureClock, SystemClock
+from adapters.config.agent_file import load_agent
 from adapters.config.mechanisms_file import load_mechanisms
 from adapters.config.ports_file import PortsConfig, load_ports
 from adapters.config.safety_file import load_safety
@@ -23,6 +24,7 @@ from adapters.persistence.event_store import MemoryAuditStore, PostgresAuditStor
 from adapters.platform_tracing import span
 from adapters.reasoning.fault import FaultReasoning
 from adapters.reasoning.rules import RulesReasoning
+from core.agent.policy import AgentPolicy
 from core.attribution.evidence import Bundle
 from core.ports import AuditStore, ChangeEventSource, Clock, LogQuery, MetricsQuery, Reasoning, TraceQuery
 from core.reasoning.contract import ReasoningRequest
@@ -41,6 +43,7 @@ configuration.register("ports", lambda: settings.PORTS_CONFIG, load_ports, reloa
 configuration.register("slo", lambda: settings.SLO_CONFIG, load_slo)
 configuration.register("mechanisms", lambda: settings.MECHANISMS_CONFIG, load_mechanisms)
 configuration.register("safety", lambda: settings.SAFETY_CONFIG, load_safety)
+configuration.register("agent", lambda: settings.AGENT_CONFIG, load_agent)
 
 
 @dataclass(frozen=True)
@@ -65,6 +68,10 @@ class Container:
 
     def safety_policy(self) -> SafetyPolicy:
         return configuration.get("safety")
+
+    def agent_policy(self) -> AgentPolicy:
+        """The agent's budget and tool allowlist, read when a run starts."""
+        return configuration.get("agent")
 
     def assess_safety(
         self, bundle: Bundle, result: Diagnosis, runtime: Optional[Runtime] = None, action: Optional[str] = None,

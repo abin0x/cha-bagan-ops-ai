@@ -1,0 +1,25 @@
+# The agent loop's limits and tool allowlist. Read when a run starts; a file that fails the
+# check is rejected as a whole and the last valid version stays in force (see /status).
+# The loop runs only when ports.yaml sets reasoning.loop to "agent".
+version: 1
+
+# Per incident, counted over every agent run of that incident. Reaching one stops the
+# agent and escalates with its trajectory.
+budget:
+  max_steps: 12                    # model turns
+  max_tool_calls: 30               # tool calls requested by the model
+  max_tokens: 60000                # model input plus output tokens
+  max_seconds: 300                 # wall-clock seconds spent in agent runs
+  max_identical_plans: 2           # the same call with the same arguments; one more is a loop
+  max_executed_actions_per_hour: 3 # read and shown; the agent executes no action in this version
+
+# The tools the agent may call. All are read-only queries or proposals; there is no shell
+# and no cluster write. Removing a tool here takes it away from the model.
+tools:
+  allowed:
+    - query_metrics
+    - query_logs
+    - get_trace
+    - list_changes
+    - propose_attribution
+    - propose_plan

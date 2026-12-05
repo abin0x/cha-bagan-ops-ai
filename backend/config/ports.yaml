@@ -21,6 +21,10 @@ metrics_query:
 reasoning:
   # rules: deterministic, no model. fault: replays recorded model outputs to exercise the guardrails.
   adapter: rules           # rules | fault
+  # How incident jobs ask the model. single_shot: one request and one structured answer.
+  # agent: the bounded tool loop (limits in agent.yaml); the hosted model when a key is
+  # configured, otherwise the deterministic rules sequence.
+  loop: single_shot        # single_shot | agent
   faults_file: fixtures/agentic/llm-faults.json
   allowed_actions: [open_revert_pr, apply_simulated_action, escalate]
 

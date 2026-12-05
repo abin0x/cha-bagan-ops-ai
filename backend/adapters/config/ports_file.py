@@ -18,6 +18,7 @@ CHOICES = {
     "audit_store": {"postgres", "memory"},
     "remediation": {"simulated"},
 }
+LOOPS = ("single_shot", "agent")
 
 
 class ConfigError(ValueError):
@@ -38,6 +39,7 @@ class PortsConfig:
     allowed_actions: tuple = ("open_revert_pr", "apply_simulated_action", "escalate")
     live: LiveConfig | None = None
     remediation_adapter: str = "simulated"
+    reasoning_loop: str = "single_shot"     # single_shot: one model request per job; agent: the bounded tool loop
 
 
 def _live_config(metrics: Mapping[str, Any]) -> LiveConfig:
@@ -95,6 +97,9 @@ def parse_ports(data: Mapping[str, Any]) -> PortsConfig:
     recheck = data["metrics_query"].get("recheck_seconds", 1)
     if isinstance(recheck, bool) or not isinstance(recheck, (int, float)) or recheck < 0:
         raise ConfigError("metrics_query.recheck_seconds must be a number of seconds, zero or more")
+    loop = data["reasoning"].get("loop", "single_shot")
+    if loop not in LOOPS:
+        raise ConfigError(f"reasoning.loop must be one of {list(LOOPS)}")
     return PortsConfig(
         clock=chosen["clock"],
         clock_at=clock_at,
@@ -108,6 +113,7 @@ def parse_ports(data: Mapping[str, Any]) -> PortsConfig:
         allowed_actions=tuple(data["reasoning"].get("allowed_actions") or ("escalate",)),
         live=_live_config(data["metrics_query"]) if chosen["metrics_query"] == "live" else None,
         remediation_adapter=chosen["remediation"],
+        reasoning_loop=loop,
     )
 
 
