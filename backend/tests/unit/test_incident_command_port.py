@@ -22,6 +22,9 @@ H2 = {"decision": "approve", "stage": "merge", "pr_id": "recovery-change", "repo
 ROUTES = [
     ("", {"dataset_id": "some/dataset"}, "sre", "start_investigation",
      ("some/dataset", "named-operator", {"as_of": None, "idempotency_key": "key-1", "reuse_prior_review": True})),
+    ("", {"dataset_id": "corrected/scenario-A", "reasoning_mode": "scripted"}, "sre", "start_investigation",
+     ("corrected/scenario-A", "named-operator", {"as_of": None, "idempotency_key": "key-1", "reuse_prior_review": True,
+                                               "reasoning_mode": "scripted"})),
     (f"/{INCIDENT_ID}/attribution", {"decision": "confirm", "finding_revision": 3, "evidence_digest": DIGEST}, "sre",
      "confirm_attribution", (INCIDENT_ID, "named-operator", {
          "role": "sre", "services": [], "decision": "confirm", "finding_revision": 3, "evidence_digest": DIGEST,

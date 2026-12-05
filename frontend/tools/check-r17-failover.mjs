@@ -217,12 +217,16 @@ try {
     };
   };
   const assertSavedReview = (body, receipt) => {
-    assert.equal(body.state, "REVIEWED");
+    assert.ok(["PLANNING", "PROPOSED"].includes(body.state), `unexpected state after review: ${body.state}`);
+    if (body.state === "PROPOSED") {
+      assert.equal(body.proposal?.action, "escalate", "Case L has no applicable configuration revert");
+    }
     assert.equal(body.operator.actor, actor);
     const events = body.history.filter((event) => event.type === "finding_reviewed");
     assert.equal(events.length, 1);
     assert.equal(events[0].actor, actor);
     assert.equal(events[0].version, receipt.event_seq);
+    assert.equal(events[0].payload.lifecycle?.phase, "PLANNING");
     return events.length;
   };
 
@@ -230,7 +234,7 @@ try {
   const operatorPath = `/operator/${incident}`;
   const first = await command(origin, `${path}/attribution`, 202, reviewKey, args);
   assert.ok(instances.includes(first.instance), `unexpected receipt server ${first.instance}`);
-  assert.equal(first.body.state, "REVIEWED");
+  assert.equal(first.body.state, "PLANNING");
   assert.equal(first.body.receipt.replayed, false);
   assert.equal((await page.goto(`${origin}${operatorPath}`)).status(), 200);
 
@@ -296,6 +300,7 @@ try {
   assert.deepEqual(duplicates.map(({ status }) => status).sort(), [200, 202]);
   const accepted = duplicates.find(({ status }) => status === 202);
   const replayed = duplicates.find(({ status }) => status === 200);
+  assert.equal(accepted.body.state, "PLANNING");
   assert.equal(accepted.body.receipt.replayed, false);
   assert.deepEqual(replayed.body.receipt, { ...accepted.body.receipt, replayed: true });
   const conflict = await command(loopback(apiPorts[replayed.instance]), reviewPath, 409, concurrent.reviewKey, {

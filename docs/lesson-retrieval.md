@@ -32,7 +32,7 @@ Promotion requires the Django permission `persistence.promote_lesson` plus the `
 
 ## Judge walkthrough with corrected Case A
 
-The [two demonstration candidates](../backend/examples/judge-lesson-candidates.jsonl) adapt public training fixtures I and M into checks for the release's payment policy. They are protocol-independent and intentionally contain no expected Case A finding or patch. The file ships without approval. Its fingerprint `fc08c2015fc8625411ea1d5fb9562a32045bda698536fcb4011883bcb88c50fc` matches the stock corrected Case A snapshot. If the active policy changes, those versions become ineligible.
+The [two demonstration candidates](../backend/examples/judge-lesson-candidates.jsonl) adapt public training fixtures I and M into checks for the release's payment policy. They are protocol-independent and intentionally contain no expected Case A finding or patch. Version 2 matches the stock corrected Case A snapshot under the merged paging policy. Import and approve that version for a new walkthrough. Earlier versions stay in the lesson history, and retrieval requires an exact policy match.
 
 From the repository root, use an existing named SRE or service owner in place of `alice`. For a fresh local demonstration, a trusted administrator can grant the scoped reviewer's explicit lesson-promotion permission once with the command below. The normal operator provisioning command in the release README creates the named SRE or owner account.
 
@@ -44,8 +44,8 @@ Inspect both procedures and their training provenance before approving them.
 
 ```sh
 docker compose exec api1 python manage.py lessons import examples/judge-lesson-candidates.jsonl --actor alice
-docker compose exec api1 python manage.py lessons approve demo-caller-overflow-check 1 --actor alice --reason "Reviewed public training-I procedure for the demonstration"
-docker compose exec api1 python manage.py lessons approve demo-payment-verification 1 --actor alice --reason "Reviewed public training-M procedure for the demonstration"
+docker compose exec api1 python manage.py lessons approve demo-caller-overflow-check 2 --actor alice --reason "Reviewed public training-I procedure for the demonstration"
+docker compose exec api1 python manage.py lessons approve demo-payment-verification 2 --actor alice --reason "Reviewed public training-M procedure for the demonstration"
 ```
 
 Start a **new** `corrected/scenario-A` incident in the authenticated operator workspace **after both approvals**, using the routed model workflow and the full 02:05 Dhaka evidence cutoff. The case's earlier historical clock and the new incident's operational memory cutoff serve different purposes. The Investigator can retrieve the caller-overflow check. Once its finding passes validation, the Planner can retrieve the payment verification check. The operator's **Lesson retrieval history** shows each version and mode. In `shadow`, both hits can be inspected and neither reaches the provider. To compare delivery, set `LESSON_RETRIEVAL_MODE=on` in the Compose environment, recreate the worker with `docker compose up -d worker`, and start another new incident. The **Agent decisions** table displays **Guidance sent** beside the version IDs actually present in the request after packet-size limits. Open the current evidence citations to see what supports the finding. Hosted calls require valid provider credentials; the repository's RAG integration test exercises both lookups without them.

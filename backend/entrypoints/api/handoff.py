@@ -193,10 +193,12 @@ def incidents(request, html=False):
         reuse_prior_review = data.get("reuse_prior_review") == "on" if html else data.get("reuse_prior_review", True)
         if type(reuse_prior_review) is not bool:
             raise ValueError("reuse_prior_review must be true or false.")
-        result = commands.start_investigation(dataset, request.user.get_username(), {
+        arguments = {
             "as_of": cutoff, "idempotency_key": _key(request, data), "reuse_prior_review": reuse_prior_review,
-            "reasoning_mode": data.get("reasoning_mode") or None,
-        })
+        }
+        if mode := data.get("reasoning_mode"):
+            arguments["reasoning_mode"] = mode
+        result = commands.start_investigation(dataset, request.user.get_username(), arguments)
     except UnknownDataset:
         return _error(request, html, "unknown-dataset", "Unknown fixture dataset.", 404)
     except TimeBasesDiffer as exc:

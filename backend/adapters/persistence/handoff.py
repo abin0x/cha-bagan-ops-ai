@@ -896,8 +896,10 @@ def process_one(*, provider=None, incident_id=None):
             elif result["status"] == "proposal":
                 incident.proposal = {
                     **result, "finding_revision": incident.finding_revision, "review": incident.review,
-                    "evidence_digest": incident.evidence_digest, "admission": incident.usage.get("admission"),
+                    "evidence_digest": incident.evidence_digest,
                 }
+                if incident.packet.get("mode") != "rules":
+                    incident.proposal["admission"] = incident.usage.get("admission")
                 change_phase(incident, "PROPOSED")
             else:
                 change_phase(incident, "NEEDS_REVIEW", reason=result["status"])

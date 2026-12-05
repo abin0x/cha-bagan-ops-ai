@@ -65,6 +65,10 @@ def test_a_full_case_a_run_rebuilds_from_its_events_to_the_status_of_the_row(tar
         ("VERIFYING", "AWAITING_H3"), ("AWAITING_H3", "CLOSED"),
     ]
     by_type = {event.type: event.payload["lifecycle"] for event in events}
+    assert [(move["from_phase"], move["to_phase"]) for move in by_type["finding_admitted"]["moves"]] == [
+        ("INVESTIGATING", "AWAITING_REVIEW"), ("AWAITING_REVIEW", "PLANNING"),
+    ]
+    assert by_type["finding_reviewed"] == {"status": "PLANNING", "phase": "PLANNING"}
     assert by_type["h2_merge_approved"]["status"] == "EXECUTING" and by_type["h2_merge_approved"]["phase"] == "AWAITING_CI"
     assert by_type["verification_acknowledged"] == {"status": "VERIFYING", "phase": "AWAITING_H3"}
     assert by_type["h3_closed"]["moves"][0]["steps"] == [
@@ -82,9 +86,10 @@ def test_a_recovery_held_on_a_permanent_error_is_escalated_and_rebuilds_the_same
     def unreadable(self, incident, pr_id):
         raise RecoveryTargetError("target-unreadable", "The controlled target cannot be read.")
 
-    monkeypatch.setattr(LocalGitRecovery, "inspect_pull_request", unreadable)
-    advance_clock(POLL_INTERVAL)
-    call_command("run_worker", once=True)
+    with monkeypatch.context() as patch:
+        patch.setattr(LocalGitRecovery, "inspect_pull_request", unreadable)
+        advance_clock(POLL_INTERVAL)
+        call_command("run_worker", once=True)
     held = platform.get(url).json()
     assert (held["status"], held["phase"], held["state"]) == ("ESCALATED", "RECOVERY_HELD", "RECOVERY_HELD")
     assert held["recovery"]["hold_reason"] == "target-unreadable"
@@ -95,7 +100,6 @@ def test_a_recovery_held_on_a_permanent_error_is_escalated_and_rebuilds_the_same
     assert (last.from_status, last.trigger, last.reason) == ("AWAITING_APPROVAL", "escalate", "target-unreadable")
     assert events[-1].type == "controlled_recovery_held"
 
-    monkeypatch.undo()
     advance_clock(timedelta(minutes=5))
     call_command("run_worker", once=True)
     refused = command(platform, url + "/approvals", "too-late", **h2_body(pr))
@@ -145,7 +149,7 @@ def test_an_applied_revision_that_changes_during_verification_holds_the_recovery
 
 def test_a_move_the_table_does_not_allow_is_a_conflict_and_appends_nothing(provider_wire):
     sre = signed_in("on-call-sre", "sre")
-    incident = start(sre)
+    incident = start(sre, reasoning_mode="baseline")
     url = "/incidents/" + incident["id"]
     call_command("run_worker", once=True)
     finding = sre.get(url).json()
@@ -176,7 +180,7 @@ def test_a_move_the_table_does_not_allow_is_a_conflict_and_appends_nothing(provi
 
 def test_responses_and_events_carry_the_status_and_the_phase(provider_wire):
     sre = signed_in("on-call-sre", "sre")
-    started = start(sre)
+    started = start(sre, reasoning_mode="baseline")
     assert (started["status"], started["phase"], started["state"]) == ("ATTRIBUTING", "INVESTIGATING", "INVESTIGATING")
     opening = started["history"][0]["payload"]["lifecycle"]
     assert (opening["status"], opening["phase"]) == ("ATTRIBUTING", "INVESTIGATING")

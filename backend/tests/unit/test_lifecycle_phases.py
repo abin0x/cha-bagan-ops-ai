@@ -15,6 +15,7 @@ BACKEND = Path(__file__).resolve().parents[2]
 ROWS = {(row.source, row.trigger, row.target) for row in TRANSITIONS}
 T0 = datetime(2026, 12, 3, 2, 5, tzinfo=timezone(timedelta(hours=6)))
 FLOW_FILES = [BACKEND / "adapters" / "persistence" / name for name in ("handoff.py", "recovery.py")]
+INCIDENT_STATE_FILES = [*FLOW_FILES, BACKEND / "adapters" / "persistence" / "merchant_incidents.py"]
 STATE_CHANGE = "change_phase"
 
 
@@ -217,12 +218,9 @@ def test_a_stream_with_no_lifecycle_record_or_a_forged_step_does_not_rebuild():
 # --- the flow assigns its state in one place --------------------------------------
 
 def trees():
-    """The code that can reach an incident row: the persistence package and whatever imports it."""
-    for folder in ("adapters", "entrypoints"):
-        for path in sorted((BACKEND / folder).rglob("*.py")):
-            text = path.read_text(encoding="utf-8")
-            if "persistence" in path.parts or "adapters.persistence" in text:
-                yield path, ast.parse(text)
+    """Incident state writers share a lifecycle; lesson versions have their own."""
+    for path in INCIDENT_STATE_FILES:
+        yield path, ast.parse(path.read_text(encoding="utf-8"))
 
 
 def enclosing_functions(tree):
@@ -252,7 +250,13 @@ def state_writes(tree):
         if isinstance(node, ast.Call):
             name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
             row_call = name in {"create", "update", "get_or_create", "update_or_create", "bulk_create", "HandoffIncident"}
-            if row_call and any(keyword.arg == "state" for keyword in node.keywords):
+            writes_state = any(keyword.arg == "state" for keyword in node.keywords)
+            writes_defaults = any(
+                keyword.arg in {"defaults", "create_defaults"} and isinstance(keyword.value, ast.Dict)
+                and any(isinstance(key, ast.Constant) and key.value == "state" for key in keyword.value.keys)
+                for keyword in node.keywords
+            )
+            if row_call and (writes_state or writes_defaults):
                 yield node.lineno, owner.get(node)
             if name == "setattr" and len(node.args) > 1 and getattr(node.args[1], "value", None) == "state":
                 yield node.lineno, owner.get(node)
@@ -273,8 +277,11 @@ def test_the_check_sees_an_assignment_a_keyword_and_a_setattr():
         "def elsewhere(incident, rows):\n    incident.state = 'CLOSED'\n"
         "    rows.update(state='CLOSED')\n    setattr(incident, 'state', 'CLOSED')\n"
         "    metric('revisions', 1, state='matching')\n"
+        "    rows.get_or_create(pk=key, defaults={'state': 'INVESTIGATING'})\n"
     )
-    assert list(state_writes(sample)) == [(2, "change_phase"), (4, "elsewhere"), (5, "elsewhere"), (6, "elsewhere")]
+    assert list(state_writes(sample)) == [
+        (2, "change_phase"), (4, "elsewhere"), (5, "elsewhere"), (6, "elsewhere"), (8, "elsewhere"),
+    ]
 
 
 def test_every_state_the_flow_names_is_a_known_phase():
