@@ -23,9 +23,3 @@ tools:
     - list_changes
     - propose_attribution
     - propose_plan
-
-# How long an approval request may wait. One that times out escalates; it never approves.
-# Read and shown; the wait itself is enforced where approvals are requested.
-approvals:
-  timeout_minutes: 10
-  on_timeout: escalate
