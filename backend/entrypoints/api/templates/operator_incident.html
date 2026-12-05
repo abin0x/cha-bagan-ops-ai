@@ -17,13 +17,14 @@
       {% endif %}
       <div><dt>Window coverage</dt><dd>{% widthratio incident.impact.coverage 1 100 %}%</dd></div>
       <div><dt>Task priority</dt><dd>{{ incident.priority }}</dd></div>
+      <div><dt>Status</dt><dd>{{ incident.status|default:"none" }}</dd></div>
       <div><dt>State</dt><dd>{{ incident.state }}</dd></div>
     </dl>
     <p class="muted">Evidence cutoff <time>{{ incident.cutoff }}</time></p>
     {% if pending %}
       <p role="status">
         {% if incident.state == 'INVESTIGATING' %}{% if incident.investigation_mode == 'rules' %}Waiting for the rules-based diagnosis.{% elif incident.investigation_mode == 'fault_replay' %}Checking recorded model responses.{% else %}Waiting for the Investigator.{% endif %}
-        {% elif incident.state == 'PLANNING' %}Waiting for the Recovery Planner.
+        {% elif incident.state == 'PLANNING' %}{% if incident.investigation_mode == 'rules' %}Waiting for the rules-based plan.{% else %}Waiting for the Recovery Planner.{% endif %}
         {% else %}Waiting for the recovery worker.
         {% endif %} This view refreshes every 10 seconds.
       </p>
@@ -184,7 +185,7 @@
         <p><strong>Recovery Planner requested evidence.</strong> {{ event.payload.result.missing_evidence }}</p>
       {% endif %}{% endfor %}
       {% if incident.investigation_mode == 'rules' %}
-        <p>Review the cited records below. The signed review stays with this fixture replay.</p>
+        <p>Review the cited records below. Confirming or correcting this finding sends the accepted revision to the rules-based planner. No model is asked.</p>
       {% else %}
         <p>Review the cited records below. Confirming or correcting this finding sends the accepted revision to the Recovery Planner.</p>
       {% endif %}
@@ -213,18 +214,20 @@
 
   {% if incident.proposal %}
     <section class="panel">
-      <h2>Saved Recovery Planner proposal</h2>
+      <h2>{% if incident.investigation_mode == 'rules' %}Saved rules-based proposal{% else %}Saved Recovery Planner proposal{% endif %}</h2>
       <p>{{ incident.proposal.summary }}</p>
       <dl>
+        <dt>Action</dt><dd><code>{{ incident.proposal.action }}</code></dd>
         <dt>Based on finding</dt><dd>Revision {{ incident.proposal.finding_revision }}, reviewed by {{ incident.proposal.review.actor }}</dd>
         <dt>Target</dt><dd><code>{{ incident.proposal.target }}</code></dd>
-        <dt>Expected signal</dt><dd>{{ incident.proposal.expected_signal }}</dd>
-        <dt>Recovery check</dt><dd>{{ incident.proposal.verification }}</dd>
-        <dt>Rollback</dt><dd>{{ incident.proposal.rollback }}</dd>
+        {% if incident.proposal.expected_signal %}<dt>Expected signal</dt><dd>{{ incident.proposal.expected_signal }}</dd>{% endif %}
+        {% if incident.proposal.verification %}<dt>Recovery check</dt><dd>{{ incident.proposal.verification }}</dd>{% endif %}
+        {% if incident.proposal.rollback %}<dt>Rollback</dt><dd>{{ incident.proposal.rollback }}</dd>{% endif %}
         <dt>Cited evidence</dt><dd>
           {% for id in incident.proposal.evidence_ids %}<a href="#evidence-{{ id }}"><code>{{ id }}</code></a> {% endfor %}
         </dd>
       </dl>
+      {% if incident.proposal.patch %}
       <h3>Proposed patch</h3>
       <div class="scroll"><table>
         <thead><tr><th>Repository / path</th><th>Base revision</th><th>Field</th><th>Observed</th><th>Proposed</th><th>Evidence</th></tr></thead>
@@ -234,6 +237,7 @@
           <td><a href="#evidence-{{ change.change_id }}">{{ change.change_id }}</a></td>
         </tr>{% endfor %}</tbody>
       </table></div>
+      {% endif %}
     </section>
   {% endif %}
 
@@ -264,7 +268,7 @@
     <div class="scroll"><table>
       <thead><tr><th>Agent</th><th>Input revision</th><th>Priority</th><th>Status</th><th>Attempts</th></tr></thead>
       <tbody>{% for job in incident.jobs %}<tr>
-        <td>{% if job.task == 'planner' %}Recovery Planner{% elif job.task == 'investigator_sol' %}Sol Investigator{% elif job.task == 'fault_replay' %}Model fault replay{% else %}Investigator{% endif %}</td><td>{{ job.input_revision }}</td>
+        <td>{% if job.task == 'planner' %}{% if incident.investigation_mode == 'rules' %}Rules-based planner{% else %}Recovery Planner{% endif %}{% elif job.task == 'investigator_sol' %}Sol Investigator{% elif job.task == 'fault_replay' %}Model fault replay{% else %}Investigator{% endif %}</td><td>{{ job.input_revision }}</td>
         <td>{{ job.priority }}</td><td>{{ job.status }}{% if job.error_code %} · <code>{{ job.error_code }}</code>{% endif %}</td><td>{{ job.attempts }}</td>
       </tr>{% endfor %}</tbody>
     </table></div>

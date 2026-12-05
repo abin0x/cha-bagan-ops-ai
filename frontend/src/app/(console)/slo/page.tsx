@@ -29,7 +29,7 @@ export default async function SloPage({ searchParams }: { searchParams: Promise<
     <div className="stack" data-testid="slo-page">
       <PageHeader
         title="SLO & error budget"
-        description="Indicator, exclusions and the multi-window burn-rate ladder. Try another objective or moment."
+        description="The reliability target and how fast the budget is burning."
         endpoints={["GET /slo", "GET /api/datasets/{set}/{name}/slo", "GET /api/datasets/{set}/{name}/services"]}
       />
       {!choice.listed || !dataset ? (

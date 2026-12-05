@@ -6,6 +6,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Card, ui } from "@/components/ui/Page";
 import { int, pctOf, timeDhaka, TZ_LABEL } from "@/lib/format";
 import type { BackendSlo } from "@/lib/api/types";
+import { AffectedSetCard } from "./AffectedSet";
 import styles from "./slo.module.css";
 
 const STATE = {
@@ -33,6 +34,8 @@ export function BackendSloView({ r, datasets, objectiveInput, asOfInput }: { r: 
   const route = alert.route;
   const tiersTotal = r.ladder.tiers.length;
   const whatIf = objectiveInput !== "" || asOfInput !== "";
+  // The tier whose action is page: its threshold and its two windows are what the decision turns on.
+  const pager = r.ladder.tiers.find((x) => x.action === "page");
 
   return (
     <>
@@ -69,7 +72,38 @@ export function BackendSloView({ r, datasets, objectiveInput, asOfInput }: { r: 
         ) : null}
       </form>
 
-      <div className={styles.hero}>
+      <section className={ui.glance} aria-label="Summary" data-testid="backend-glance">
+        <div className={ui.step}>
+          <span className={ui.stepLabel}><b>1</b> The promise</span>
+          <p className={ui.stepMain}>{r.objective_text} of requests must succeed</p>
+          <p className="small muted">
+            Allowed to fail (the error budget): {r.budget_text}. Measured at {r.measured_at} for <span className="mono">{r.service}</span>.
+            {r.error_budget?.status === "ok" ? ` ${r.error_budget.remaining_text} of the ${r.error_budget.window} budget is left.` : ""}
+          </p>
+        </div>
+        <div className={ui.step}>
+          <span className={ui.stepLabel}><b>2</b> What is happening</span>
+          <p className={ui.stepMain}>
+            {r.indicator.error_rate_text} are failing · {r.indicator.burn.text} the allowed rate
+          </p>
+          <p className="small muted">
+            {int(r.indicator.errors)} of {int(r.indicator.valid)} counted requests failed. {int(r.indicator.excluded)} left out by the exclusion rules below.
+          </p>
+        </div>
+        <div className={ui.step}>
+          <span className={ui.stepLabel}><b>3</b> The decision</span>
+          <p className={ui.stepMain}>
+            {route === "page" ? "Page: someone is called now" : route === "ticket" ? "Ticket: recorded, nobody is called" : "No alert"}
+          </p>
+          <p className="small muted">
+            {pager
+              ? `A page needs ${pager.factor_text} or more on both windows of tier ${pager.tier}. Now: ${pager.long.length} ${pager.long.decisive.text}, ${pager.short.length} ${pager.short.decisive.text}.`
+              : alert.text}
+          </p>
+        </div>
+      </section>
+
+      <div className={`${styles.hero} ${r.error_budget ? styles.heroFive : ""}`}>
         <section className={styles.heroCard} data-testid="backend-indicator">
           <span className={styles.heroLabel}>Error rate after exclusions · {r.measured_at}</span>
           <span className={styles.heroValue}>{r.indicator.error_rate_text}</span>
@@ -87,6 +121,18 @@ export function BackendSloView({ r, datasets, objectiveInput, asOfInput }: { r: 
           </span>
           <span className={styles.heroFoot}>Error rate ÷ budget {r.budget_text}. The page decision comes from the ladder below.</span>
         </section>
+        {r.error_budget ? (
+          <section className={styles.heroCard} data-testid="backend-budget" data-exhausted={r.error_budget.exhausted ? "yes" : "no"}>
+            <span className={styles.heroLabel}>{r.error_budget.window} error budget left</span>
+            <span className={styles.heroValueSm} data-testid="backend-budget-left">
+              {r.error_budget.remaining_text}
+            </span>
+            <span className={styles.heroFoot}>
+              {r.error_budget.status === "ok" ? `${r.error_budget.spent_text} spent in these ${r.error_budget.observed} · ${r.error_budget.time_left_text}` : r.error_budget.time_left_text}
+            </span>
+            <span className={styles.heroFoot}>Spent before the telemetry: {r.error_budget.opening_spent_text} (declared in slo.yaml, not measured)</span>
+          </section>
+        ) : null}
         <section className={styles.heroCard}>
           <span className={styles.heroLabel}>Objective · {r.service}</span>
           <span className={styles.heroValueSm} data-testid="backend-objective-text">
@@ -128,6 +174,8 @@ export function BackendSloView({ r, datasets, objectiveInput, asOfInput }: { r: 
           </span>
         </span>
       </div>
+
+      {r.affected ? <AffectedSetCard a={r.affected} testId="backend-affected" /> : null}
 
       <Card title="Exclusions" subtitle="What each rule takes out of the indicator, and the indicator with that rule alone switched off." flush testId="backend-exclusions">
         <div className="table-wrap">

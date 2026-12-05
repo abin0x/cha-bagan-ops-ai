@@ -22,7 +22,7 @@ export default async function RevisionsPage({ searchParams }: { searchParams: Pr
     <div className="stack" data-testid="revisions-page">
       <PageHeader
         title="Revisions"
-        description="Configuration changes in Git with author, commit, merge and sync times."
+        description="Config changes in Git: who, and when they went live."
         endpoints={["GET /revisions?dataset={id}&object={Kind/name}"]}
       />
       <DatasetPicker action="/revisions" choice={choice}>

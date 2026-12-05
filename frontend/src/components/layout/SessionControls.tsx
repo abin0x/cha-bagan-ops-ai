@@ -9,10 +9,10 @@ import type { RoleId, Session } from "@/lib/api/types";
 import styles from "./shell.module.css";
 
 export const DEMO_ROLES: { id: RoleId; label: string; icon: IconName; can: string }[] = [
-  { id: "sre", label: "On-call SRE", icon: "pulse", can: "Investigate, confirm or correct, take over, stop the agent, close after verification." },
-  { id: "platform", label: "Platform engineer", icon: "server", can: "Edit plans, approve exact revisions and PR diffs, set autonomy, operate the kill switch." },
-  { id: "owner", label: "Service owner", icon: "building", can: "Confirm or correct attribution for the services their team owns; review delegated plans." },
-  { id: "manager", label: "Engineering manager", icon: "trend", can: "Read incidents, budgets, decisions and outcomes. No commands." },
+  { id: "sre", label: "On-call SRE", icon: "pulse", can: "Confirm the cause, take over, stop all automation, close." },
+  { id: "platform", label: "Platform engineer", icon: "server", can: "Approve fixes and PR merges, release actions." },
+  { id: "owner", label: "Service owner", icon: "building", can: "Confirm the cause for their own services." },
+  { id: "manager", label: "Engineering manager", icon: "trend", can: "Read only. No commands." },
 ];
 
 const initials = (name: string) =>

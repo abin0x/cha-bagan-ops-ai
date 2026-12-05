@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from core.attribution.evidence import (
     Bundle, EvidenceRef, Settings, Signals, leaf_error_spans, matching, signals, trace_gaps,
 )
+from core.attribution.excerpt import excerpt_around
 from core.domain.telemetry import ChangeEvent
 from core.slo.policy import PolicyError, parse_duration
 
@@ -573,8 +574,7 @@ def _untrusted(bundle: Bundle) -> List[UntrustedText]:
         for pattern in patterns:
             match = pattern.search(text)
             if match:
-                begin = max(0, match.start() - 20)
-                found.append(UntrustedText(ref, where, text[begin: match.end() + 60].replace("\n", " ")))
+                found.append(UntrustedText(ref, where, excerpt_around(text, match.start(), match.end())))
                 return
 
     for change in bundle.changes:

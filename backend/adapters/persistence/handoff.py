@@ -19,12 +19,14 @@ from adapters.persistence.merchant_incidents import merchant_projection
 from adapters.persistence.models import ControlledRecovery, EventRecord, HandoffIncident, HandoffReceipt, LessonLookup, ReasoningJob
 from adapters.platform_tracing import span
 from adapters.reasoning.contracts import validate_rules_finding
-from adapters.reasoning.measurement import pin_cohorts, fallback_inputs
 from adapters.reasoning.fault import FaultReasoning
+from adapters.reasoning.measurement import pin_cohorts, fallback_inputs
+from adapters.reasoning.rules import RulesReasoning
 from adapters.reasoning.scripted import ScriptedRecovery
 from adapters.reasoning.workflow import ReasoningFailure, propose, validate_finding, _public_context
 from config.container import container
 from core.domain.events import NewEvent
+from core.lifecycle import phases
 from core.reasoning.contract import ReasoningRequest, check_output
 
 
@@ -49,6 +51,10 @@ RECOVERABLE_OUTPUT = {
     "unsupported_field_mechanism", "insufficient_current_impact",
 }
 FINDING_STATES = {"finding": "AWAITING_REVIEW", "needs_evidence": "NEEDS_REVIEW", "no_incident": "NO_INCIDENT"}
+# The facts a plan request carries, as the diagnosis saved with the evidence names them.
+PLAN_FACTS = ("status", "confidence", "cause", "amplifiers", "ruled_out", "gaps", "question", "rollback_target",
+              "prior_remediation", "repeat_allowed", "mechanism_confidence", "change_status", "outcome_note",
+              "candidates", "latent_risks")
 
 
 class HandoffError(Exception):
@@ -77,11 +83,35 @@ def _priority(impact):
     return "P2"
 
 
+def change_phase(incident, target, *, reason=""):
+    """The one place the running state of an incident is assigned.
+
+    The lifecycle table decides: a move it does not allow raises the wrong-status
+    conflict and leaves the incident as it was. An allowed move is kept on the incident
+    until `_record` stores it with the next event of the same transaction.
+    """
+    source = incident.state or None
+    if source == target:
+        return
+    try:
+        move = phases.decide(source, target)
+    except phases.PhaseMoveRefused as refused:
+        raise HandoffError("invalid-transition", 409, str(refused)) from None
+    reason = reason if isinstance(reason, str) else ""
+    if move.needs_reason and not reason.strip():
+        raise ValueError(f"the move from {source} to {target} needs a reason")
+    incident.state = target
+    incident.pending_moves = [*getattr(incident, "pending_moves", ()), phases.describe(move, reason)]
+
+
 def _record(incident, kind, actor, payload):
     stream = str(incident.pk)
     store = PostgresAuditStore()
     previous = store.stream_version(stream)
-    event = NewEvent(kind, actor, timezone.now(), payload)
+    lifecycle = phases.snapshot(incident.state)
+    if getattr(incident, "pending_moves", None):
+        lifecycle["moves"], incident.pending_moves = incident.pending_moves, []
+    event = NewEvent(kind, actor, timezone.now(), {**payload, "lifecycle": lifecycle})
     return store.append(stream, previous, [event])[0].version
 
 
@@ -94,7 +124,7 @@ def _admit(incident, source, stage, *, job=None, reviewer=None):
     incident.usage["admission"] = admission
     ReasoningJob.objects.get_or_create(incident=incident, task="planner", input_revision=incident.finding_revision,
                                        defaults={"priority": incident.priority})
-    incident.state = "PLANNING"
+    change_phase(incident, "PLANNING")
     _record(incident, "finding_admitted", reviewer or stage, admission)
 
 
@@ -115,7 +145,7 @@ def _schedule_fallback(incident, job, reason, finding):
     incident.usage["fallback_context"] = context
     ReasoningJob.objects.get_or_create(incident=incident, task=FALLBACK_TASK, input_revision=job.input_revision,
                                        defaults={"priority": incident.priority})
-    incident.state = "INVESTIGATING"
+    change_phase(incident, "INVESTIGATING")
     _record(incident, "investigation_escalated", "luna", {
         "reason": reason, "from_job": job.pk, "evidence_digest": incident.evidence_digest,
         "input_revision": job.input_revision, "question": context["question"],
@@ -127,6 +157,7 @@ def reopen_investigation(incident, packet, *, failed_effect_id, blocked_action_d
     failed_effect_id = str(failed_effect_id)
     if incident.usage.get("failed_effect_id") == failed_effect_id:
         return
+    change_phase(incident, "INVESTIGATING", reason="verification-failed")
     _record(incident, "investigation_reopened", "verifier", {
         "failed_effect_id": failed_effect_id, "blocked_action_digest": blocked_action_digest,
         "previous_finding_revision": incident.finding_revision, "previous_evidence_digest": incident.evidence_digest,
@@ -142,7 +173,6 @@ def reopen_investigation(incident, packet, *, failed_effect_id, blocked_action_d
     incident.evidence_digest = _digest(packet)
     incident.finding = incident.review = incident.proposal = None
     incident.priority = _priority(packet["impact"])
-    incident.state = "INVESTIGATING"
     incident.save(update_fields=["packet", "evidence_digest", "finding_revision", "finding", "review", "proposal",
                                  "priority", "state", "usage"])
     ReasoningJob.objects.create(incident=incident, task="investigator", input_revision=incident.finding_revision,
@@ -184,6 +214,7 @@ def _summary(incident):
         "impact": incident.packet["impact"],
         "investigation_mode": "fault_replay" if incident.packet.get("mode") == "fault" else incident.packet.get("mode", "hosted"),
         "state": incident.state,
+        **phases.snapshot(incident.state),
         "priority": incident.priority,
         "finding_revision": incident.finding_revision,
     }
@@ -316,10 +347,12 @@ def start(dataset_id, *, as_of=None, actor, idempotency_key, reuse_prior_review=
                     packet["pinned_cohorts"] = cohorts
             if packet.get("learning_policy") and packet.get("rules_finding"):
                 usage["review_advice"] = review_advice(packet, reuse_prior_review)
-            incident = HandoffIncident.objects.create(
+            incident = HandoffIncident(
                 dataset_id=dataset_id, scope=packet["scope"], packet=packet, evidence_digest=_digest(packet),
-                state="INVESTIGATING", priority=priority, usage=usage,
+                priority=priority, usage=usage,
             )
+            change_phase(incident, "INVESTIGATING")
+            incident.save(force_insert=True)
             ReasoningJob.objects.create(incident=incident, task="fault_replay" if fault_run else "investigator",
                                         input_revision=0, priority=priority)
             receipt.incident = incident
@@ -373,6 +406,8 @@ def review(incident_id, *, actor, role, services, decision, finding_revision, ev
                 raise HandoffError("invalid-field", 422, "Supply the supported replacement finding.")
             corrected = dict(correction)
             corrected.pop("provider", None)
+            if rules and corrected.get("owner") == "":
+                corrected["owner"] = None       # no owner established is stated as null, never as a blank
             validate = validate_rules_finding if rules else validate_finding
             try:
                 evidence = incident.packet
@@ -408,9 +443,9 @@ def review(incident_id, *, actor, role, services, decision, finding_revision, ev
             incident.review["mode"] = "manual"
         if decision == "decline":
             incident.usage.pop("admission", None)
-            incident.state = "NEEDS_REVIEW"
-        elif rules or manual:
-            incident.state = "REVIEWED"
+            change_phase(incident, "NEEDS_REVIEW", reason=rationale)
+        elif manual:
+            change_phase(incident, "REVIEWED")
         elif not confirming_direct:
             if incident.usage.get("routing_policy") == ROUTING_POLICY:
                 _admit(incident, "human", "human", reviewer=actor)
@@ -419,7 +454,7 @@ def review(incident_id, *, actor, role, services, decision, finding_revision, ev
                     incident=incident, task="planner", input_revision=incident.finding_revision,
                     priority=incident.priority
                 )
-                incident.state = "PLANNING"
+                change_phase(incident, "PLANNING")
         incident.save(update_fields=["finding", "finding_revision", "review", "state", "priority", "proposal", "usage"])
         receipt.incident = incident
         review_event = {
@@ -483,15 +518,11 @@ def _reserve(claim, guidance=None, *, prepare=False):
                     return None, 0, "sol-attempt-spent"
                 packet["fallback_context"] = incident.usage.get("fallback_context", {})
             packet["guidance"] = guidance or {}
-        if packet.get("mode") == "rules":
-            if job.task != "investigator":
-                return None, 0, "unsupported-rules-role"
-            _record(incident, "reasoning_started", job.task, {
-                "job": job.pk, "attempt": job.attempts, "input_revision": job.input_revision,
-                "reserved_tokens": 0, "reserved_seconds": 0, "adapter": "rules",
-            })
-            return packet, 0, ""
-        if job.queued_at + timedelta(seconds=RETRY_WINDOW_SECONDS) < timezone.now() + timedelta(seconds=ATTEMPT_SECONDS):
+        rules = packet.get("mode") == "rules"
+        if rules and job.task not in ("investigator", "planner"):
+            return None, 0, "unsupported-rules-role"
+        if not rules and (job.queued_at + timedelta(seconds=RETRY_WINDOW_SECONDS)
+                          < timezone.now() + timedelta(seconds=ATTEMPT_SECONDS)):
             return None, 0, "retry-window-exhausted"
         if job.task == "planner":
             admission = incident.usage.get("admission") or {}
@@ -505,6 +536,12 @@ def _reserve(claim, guidance=None, *, prepare=False):
                 return None, 0, "review-required"
             packet.update(reviewed_finding=incident.finding, finding_revision=incident.finding_revision,
                           review=incident.review)
+        if rules:
+            _record(incident, "reasoning_started", job.task, {
+                "job": job.pk, "attempt": job.attempts, "input_revision": job.input_revision,
+                "reserved_tokens": 0, "reserved_seconds": 0, "adapter": "rules",
+            })
+            return packet, 0, ""
         if prepare and routed:
             if incident.usage.get("steps", 0) >= STEP_LIMIT:
                 return None, 0, "incident-budget-exhausted"
@@ -557,6 +594,67 @@ def _manual_review(incident, job, reason):
         incident.finding = {**validate_finding(finding, incident.packet), "provider": {"adapter": "manual_review"}}
         incident.finding_revision += 1
     return followup
+
+
+def _plan_request(incident_id, packet):
+    """What the deterministic planner may rely on: the diagnosis saved with the evidence at
+    its cutoff, for as long as the reviewed finding names the changes that diagnosis attributed.
+    Nothing is read again from the telemetry source."""
+    finding = packet["reviewed_finding"]
+    saved = (packet.get("diagnosis") or {}).get("attribution")
+    facts = {key: (saved or {}).get(key) for key in PLAN_FACTS}
+    facts["flagged_untrusted_text"] = [flag["ref"]["id"] for flag in (saved or {}).get("untrusted_instructions", ())]
+    attributed = [field["change_id"] for field in (facts["cause"] or {}).get("fields", ())]
+    if saved is None:
+        facts["status"] = "not saved with this evidence"
+    elif set(finding["change_ids"]) != set(attributed):
+        # A reviewer may name other changes. No previous value was checked for them, so the
+        # plan cannot be a revert: the adapter is told the attribution is not the diagnosed one.
+        facts["status"] = (f"corrected by the reviewer to {', '.join(finding['change_ids']) or 'no change'}, "
+                           f"which the saved diagnosis did not attribute (it attributed "
+                           f"{', '.join(attributed) or 'no change'})")
+    return ReasoningRequest(
+        task="propose_plan", incident_id=incident_id, dataset_id=packet["dataset_id"], facts=facts,
+        evidence_ids=tuple(finding["evidence_ids"]), allowed_actions=tuple(container().ports.allowed_actions),
+    )
+
+
+def _rules_proposal(incident_id, packet):
+    """Plan a reviewed rules finding with the deterministic adapter. Rules mode asks neither a
+    model nor the configured adapter, and an answer is used only after the output check."""
+    request = _plan_request(incident_id, packet)
+    output = RulesReasoning().propose(request)
+    if not output.available:
+        return {"status": "plan_unavailable", "failure": output.failure}
+    checked = check_output(output.raw, request)
+    if not checked.accepted:
+        return {"status": "plan_rejected", "violations": [
+            {"layer": item.layer, "code": item.code, "detail": item.detail} for item in checked.violations]}
+    plan = checked.proposal
+    changes = [{"field": plan.field, "to_value": plan.to_value}] if plan.field is not None else []
+    changes.extend(plan.additional_changes)
+    rows = {row["id"]: row for row in packet["evidence"]}
+    attributed = {field["field"]: field for field in (request.facts["cause"] or {}).get("fields", ())}
+    patch = []
+    for change in changes:
+        source = attributed[change["field"]]
+        row = rows.get(source["change_id"], {})
+        patch.append({
+            "change_id": source["change_id"], "target": plan.target, "field": change["field"],
+            "from_value": source["current_value"], "to_value": change["to_value"],
+            "base_revision": source["commit_sha"], "repository": row.get("repository"),
+            "path": row.get("path"), "object_kind": row.get("object_kind"),
+        })
+    return {
+        "status": "proposal", "action": plan.action, "summary": plan.rationale, "target": plan.target,
+        "evidence_ids": list(plan.evidence), "change_ids": [item["change_id"] for item in patch], "patch": patch,
+        "plan": {
+            "ladder_level": plan.ladder_level, "action": plan.action, "target": plan.target, "field": plan.field,
+            "to_value": plan.to_value, "additional_changes": [dict(item) for item in plan.additional_changes],
+            "evidence": list(plan.evidence), "rationale": plan.rationale, "idempotency_key": plan.idempotency_key,
+        },
+        "finding_revision": packet["finding_revision"],
+    }
 
 
 def _fault_policy(packet):
@@ -633,7 +731,7 @@ def _process_fault_replay(claim):
                 terminal = "fault-replay-complete"
         replay.update(position=position, plans=counts)
         if terminal:
-            incident.state = "NEEDS_REVIEW"
+            change_phase(incident, "NEEDS_REVIEW", reason=terminal)
             job.status = "finished" if terminal in {"identical-plan-limit", "fault-replay-complete"} else "failed"
             job.error_code = terminal
             replay.update(stop_reason=terminal, skipped_vectors=max(0, policy["vector_count"] - position))
@@ -685,7 +783,9 @@ def process_one(*, provider=None, incident_id=None):
         if rules:
             metadata = {"adapter": "rules", "tokens_used": 0}
         try:
-            if rules:
+            if rules and claim.task == "planner":
+                result = {**_rules_proposal(str(claim.incident_id), packet), "provider": metadata}
+            elif rules:
                 result = {**validate_rules_finding(packet.get("rules_finding"), packet), "provider": metadata}
             else:
                 with span(f"model.{claim.task}"):
@@ -767,8 +867,10 @@ def process_one(*, provider=None, incident_id=None):
                 _schedule_fallback(incident, job, error, {})
             else:
                 job.status = "failed"
-                incident.state = ("NEEDS_REVIEW" if claim.task == FALLBACK_TASK and
-                                  (error in RECOVERABLE_OUTPUT or error == "sol-attempt-spent") else "DEGRADED")
+                unresolved_fallback = claim.task == FALLBACK_TASK and (
+                    error in RECOVERABLE_OUTPUT or error == "sol-attempt-spent"
+                )
+                change_phase(incident, "NEEDS_REVIEW" if unresolved_fallback else "DEGRADED", reason=error)
                 if incident.packet.get("mode") != "rules":
                     audit["fallback"] = _manual_review(incident, job, error)
                 if retryable:
@@ -786,7 +888,7 @@ def process_one(*, provider=None, incident_id=None):
                 else:
                     incident.finding_revision += 1
                     incident.finding = result
-                    incident.state = FINDING_STATES[result["status"]]
+                    change_phase(incident, FINDING_STATES[result["status"]], reason=result["status"])
                     if routed and result["status"] == "finding":
                         _admit(incident, "investigator", stage, job=job)
                 if "review_advice" in incident.usage:
@@ -796,9 +898,9 @@ def process_one(*, provider=None, incident_id=None):
                     **result, "finding_revision": incident.finding_revision, "review": incident.review,
                     "evidence_digest": incident.evidence_digest, "admission": incident.usage.get("admission"),
                 }
-                incident.state = "PROPOSED"
+                change_phase(incident, "PROPOSED")
             else:
-                incident.state = "NEEDS_REVIEW"
+                change_phase(incident, "NEEDS_REVIEW", reason=result["status"])
         job.lease_token = None
         job.lease_until = None
         job.save(update_fields=["status", "lease_token", "lease_until", "error_code", "available_at"])

@@ -44,6 +44,12 @@ PATHS = {
     "recovery seen, then lost": (2, TO_VERIFYING + ["record_recovery", "verification_failed"], "PLANNING"),
     "escalated, resumed, closed by hand": (
         2, TO_PLANNING + ["escalate", "resume", "plan_no_action", "record_recovery", "close"], "RESOLVED"),
+    "planning handed back to a reviewer": (2, TO_PLANNING + ["request_review"], "NEEDS_REVIEW"),
+    "a step of the execution needs its own approval": (
+        2, TO_APPROVAL + ["approve", "request_approval", "approve", "complete_execution", "record_recovery", "close"],
+        "RESOLVED"),
+    "recovery withdrawn, seen again, closed": (
+        2, TO_VERIFYING + ["record_recovery", "withdraw_recovery", "record_recovery", "close"], "RESOLVED"),
     "reopened and closed again": (
         2, TO_RESOLVED + ["reopen", "attribute_cause", "start_planning", "plan_no_action", "record_recovery", "close"],
         "RESOLVED"),

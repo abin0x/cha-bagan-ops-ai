@@ -52,7 +52,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
     <div className="stack" data-testid="audit-page">
       <PageHeader
         title="Audit trail"
-        description="Every decision with its actor, time and reason. Append-only."
+        description="Every decision: who, when, why."
         endpoints={["GET /history", "GET /history/{entity_id}"]}
       />
       <AuditControls types={feed.ok ? feed.data.types : []} />

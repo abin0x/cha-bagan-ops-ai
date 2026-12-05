@@ -5,17 +5,21 @@ This is an anti-corruption layer. Everything is translated to the core's records
 label and attribute names that differ between producers are mapped through a short,
 explicit alias list (an unknown name is kept as it is, never guessed), and the keys that
 describe the intended answer are discarded before anything else can see them.
+
+The directory may change while the platform runs: a file that is added, rewritten or
+removed is seen at the next look (see files.py).
 """
 from __future__ import annotations
 
-import json
+import time
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import RLock
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from adapters.fixtures.part1 import UnknownDataset, parse_time
+from adapters.fixtures.files import Pace, Signature, UnknownDataset, UnreadableDataset, read_object, signature
+from adapters.fixtures.part1 import parse_time
 from core.domain.dataset import DatasetInfo, ServiceEntry
 from core.domain.telemetry import ChangeEvent, LogLine, MetricSeries, RequestObservation, Span, TimeWindow
 
@@ -40,6 +44,7 @@ OBJECT_KINDS = {
 }
 SOURCES = ("git", "gitops", "k8s_audit", "feature_flag")
 UNKNOWN = {"unknown", "", None}
+LISTING = object()
 
 
 def _plain(value: Mapping[str, Any]) -> Any:
@@ -78,56 +83,107 @@ class Part2Fixtures:
     """Datasets are the JSON files with a stepped window, found by listing sub-directories of
     `root`. A dataset id is `<directory name>/<file stem>`."""
 
-    def __init__(self, root: Path, keep: int = 3) -> None:
+    def __init__(
+        self, root: Path, keep: int = 3, recheck_seconds: float = 1.0, now: Callable[[], float] = time.monotonic
+    ) -> None:
         self.root = Path(root)
         self._keep = keep
         self._cache_lock = RLock()
-        self._documents: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
+        self._pace = Pace(recheck_seconds, now)
+        self._documents: "OrderedDict[str, Tuple[Optional[Signature], Dict[str, Any]]]" = OrderedDict()
         self._series: "OrderedDict[str, List[MetricSeries]]" = OrderedDict()
         self._paths: Optional[Dict[str, Path]] = None
+        self._stepped: Dict[Path, Tuple[Optional[Signature], bool]] = {}
 
     # --- finding -----------------------------------------------------------------------
 
-    @staticmethod
-    def _is_stepped(path: Path) -> bool:
+    def _is_stepped(self, path: Path) -> bool:
+        """Whether the head of the file says it is a stepped time series. The answer is
+        kept for as long as the file stays the same."""
+        now = signature(path)
+        held = self._stepped.get(path)
+        if held is not None and held[0] == now:
+            return held[1]
         try:
             with open(path, encoding="utf-8") as handle:
                 head = handle.read(600)
-        except OSError:
-            return False
-        return '"step_seconds"' in head
+        except (OSError, ValueError):
+            head = ""
+        self._stepped[path] = (now, '"step_seconds"' in head)
+        return self._stepped[path][1]
+
+    def _list(self) -> Dict[str, Path]:
+        found: Dict[str, Path] = {}
+        seen = set()
+        for pattern in ("*/*.json", "*/*/*.json"):
+            for path in sorted(self.root.glob(pattern)):
+                if path.stem in SKIP_STEMS or path.name.endswith(COMPACT_SUFFIX):
+                    continue
+                seen.add(path)
+                if self._is_stepped(path):
+                    found.setdefault(f"{path.parent.name}/{path.stem}", path)
+        for gone in set(self._stepped) - seen:
+            del self._stepped[gone]
+        return found
 
     def _index(self) -> Dict[str, Path]:
         with self._cache_lock:
-            if self._paths is None:
-                found: Dict[str, Path] = {}
-                for pattern in ("*/*.json", "*/*/*.json"):
-                    for path in sorted(self.root.glob(pattern)):
-                        if path.stem in SKIP_STEMS or path.name.endswith(COMPACT_SUFFIX) or not self._is_stepped(path):
-                            continue
-                        found.setdefault(f"{path.parent.name}/{path.stem}", path)
-                self._paths = found
+            if self._pace.due(LISTING) or self._paths is None:
+                self._paths = self._list()
             return self._paths
 
     def datasets(self) -> Sequence[str]:
         return list(self._index())
 
+    def has(self, dataset_id: str) -> bool:
+        """Whether this reader serves the dataset. A name that is not in the listing is
+        looked for once more on disk before it is called unknown, so a file that has just
+        arrived is served at once."""
+        with self._cache_lock:
+            if dataset_id in self._index():
+                return True
+            self._paths = self._list()
+            return dataset_id in self._paths
+
+    def _forget(self, dataset_id: str) -> None:
+        self._documents.pop(dataset_id, None)
+        self._series.pop(dataset_id, None)
+        self._pace.forget(dataset_id)
+
     def _document(self, dataset_id: str) -> Dict[str, Any]:
         with self._cache_lock:
-            if dataset_id in self._documents:
+            held = self._documents.get(dataset_id)
+            if held is not None and not self._pace.due(dataset_id):
                 self._documents.move_to_end(dataset_id)
-                return self._documents[dataset_id]
+                return held[1]
             path = self._index().get(dataset_id)
-            if path is None:
-                raise UnknownDataset(dataset_id)
-            with open(path, encoding="utf-8") as handle:
-                document = json.load(handle)
+            now = signature(path) if path is not None else None
+            if now is None:
+                # Not listed, or listed and since removed: look once more before saying so.
+                self._forget(dataset_id)
+                self._paths = self._list()
+                path = self._paths.get(dataset_id)
+                if path is None:
+                    raise UnknownDataset(dataset_id)
+                now = signature(path)
+            if held is not None and held[0] == now:
+                self._documents.move_to_end(dataset_id)
+                return held[1]
+            # New or changed: what was parsed before is dropped first, so a file that can no
+            # longer be read is refused and never answered from its earlier content.
+            self._forget(dataset_id)
+            shown = path.relative_to(self.root).as_posix()
+            document = read_object(path, dataset_id, shown)
             for key in COMMENTARY_KEYS:
                 document.pop(key, None)
-            self._documents[dataset_id] = document
+            if not isinstance(document.get("window"), dict):
+                raise UnreadableDataset(dataset_id, shown, "the file has no window")
+            self._documents[dataset_id] = (now, document)
+            self._pace.due(dataset_id)
             while len(self._documents) > self._keep:
                 dropped, _ = self._documents.popitem(last=False)
                 self._series.pop(dropped, None)
+                self._pace.forget(dropped)
             return document
 
     # --- description -------------------------------------------------------------------

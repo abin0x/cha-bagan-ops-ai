@@ -184,8 +184,10 @@ def test_worker_invalidates_h2_when_actual_base_changes(target, advance_clock, p
 
 
 def test_failed_merchant_recovery_reopens_and_requires_new_git_approval(target, advance_clock, provider_wire, monkeypatch):
+    from adapters.persistence.event_store import PostgresAuditStore
     from adapters.persistence.handoff import _digest
     from adapters.reasoning import openai
+    from core.lifecycle.phases import replay
 
     monkeypatch.setattr(settings, "CONTROLLED_VERIFICATION_MERCHANT", "demo-shop")
     monkeypatch.setattr(settings, "CONTROLLED_PROBE_RETRY_STORM", True)
@@ -207,6 +209,9 @@ def test_failed_merchant_recovery_reopens_and_requires_new_git_approval(target, 
     assert [(s["kind"], s["name"], s["eligible"], s["failed"], s["status"]) for s in scopes] == [
         ("service", "payments-api", 1000, 1, "holding"), ("merchant", "demo-shop", 100, 1, "unhealthy")]
     assert [event["type"] for event in reopened["history"]].count("investigation_reopened") == 1
+    lifecycle, phase = replay(incident_id, PostgresAuditStore().load(incident_id))
+    assert phase == "INVESTIGATING" and lifecycle.failed_verifications == 1
+    assert lifecycle.history[-1].trigger == "reinvestigate"
     assert command(sre, url + "/closure", "no-close", verification_digest="a" * 64).status_code == 409
     assert not set(CHANGES) & {row["id"] for row in reopened["evidence"]}
     assert RETRY_CHANGE_ID in {row["id"] for row in reopened["evidence"]}
@@ -272,6 +277,8 @@ def test_failed_merchant_recovery_reopens_and_requires_new_git_approval(target, 
     proof = {"verification_digest": verified["recovery"]["verification"]["digest"]}
     assert command(sre, url + "/verification", "ack-second", **proof).status_code == 202
     assert command(sre, url + "/closure", "close-second", **proof).json()["state"] == "CLOSED"
+    lifecycle, phase = replay(incident_id, PostgresAuditStore().load(incident_id))
+    assert phase == "CLOSED" and lifecycle.failed_verifications == 1
 
 
 def test_healthy_service_opens_one_linked_case_for_a_policy_qualified_merchant(monkeypatch):

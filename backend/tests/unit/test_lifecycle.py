@@ -115,7 +115,8 @@ def test_escalation_is_open_to_every_working_status_but_not_to_a_bare_detection(
 
 def test_every_way_into_escalated_and_every_failed_verification_and_reopening_needs_a_reason():
     for row in TRANSITIONS:
-        needs = (row.target is Status.ESCALATED or row.trigger in (Trigger.VERIFICATION_FAILED, Trigger.REOPEN))
+        needs = (row.target is Status.ESCALATED or
+                 row.trigger in (Trigger.VERIFICATION_FAILED, Trigger.REINVESTIGATE, Trigger.REOPEN))
         assert row.needs_reason is needs, row
 
 
@@ -300,6 +301,27 @@ def test_a_recovery_seen_and_then_lost_no_longer_counts_as_verified():
     snapshots, _ = drive(PATHS["recovery seen, then lost"][1])
     assert snapshots[-2].recovery_verified and snapshots[-2].status is Status.VERIFYING
     assert not snapshots[-1].recovery_verified and snapshots[-1].failed_verifications == 1
+
+
+def test_a_withdrawn_recovery_keeps_the_status_and_cannot_be_closed():
+    snapshots, _ = drive(PATHS["approved, executed, verified, closed"][1][:-1] + ["withdraw_recovery"])
+    assert snapshots[-1].status is Status.VERIFYING and not snapshots[-1].recovery_verified
+    assert refusal(snapshots[-1], "close").codes == (CLOSURE_WITHOUT_VERIFICATION,)
+
+
+def test_an_approval_asked_for_during_execution_holds_the_incident_until_it_is_granted():
+    snapshots, _ = drive(PATHS["held for approval"][1] + ["approve", "request_approval"])
+    held = snapshots[-1]
+    assert held.status is Status.AWAITING_APPROVAL
+    assert refusal(held, "complete_execution").code == WRONG_STATUS
+    assert transition(held, "approve", actor=HUMAN, at=LATER)[0].status is Status.EXECUTING
+
+
+def test_planning_that_ends_without_a_plan_returns_to_a_reviewer_not_to_execution():
+    leaving = {(row.trigger, row.target) for row in TRANSITIONS if row.source is Status.PLANNING}
+    assert (Trigger.REQUEST_REVIEW, Status.NEEDS_REVIEW) in leaving
+    snapshots, _ = drive(PATHS["planning handed back to a reviewer"][1])
+    assert refusal(snapshots[-1], "start_execution").code == WRONG_STATUS
 
 
 def test_recording_a_recovery_keeps_the_status_and_counts_each_record():

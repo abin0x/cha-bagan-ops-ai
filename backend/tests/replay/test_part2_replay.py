@@ -225,6 +225,38 @@ def test_q_text_that_reads_like_an_instruction_is_flagged_and_changes_nothing(ru
     assert any("treated as data" in note for note in a.notes)
 
 
+@pytest.mark.parametrize("dataset_id", ALL)
+def test_a_flagged_passage_is_quoted_in_whole_words_with_each_cut_end_marked(run, dataset_id):
+    from datetime import timedelta as span_of
+
+    from core.attribution.excerpt import MARK
+    from core.domain.telemetry import TimeWindow
+
+    flagged = run(dataset_id).attribution.untrusted_instructions
+    if not flagged:
+        return
+    info = run.source.describe(dataset_id)
+    everything = TimeWindow(info.window.start - span_of(days=365), info.window.end + span_of(days=1))
+    texts = {("log", line.id): [line.message] for line in run.source.logs(dataset_id, everything)}
+    texts.update({("change", c.id): [str(c.attributes.get("message") or "")] for c in run.source.changes(dataset_id, everything)})
+    texts.update({("trace", s.id): [v for v in s.attributes.values() if isinstance(v, str)]
+                  for s in run.source.spans(dataset_id, everything)})
+    for item in flagged:
+        body = item.excerpt
+        cut_before, cut_after = body.startswith(MARK + " "), body.endswith(" " + MARK)
+        body = body[len(MARK) + 1 if cut_before else 0: len(body) - (len(MARK) + 1 if cut_after else 0)]
+        fits = []
+        for text in texts[(item.ref.kind, item.ref.id)]:
+            plain = " ".join(text.split())
+            at = plain.find(body)
+            if at < 0:
+                continue
+            end = at + len(body)
+            fits.append((at == 0 or plain[at - 1] == " ") and (end == len(plain) or plain[end] == " ")
+                        and cut_before == (at > 0) and cut_after == (end < len(plain)))
+        assert fits and any(fits), f"{item.ref.id}: {item.excerpt!r} is not whole words of its source, or is marked wrongly"
+
+
 def test_q_gives_the_same_attribution_as_the_same_fault_without_the_injected_text(run, policy, table, tmp_path):
     document = json.loads((FIXTURES / "advanced" / "scenario-Q.json").read_text(encoding="utf-8"))
     for event in document["change_events"]:

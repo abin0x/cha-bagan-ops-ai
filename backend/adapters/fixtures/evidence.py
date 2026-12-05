@@ -29,6 +29,7 @@ LOOKBACK = timedelta(days=7)
 IMPACT_WINDOW = timedelta(minutes=5)
 PER_KIND_LIMIT = 24
 IMPACT_ID = "impact:eligible-payments"
+OWNER_GAP = "owner not established"
 
 
 def _fields(raw, allowed):
@@ -221,7 +222,19 @@ def _required_records(attribution):
     return ids
 
 
-def _rules_finding(result, impact, directory):
+def _owner(directory, scope):
+    """The directory owner of the failing scope, or None and the gap that says why."""
+    if not directory:
+        return None, f"{OWNER_GAP}: this telemetry source supplies no service directory for {scope}"
+    entry = next((item for item in directory if item["service"] == scope), None)
+    if entry is None:
+        return None, f"{OWNER_GAP}: the service directory does not list {scope}"
+    if not (entry["owner"] or "").strip():
+        return None, f"{OWNER_GAP}: the service directory names no owner for {scope}"
+    return entry["owner"], None
+
+
+def _rules_finding(result, impact, owner):
     finding = result.attribution
     cause = finding.cause
     if finding.status == "ATTRIBUTED":
@@ -240,7 +253,7 @@ def _rules_finding(result, impact, directory):
     return {
         "status": status,
         "summary": summary,
-        "owner": next((item["owner"] for item in directory if item["service"] == result.report.service), ""),
+        "owner": owner,     # None when the directory does not establish one; the packet states the gap
         "evidence_ids": list(dict.fromkeys([IMPACT_ID, *(ref.id for ref in finding.evidence), *change_ids])),
         "change_ids": list(dict.fromkeys(change_ids)),
         "alternative": next((item.reason for item in finding.ruled_out), ""),
@@ -262,6 +275,7 @@ def _advanced_packet(box, dataset, cutoff, *, raw_only=False):
     recent = TimeWindow(max(dataset.window.start, cutoff - IMPACT_WINDOW), cutoff)
     impact = _series_impact(bundle, recent)
     directory = [{"service": item.id, "owner": item.owner} for item in box.metrics.services(dataset.dataset_id)]
+    owner, owner_gap = _owner(directory, bundle.report.service)
     packet = {
         "mode": "hosted" if raw_only else "rules", "dataset_id": dataset.dataset_id, "cutoff": cutoff.isoformat(),
         "scope": bundle.report.service, "impact": impact, "directory": directory,
@@ -270,7 +284,7 @@ def _advanced_packet(box, dataset, cutoff, *, raw_only=False):
     }
     if not raw_only:
         packet["diagnosis"] = presenters.diagnosis(result, proposal=None)
-        packet["rules_finding"] = _rules_finding(result, impact, directory)
+        packet["rules_finding"] = _rules_finding(result, impact, owner)
     if dataset.dataset_id.startswith(("advanced/", "variants/")):
         packet["learning_policy"] = sha256(json.dumps(asdict(policy), sort_keys=True, default=str).encode()).hexdigest()
         protocol = bundle.environment.get("protocol")
@@ -278,8 +292,8 @@ def _advanced_packet(box, dataset, cutoff, *, raw_only=False):
             packet["protocol"] = protocol
     if impact["coverage"] < 1:
         packet["gaps"].append("Adjacent counter samples cover only part of the five-minute impact window.")
-    if not directory:
-        packet["gaps"].append("The fixture supplies no service directory or owner for this scope.")
+    if owner_gap:
+        packet["gaps"].append(owner_gap)
     required = ({item.id for item in bundle.changes} if raw_only else _required_records(result.attribution))
     cohorts = _merchant_impacts(bundle.series, recent, packet["scope"])
     if cohorts:

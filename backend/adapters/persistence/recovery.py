@@ -10,11 +10,13 @@ from django.utils import timezone
 
 from adapters.persistence import automation
 from adapters.persistence.handoff import (
-    CONTROLLED_DATASET, HandoffError, _digest, _incident, _receipt, _record, _result, reopen_investigation,
+    CONTROLLED_DATASET, HandoffError, _digest, _incident, _receipt, _record, _result, change_phase,
+    reopen_investigation,
 )
 from adapters.persistence.models import ControlledRecovery
 from adapters.platform_tracing import span
 from adapters.remediation.local_git import LocalGitRecovery, RETRY_PATH
+from core.lifecycle.phases import VERIFICATION_RETRIES
 from core.ports.remediation import PR_BINDING_FIELDS, RecoveryTargetError
 from core.usecases.recovery import verify_recovery
 
@@ -65,9 +67,9 @@ def _event(receipt, incident, kind, actor, payload):
     receipt.save(update_fields=["incident", "event_seq"])
 
 
-def _set_state(incident, state):
+def _set_state(incident, state, reason=""):
     if incident.state != state:
-        incident.state = state
+        change_phase(incident, state, reason=reason)
         incident.save(update_fields=["state"])
 
 
@@ -423,11 +425,17 @@ def _step(adapter, incident, row):
         applied, verification = _measure(adapter, incident, row)
     updates = {"applied": applied, "verification": verification}
     if not verification:
+        if incident.state in ("VERIFYING", "AWAITING_H3"):
+            # The revision being verified is no longer the one applied. Execution is not
+            # re-entered without a new approval: the recovery is held for a person.
+            return "RECOVERY_HELD", {**updates, "hold_reason": "applied-revision-changed"}, "controlled_recovery_held"
         return "AWAITING_APPLY", {**updates, "hold_reason": "awaiting-applied-revision"}, "controlled_application_observed"
     if verification["status"] == "unhealthy" and verification["failed_scopes"]:
         packet = _post_apply_packet(adapter, incident, row, applied, verification)
-        return "INVESTIGATING", {**updates, "failed_recovery": packet["failed_recovery"],
-                                 "post_apply_packet": packet}, "controlled_recovery_failed"
+        updates["failed_recovery"] = packet["failed_recovery"]
+        if len(row.details.get("prior_failures", ())) >= VERIFICATION_RETRIES:
+            return "RECOVERY_HELD", {**updates, "hold_reason": "verification-retries-exhausted"}, "controlled_recovery_held"
+        return "INVESTIGATING", {**updates, "post_apply_packet": packet}, "controlled_recovery_failed"
     state = "AWAITING_H3" if verification["digest"] else "VERIFYING"
     return state, {**updates, "hold_reason": None}, "controlled_recovery_measured"
 
@@ -465,7 +473,7 @@ def process_one(*, adapter=None, incident_id=None):
             if state != incident.state or any(row.details.get(k) != v for k, v in updates.items()):
                 packet = updates.pop("post_apply_packet", None)
                 if packet is None:
-                    _set_state(current_incident, state)
+                    _set_state(current_incident, state, updates.get("hold_reason") or "")
                 if updates.get("applied") and updates["applied"] != row.details.get("applied"):
                     _record(current_incident, "controlled_revision_observed", WORKER, updates["applied"])
                 row.details.update(updates)

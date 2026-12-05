@@ -69,7 +69,7 @@ export function VerificationPanel({ incident }: { incident: IncidentDetail }) {
     <section className="panel" aria-labelledby="verify-h" data-testid="verification-panel">
       <div className="panel-head">
         <h2 id="verify-h">Recovery verification</h2>
-        <span className="small muted">Closure needs every row, including a recorded verification. A green CI check or merged PR is not enough.</span>
+        <span className="small muted">Every row must pass before closing.</span>
       </div>
       <div className="panel-body stack">
         <div className="table-wrap">
@@ -135,7 +135,7 @@ export function VerificationPanel({ incident }: { incident: IncidentDetail }) {
         </table>
         </div>
 
-        {v.hold.samples.length || v.symptom.state !== "not-started" ? <HoldStrip v={v} /> : <p className="small muted">The hold starts when the intended revision is observed applied.</p>}
+        {v.hold.samples.length || v.symptom.state !== "not-started" ? <HoldStrip v={v} /> : <p className="small muted">Starts once the fix is live.</p>}
 
         {!readOnly ? (
           <div className={styles.actions}>

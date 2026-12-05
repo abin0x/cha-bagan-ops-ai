@@ -24,7 +24,7 @@ def merchant_projection(incident, *, detail=True):
 
 def open_merchant_investigations(parent):
     """Called inside the finishing worker transaction while the parent projection is locked."""
-    from adapters.persistence.handoff import ROUTING_POLICY, _digest, _priority, _record
+    from adapters.persistence.handoff import ROUTING_POLICY, _digest, _priority, _record, change_phase
 
     if parent.state != "NO_INCIDENT" or parent.packet.get("linked_parent"):
         return
@@ -57,10 +57,12 @@ def open_merchant_investigations(parent):
                           "alternative": "", "missing_evidence": question})
         priority = _priority(impact)
         child, created = HandoffIncident.objects.get_or_create(pk=key, defaults={
-            "dataset_id": parent.dataset_id, "scope": parent.scope, "state": "INVESTIGATING", "priority": priority,
+            "dataset_id": parent.dataset_id, "scope": parent.scope, "priority": priority,
             "packet": packet, "evidence_digest": _digest(packet), "usage": {} if rules else {"routing_policy": ROUTING_POLICY}})
         links.append({"incident_id": str(child.pk), "merchant": merchant, "state_at_open": "INVESTIGATING"})
         if created:
+            change_phase(child, "INVESTIGATING")
+            child.save(update_fields=["state"])
             ReasoningJob.objects.create(incident=child, task="investigator", input_revision=0, priority=priority)
             _record(child, "investigation_queued", "merchant-policy", {
                 "parent": str(parent.pk), "scope": scope, "policy": measure["policy"], "evidence_digest": child.evidence_digest})

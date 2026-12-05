@@ -1,6 +1,8 @@
 # The Reasoning port
 
-For whoever adds a Reasoning adapter (a hosted or local model) and the agent loop around it. This is the contract the rest of the platform relies on. Paths are inside `backend/`.
+For whoever adds a Reasoning adapter (a hosted or local model). This is the contract the diagnosis endpoint relies on. Paths are inside `backend/`.
+
+State at commit `21e990d` (2026-12-05): this document describes the request shape used by the `rules` and `fault` adapters. The hosted adapter, `adapters/reasoning/openai.py`, serves the worker's incident jobs and takes a task name and an evidence packet instead (the request class in `core/domain/actions.py`); it is described in [ADR 0003](adr/0003-model-proposes-rules-and-people-decide.md). There is no agent loop and no `core/agent/` package.
 
 ## What the port is
 
@@ -15,7 +17,7 @@ class Reasoning(Protocol):
 
 Rules every adapter follows:
 
-- `propose` never raises. If the model is unreachable, times out or has no key, return `available=False`, `raw=""` and a short `failure`. The platform then falls back to the rules adapter and shows a labelled degraded mode.
+- `propose` never raises. If the model is unreachable, times out or has no key, return `available=False`, `raw=""` and a short `failure`. On the diagnosis endpoint the proposal is then reported as unavailable with that failure. For a worker job, a failed hosted call sends the incident to manual review; the platform does not fall back to the rules adapter on its own.
 - `ReasoningOutput.adapter` equals the adapter's `name`.
 - The request is not modified.
 - No key, token or other secret appears in `raw` or `failure`.
@@ -99,8 +101,9 @@ The other guardrail layers are for the agent work: input (untrusted text marked 
 |---|---|---|
 | `rules` | `adapters/reasoning/rules.py` | Deterministic, no network. Proposes `open_revert_pr` to the previous values only when the cause is an attributed configuration change, the rollback target is valid and no earlier remediation failed; otherwise proposes `escalate` with the reason. Reads `facts` only |
 | `fault` | `adapters/reasoning/fault.py` | Replays the recorded outputs in `fixtures/agentic/llm-faults.json` in order, then starts again. Reads only each output's text, not the file's labels, so every verdict comes from the guardrails |
+| `openai` | `adapters/reasoning/openai.py` | The hosted model for the worker's incident jobs. Its request is the one in `core/domain/actions.py` (a task name and a context packet), not the `ReasoningRequest` of `core/reasoning/contract.py` described here. It is not selected by `reasoning.adapter`, and the contract tests below do not apply to it |
 
-A model adapter belongs in `adapters/reasoning/` and the agent loop in `core/agent/`. The core must not import an SDK or an HTTP client: `tests/architecture` fails the build if it does. Keep the model name and endpoint in configuration and the key in the environment.
+A model adapter belongs in `adapters/reasoning/`. The core must not import an SDK or an HTTP client: `tests/architecture` fails the build if it does. Keep the model name and endpoint in configuration and the key in the environment.
 
 ## Running the contract tests against a new adapter
 
@@ -110,7 +113,7 @@ REASONING_ADAPTER=adapters.reasoning.llm:build \
   ../.venv/Scripts/python -m pytest tests/contract/test_reasoning_port.py -q
 ```
 
-`adapters.reasoning.llm:build` is `module:factory`; the factory takes no arguments and returns the adapter. This runs the tests every adapter must pass: it has a name, never raises, `available` and `failure` agree, the request is untouched, no secret leaks.
+`adapters.reasoning.llm:build` stands for your own `module:factory`; no module of that name is shipped. The factory takes no arguments and returns the adapter. This runs the tests every adapter must pass: it has a name, never raises, `available` and `failure` agree, the request is untouched, no secret leaks.
 
 Add `REASONING_WELL_BEHAVED=1` to also run the tests for adapters expected to give acceptable proposals:
 

@@ -1,6 +1,6 @@
 # Backend API
 
-The Django backend implements the dataset reads and the incident workflows below. The [main console mapping](../frontend/docs/API_MAPPING.md) describes its browser API. Use the [Django operator workspace](http://localhost:8080/operator) to exercise signed-in commands. The optional [fixture console](../apps/web/README.md) has its own acceptance adapter.
+The Django backend implements the dataset reads and incident workflows below. Use the [Django operator workspace](http://localhost:8080/operator) or the [main console](../frontend/README.md) in Django mode to exercise signed-in commands. The optional [fixture console](../apps/web/README.md) has its own acceptance adapter.
 
 The local base URL is `http://localhost:8080`, where HAProxy balances two API instances. Timestamps use ISO 8601 with offsets. The server computes the figures.
 
@@ -20,7 +20,7 @@ New hosted investigations use Luna first. A validated actionable finding queues 
 | GET | `/api/datasets` | Catalog and clock. Compact datasets use `original/<name>` and `corrected/<name>`. Time-series datasets use `advanced/<name>` and `variants/<name>`. The configured live profile adds a `live/<service>` entry. |
 | GET | `/api/datasets/<set>/<name>/slo` | Indicator, exclusions (removed count and the rate without each rule), four-tier ladder with both long-window readings, alert route (`page`, `ticket`, `none`), per-minute timeline, time base. `?objective=0.99` and `?as_of=<time>` re-evaluate the stored telemetry |
 | GET | `/api/datasets/<set>/<name>/services` | One entry per service in the dataset directory: `basis` (`edge_requests`, `no_edge_observations`, `internal_metrics_only`), its SLO report or `null`, and the internal metric series that name it |
-| GET | `/api/datasets/<set>/<name>/diagnosis` | Severity with reasons, alert route, attribution (cause, mechanisms, amplifiers, ruled-out changes, evidence ids, gaps, question, blast radius, prior remediation, rollback-target check), the three amplification numbers, and the Reasoning adapter's proposal with the output check. Nothing is executed |
+| GET | `/api/datasets/<set>/<name>/diagnosis` | Severity, alert route, attribution with evidence and gaps, retry amplification, the checked proposal and the ordered safety assessment. This is a read-only projection. |
 | GET | `/services?dataset=<id>` | Contract path: directory, owner, edge-path membership, emergency pattern |
 | GET | `/revisions?dataset=<id>&object=<Kind/name>` | Contract path: configuration revisions with author, message, commit, merge and sync times. Errors: 400 `invalid-field`, 404 `not-found` |
 | GET | `/slo` | Contract path: objective, window, exclusion rules, ladder with the action per tier, `page_threshold`. With `?dataset=<id>` the evaluation is included; `?objective=` evaluates under another objective |
@@ -45,7 +45,7 @@ The incident routes authenticate a named Django session (`cb_operator_session`).
 
 Read a receipt on either replica after a lost response. If the same operator reused the key across routes or incidents, pass `incident_id` and `command` to disambiguate. Command filters are `start`, `review`, `release`, `h2`, `acknowledgment` and `closure`. The console can use `incident` and `route` with the command's HTTP route suffix. An ambiguous lookup returns 409 `ambiguous-receipt`. A key without a visible accepted event returns 404. Add `include_attempts=1` to inspect the duplicate and conflicting attempts recorded against the accepted event.
 
-For rules investigations, the worker records `AWAITING_REVIEW` for a supported finding, `NEEDS_REVIEW` for an unresolved result, and `NO_INCIDENT` for a measured result within the objective. H1 confirmation or a supported correction records `REVIEWED` and completes the advanced workflow. The saved diagnosis retains the original rules result alongside the named decision and evidence digest.
+For rules investigations, the worker records `AWAITING_REVIEW` for a supported finding, `NEEDS_REVIEW` for an unresolved result, and `NO_INCIDENT` for a measured result within the objective. H1 confirmation or a supported correction queues deterministic planning. The saved diagnosis retains the original rules result alongside the named decision and evidence digest. A checked proposal records `PROPOSED` and stays within the rules workflow.
 
 On a healthy-service run, a measured merchant breach opens a linked investigation when the merchant’s configured objective, minimum eligible volume and minimum coverage are satisfied. The parent’s `merchant_investigations[].incident_id` resolves through the same detail route. Authorized service operators can follow `linked_parent` back to the parent. Missing policies and insufficient measurements remain visible in `merchant_impact[].policy_status`.
 
@@ -70,9 +70,16 @@ The controlled `recovery` projection includes the current `effect_id`, actual Gi
 | 404 | `unknown_dataset`, `unknown-dataset`, `not-found` | Missing dataset or a resource outside the operator's scope. |
 | 409 | `time_bases_differ`, `stale-revision`, `idempotency-conflict`, `invalid-transition`, `verification-missing`, `automation-paused` | Time, state, revision, receipt, recovery or control conflict. |
 | 503 | `configuration-unavailable`, `telemetry-unavailable` | A required configuration or signal is unavailable. |
+| 503 | `dataset-unreadable` | The requested dataset file exists but cannot be parsed. Retry after the file is complete. |
+
+The fixture reader rechecks its directory at `recheck_seconds` in `backend/config/ports.yaml`, one second by default. New requests discover added, updated and removed datasets. Existing incidents use their saved snapshots.
+
+The `safety` projection includes the action and rollback target, ordered guard results with evidence and reasons, deciding guard, effective autonomy and policy values. It describes the evaluated action at the current snapshot. Controlled Git commands use their own authority, revision and effect checks. [Safety chain](safety-chain.md)
+
+Flagged instructions in telemetry are data. The diagnosis includes a whole-word `excerpt` for each flagged passage under `attribution.untrusted_instructions`.
 
 The `time_bases_differ` response from a dataset SLO endpoint reports `automatic_action_allowed: false`. With a last valid configuration available, the backend continues to serve it after rejecting a change. See `/status` for file-level detail and `/readyz` for degraded configuration status.
 
 ## Main console integration
 
-The local mock API serves the full Next.js UI walkthrough from sample state. When configured for Django, the main console can read SLOs, diagnoses, observations, services, revisions and platform probes. Use the Django workspace for the authenticated incident workflow and its effective permissions. The mock API also supplies demo session, overview, aggregate history, agent settings and replay screens whose Django contracts are still incomplete. Missing Django paths surface as unavailable in the console. See the [main console README](../frontend/README.md) for both modes and the [architecture notes](architecture/README.md) for design proposals.
+The local mock API serves the full Next.js UI walkthrough from sample state. With `CHABAGAN_API_MODE=django`, the console uses the Django session and incident commands and reads real dataset projections. The Django workspace provides the detailed agent and lesson history. Mock-only screens with missing Django contracts surface as unavailable in Django mode. See the [main console README](../frontend/README.md) for both modes.

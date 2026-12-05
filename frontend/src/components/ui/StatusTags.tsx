@@ -3,7 +3,7 @@ import { Icon } from "./Icon";
 
 export function SeverityTag({ severity }: { severity: Severity | null }) {
   if (!severity) return <span className="tag tag-unknown" data-testid="severity">Severity unknown</span>;
-  const cls = severity === "SEV-1" || severity === "SEV-2" ? "tag-red" : "tag-amber";
+  const cls = severity === "SEV-1" ? "tag-red tag-solid-red" : severity === "SEV-2" ? "tag-amber tag-solid-amber" : severity === "SEV-3" ? "tag-amber" : "tag-neutral";
   return (
     <span className={`tag ${cls}`} data-testid="severity">
       <span className="visually-hidden">Impact severity </span>

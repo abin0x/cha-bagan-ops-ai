@@ -20,7 +20,7 @@ export default async function ObservationsPage({ searchParams }: { searchParams:
     <div className="stack" data-testid="observations-page">
       <PageHeader
         title="Observations"
-        description="Requests, metrics, logs and traces exactly as stored. The ids are the ones attributions cite."
+        description="Raw requests, metrics, logs and traces behind every finding."
         endpoints={["GET /observations?dataset={id}"]}
       />
       <DatasetPicker action="/observations" choice={choice} keep={{ tab }} />

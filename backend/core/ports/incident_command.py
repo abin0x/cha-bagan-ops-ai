@@ -6,28 +6,34 @@ from core.domain.events import StoredEvent
 
 
 class IncidentCommand(Protocol):
-    """Driving port: what the API and the operator interface may ask the core to do.
+    """Driving port: what the API and the operator interface may ask to be done to an incident.
 
-    Every command names its actor. A command either appends events to the incident's
-    stream or raises a domain error; it never edits stored state in place.
+    Every command names its actor and takes its remaining arguments as one mapping: the
+    fields of the request, the caller's role and the idempotency key. A command either
+    appends events to the incident's stream and returns the incident as it then stands,
+    with the receipt of the command, or raises a domain error; it never edits stored
+    state in place.
+
+    Planning has no command: confirming an attribution queues it and the worker carries
+    it out.
     """
 
-    def confirm_attribution(self, incident_id: str, actor: str, decision: Mapping[str, Any]) -> Sequence[StoredEvent]:
+    def start_investigation(self, dataset_id: str, actor: str, request: Mapping[str, Any]) -> Mapping[str, Any]:
         ...
 
-    def propose_plan(self, incident_id: str, actor: str) -> Sequence[StoredEvent]:
+    def confirm_attribution(self, incident_id: str, actor: str, decision: Mapping[str, Any]) -> Mapping[str, Any]:
         ...
 
-    def decide_approval(self, incident_id: str, actor: str, decision: Mapping[str, Any]) -> Sequence[StoredEvent]:
+    def execute_action(self, incident_id: str, actor: str, request: Mapping[str, Any]) -> Mapping[str, Any]:
         ...
 
-    def execute_action(self, incident_id: str, actor: str, request: Mapping[str, Any]) -> Sequence[StoredEvent]:
+    def decide_approval(self, incident_id: str, actor: str, decision: Mapping[str, Any]) -> Mapping[str, Any]:
         ...
 
-    def record_verification(self, incident_id: str, actor: str) -> Sequence[StoredEvent]:
+    def record_verification(self, incident_id: str, actor: str, verdict: Mapping[str, Any]) -> Mapping[str, Any]:
         ...
 
-    def close_incident(self, incident_id: str, actor: str, note: str) -> Sequence[StoredEvent]:
+    def close_incident(self, incident_id: str, actor: str, closure: Mapping[str, Any]) -> Mapping[str, Any]:
         ...
 
     def history(self, entity_id: str) -> Sequence[StoredEvent]:

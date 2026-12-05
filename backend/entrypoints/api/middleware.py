@@ -5,6 +5,7 @@ from django.http import JsonResponse
 
 from adapters.config.ports_file import ConfigError
 from adapters.config.store import ConfigUnavailable
+from adapters.fixtures.files import UnreadableDataset
 from config.container import configuration
 from core.attribution.engine import MechanismError
 from core.decision.severity_rules import SeverityConfigError
@@ -23,6 +24,32 @@ class InstanceHeaderMiddleware:
         response = self.get_response(request)
         response["X-Instance"] = settings.INSTANCE_ID
         return response
+
+
+class DatasetGuardMiddleware:
+    """A dataset file that cannot be read is never a 500, and is never answered from an
+    earlier version of the file. The usual reason is a file that is still being written,
+    so the answer is 503: the same request works once the file is complete."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        return self.get_response(request)
+
+    def process_exception(self, request, exception):
+        if isinstance(exception, UnreadableDataset):
+            return JsonResponse(
+                {
+                    "error": "dataset-unreadable",
+                    "dataset": exception.dataset_id,
+                    "file": exception.file,
+                    "message": f"{exception.file} cannot be read: {exception.reason}. Nothing is served for it "
+                               f"until the file is complete.",
+                },
+                status=503,
+            )
+        return None
 
 
 class ConfigurationGuardMiddleware:

@@ -37,10 +37,8 @@ function minutes(v: number | null): string {
 export function OverviewDashboard({ o }: { o: Overview }) {
   const k = o.kpis;
   const bucketMs = o.bucket_minutes * 60_000;
-  const objective = 0.999;
   const sevOrder = ["SEV-1", "SEV-2", "SEV-3", "SEV-4"] as const;
   const errPts = o.series.map((p) => ({ t: p.t, covered: p.covered, values: { err: p.error_rate } as Record<string, number | null> }));
-  const peak = o.series.reduce<{ v: number; t: string } | null>((m, p) => (p.error_rate !== null && (!m || p.error_rate > m.v) ? { v: p.error_rate, t: p.t } : m), null);
 
   return (
     <div className={styles.dash}>
@@ -50,34 +48,31 @@ export function OverviewDashboard({ o }: { o: Overview }) {
           <span className={styles.heroLabel}>Payment success rate</span>
           <span className={styles.heroValue}>{pctOf(k.success_rate)}</span>
           <span className={styles.heroFoot}>
-            {int(k.requests - k.failures)} of {int(k.requests)} requests succeeded · objective {pctOf(objective)}
+            {int(k.failures)} failed of {int(k.requests)} requests
           </span>
           <span className={styles.heroFoot}>
-            {k.success_rate !== null && k.success_rate < objective ? (
-              <span className={styles.statusInline}><Icon name="alert" size={12} style={{ color: "var(--status-critical)" }} /> Below objective by {pctOf(objective - k.success_rate)}</span>
-            ) : (
-              <span className={styles.statusInline}><Icon name="check" size={12} style={{ color: "var(--status-good)" }} /> Within objective</span>
-            )}
             {o.simulated_series ? <span className={styles.sim}>simulated</span> : null}
           </span>
         </section>
         <StatTile
           label="Open incidents"
+          icon="alert"
+          tone="red"
           value={k.open_incidents}
           testId="kpi-open"
           foot={sevOrder.filter((s) => k.by_severity[s] > 0).map((s) => <span key={s}><SeverityTag severity={s} /> {k.by_severity[s]}</span>)}
         />
-        <StatTile label="Waiting on a human" value={k.needs_human} testId="kpi-human" foot={<>{k.escalated} escalated · {k.resolved} resolved</>} />
-        <StatTile label="Mean time to acknowledge" value={minutes(k.mtta_min)} unit={k.mtta_min !== null && k.mtta_min < 60 ? "min" : undefined} testId="kpi-mtta" foot={<>n = {k.mtta_n} incidents</>} />
-        <StatTile label="Mean time to resolve" value={minutes(k.mttr_min)} unit={k.mttr_min !== null && k.mttr_min < 60 ? "min" : undefined} testId="kpi-mttr" foot={<>n = {k.mttr_n} {k.mttr_n === 1 ? "incident — small sample" : "incidents"}</>} />
-        <StatTile label="Agent steps" value={k.agent_steps} testId="kpi-agent" foot={<>{k.agent_rejected} rejected by guards · {compact.format(k.agent_tokens)} tokens</>} />
+        <StatTile label="Waiting on a human" icon="user" tone="amber" value={k.needs_human} testId="kpi-human" foot={<>{k.escalated} escalated · {k.resolved} resolved</>} />
+        <StatTile label="Time to acknowledge" icon="clock" tone="green" value={minutes(k.mtta_min)} unit={k.mtta_min !== null && k.mtta_min < 60 ? "min" : undefined} testId="kpi-mtta" foot={<>n = {k.mtta_n} incidents</>} />
+        <StatTile label="Time to resolve" icon="check" tone="green" value={minutes(k.mttr_min)} unit={k.mttr_min !== null && k.mttr_min < 60 ? "min" : undefined} testId="kpi-mttr" foot={<>n = {k.mttr_n} {k.mttr_n === 1 ? "incident — small sample" : "incidents"}</>} />
+        <StatTile label="Agent steps" icon="bot" tone="neutral" value={k.agent_steps} testId="kpi-agent" foot={<>{k.agent_rejected} rejected by guards · {compact.format(k.agent_tokens)} tokens</>} />
       </div>
 
       <div className={styles.row}>
         <ChartCard
           className={styles.wide}
           title="Error rate"
-          subtitle={`${o.bucket_minutes}-minute buckets, ${TZ_LABEL}${peak ? ` · peak ${pctOf(peak.v)} at ${timeDhaka(peak.t, false)}` : ""}`}
+          subtitle={`${o.bucket_minutes}-minute buckets, ${TZ_LABEL}`}
           simulated={o.simulated_series}
           testId="chart-error-rate"
           table={{
@@ -91,7 +86,6 @@ export function OverviewDashboard({ o }: { o: Overview }) {
             points={errPts}
             series={[{ key: "err", label: "Error rate", color: "var(--series-1)", area: true }]}
             format={(v) => pctOf(v)}
-            threshold={{ value: 1 - objective, label: "SLO 0.1%" }}
             bucketMs={bucketMs}
             ariaLabel={`Error rate over the last ${o.range}`}
             height={260}

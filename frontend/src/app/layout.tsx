@@ -1,8 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
-import "@fontsource-variable/inter";
-import "@fontsource/ibm-plex-mono/400.css";
-import "@fontsource/ibm-plex-mono/500.css";
+import "@fontsource-variable/jetbrains-mono";
 import "./globals.css";
 import { SITE } from "@/config/site";
 
@@ -16,8 +14,8 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#0b1411" },
-    { media: "(prefers-color-scheme: dark)", color: "#0a0d0c" },
+    { media: "(prefers-color-scheme: light)", color: "#050807" },
+    { media: "(prefers-color-scheme: dark)", color: "#030504" },
   ],
 };
 

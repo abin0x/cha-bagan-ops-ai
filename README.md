@@ -6,17 +6,19 @@ Built for the AI Builders Hackathon 2026 Grand Finale (challenge "CHA-BAGAN OPS 
 
 The Investigator and Recovery Planner run as Django worker jobs. Luna investigates first. A grounded finding goes directly to the Sol Recovery Planner. If Luna is stuck, the Sol Investigator gets one higher-context attempt. If it also fails to establish a cause, a named operator can help. The Django operator workspace can also run an opt-in controlled Git recovery for corrected Case A.
 
-Advanced fixtures I–Q and the ten variants support saved rules-based investigations. Case R uses the same PostgreSQL-backed worker to replay model failures and record which guardrails held or escalated. The release includes incident lifecycle replay, shared command receipts, the last valid SLO policy on a rejected reload, and optional local telemetry and platform monitoring.
+Advanced fixtures I–Q and the ten variants support saved rules-based investigations and checked proposals after named review. Case R uses the same PostgreSQL-backed worker to replay model failures and record which guardrails held or escalated. The release includes lifecycle transition checks, shared command receipts, live fixture reloading, and optional local telemetry and platform monitoring.
 
 | Entry point | What to use it for |
 | --- | --- |
 | [Django operator workspace](http://localhost:8080/operator) | Named sign-in, investigation and review, stop and takeover controls, and the opt-in Case A recovery through H3. |
-| [Main Next.js console](frontend/README.md) | Run the full mock walkthrough locally, or view Django-backed SLO, diagnosis, observations, revisions, services and health. Use the Django operator workspace for signed-in changes. |
+| [Main Next.js console](frontend/README.md) | Run the mock walkthrough locally, or use Django-backed data and named incident commands with `CHABAGAN_API_MODE=django`. |
 | [Read-only fixture console](apps/web/README.md) | Run the standalone incident and recovery comparison at `/incidents?mode=fixture` with its bundled sample projections. |
+| [Payments simulator](simulator/README.md) | Generate synthetic payment traffic and incidents for the live telemetry profile. |
 
 PostgreSQL stores versioned procedures, full-text documents and 384-dimensional pgvector embeddings. Both roles can retrieve approved lessons. Compose starts in shadow mode so operators can examine retrieval before enabling guidance. [Lesson retrieval and promotion](docs/lesson-retrieval.md)
 
 See the [API contract](docs/api.md) for current route coverage and the [architecture notes](docs/architecture/README.md) for the running topology and design background.
+The [C4 diagrams](docs/architecture/c4.md), [architecture decisions](docs/adr/), [lifecycle](docs/architecture/lifecycle.md), and [diagnosis safety chain](docs/safety-chain.md) describe the integration boundaries.
 
 ## Setup from a clean clone
 
@@ -93,7 +95,7 @@ npm ci
 npm run dev
 ```
 
-For Django reads, start the core stack and run `npm run dev:web` from `frontend/` with `CHABAGAN_API_ORIGIN=http://localhost:8080` in the environment. For a production build of the console, set the same variable before both `npm run build` and `npm run start` because the browser rewrites are resolved at build time. The **Agent & guardrails** page links to Django's `/operator` when local ingress is enabled. Set `CHABAGAN_BACKEND_ORIGIN` before building if that Django endpoint is hosted at another address. For same-origin Django forms proxied through Next.js, set `CSRF_TRUSTED_ORIGINS` on Django to include the console origin. The local defaults already cover `localhost:3000` and `127.0.0.1:3000`.
+For Django-backed reads and signed-in incident commands, start the core stack and run `npm run dev:web` from `frontend/` with `CHABAGAN_API_MODE=django`, `CHABAGAN_API_ORIGIN=http://localhost:8080`, and `CHABAGAN_BACKEND_ORIGIN=http://localhost:8080`. Use the same environment for `npm run build` and `npm run start` since browser rewrites are resolved at build time. Django's `CSRF_TRUSTED_ORIGINS` must include the console origin. The local defaults cover `localhost:3000` and `127.0.0.1:3000`. The Django `/operator` workspace also exposes the detailed agent and lesson history.
 
 The standalone fixture console uses Node 24.12.0 and npm 11.6.2. Run it from the repository root in a separate terminal or stop the main console first, since both use port 3000 by default.
 
@@ -171,7 +173,7 @@ On Windows, the same check can use the pinned native executables. Extract the Wi
 1. Start PostgreSQL, Django and the worker. Sign in at `/operator` as an on-call SRE using the account setup above.
 2. Select an `advanced/` or `variants/` dataset. An optional `as_of` timestamp selects the evidence cutoff. The default is the dataset's final decision time.
 3. Open the saved investigation after the worker finishes. Inspect its severity, evidence citations, candidate changes, availability and latency, and any evidence request. For example, J records a measured within-objective result, L identifies a dependency, and P asks for missing change evidence.
-4. Confirm a supported finding or record a cited correction or decline. The named review stays in the incident history. This rules workflow stops at investigation and review.
+4. Confirm a supported finding or record a cited correction or decline. The named review stays in the incident history. Acceptance queues a deterministic Planner job, which records the checked proposal. The controlled Git target accepts hosted corrected Case A only.
 
 The five-minute impact uses complete adjacent counter samples. The supplied series end one sample before the exclusive window end, so the final snapshot typically covers four of the five minutes. The longer diagnosis evaluates the recorded history separately. Use the PostgreSQL-backed `tests/integration/test_investigator_handoff.py` suite to exercise the saved path for all nine cases and ten variants.
 
@@ -216,11 +218,15 @@ To exercise Case R, select `agentic/scenario-R` in the same workspace. The worke
 
 To exercise a failed first recovery, set `CONTROLLED_VERIFICATION_MERCHANT=M-1007` and `CONTROLLED_PROBE_RETRY_STORM=true` before step 1 and start a fresh incident. Use the default controlled objective of 0.999 for this drill by leaving `MERCHANT_SLO_POLICIES` empty. After the ledger fix, one failed payment among 1,000 meets the service objective. That same failure among 100 M-1007 payments breaches the merchant objective. The verifier reopens the incident with the post-change counts and applied revision, blocks the ineffective action, and queues Luna again. A distinct supported plan needs a fresh H2 approval and a healthy hold across both scopes.
 
-### Changing the SLO
+### Changing configuration and fixtures
 
 Edit `backend/config/slo.yaml` (objective, exclusion rules, ladder tiers, `tier_comparison`, `long_window_history`) and reload the page. The stored telemetry is evaluated against the updated valid policy. An invalid edit leaves the last loaded policy in use and reports the rejection on `/status`. The file is mounted into the containers.
 
+`backend/config/safety.yaml` configures the ordered diagnosis safety chain and also reloads at runtime. Controlled execution continues to enforce its own exact authority, revision and recovery checks.
+
 `backend/config/ports.yaml` chooses the adapter behind each port. After changing it, run `docker compose restart api1 api2 worker`.
+
+The backend checks its read-only fixture mount for additions, changes and removals. Copy a complete file into its dataset directory. Request fixtures end in `.compact.json` and time-series fixtures in `.json`. New requests see the refreshed fixture. Admitted incidents retain their saved evidence.
 
 Stop with `docker compose down`. Add `-v` to delete the database volume as well.
 
@@ -272,7 +278,7 @@ These are choices the challenge statement leaves open. Each is a configuration v
 | Identical rows | Many requests share a second and can be identical in every column. They are all counted; nothing is de-duplicated by content. |
 | Burn rate | Error rate divided by (1 − objective), held as exact fractions, so a value sitting exactly on a tier factor compares the same way everywhere. |
 | Tier comparison | A tier fires when its long and its short window are both `>=` the factor (`tier_comparison`). Each tier is judged on its own, so tiers can fire without their neighbours. |
-| Page or ticket | The availability ladder pages when the 1-hour and 5-minute pair reaches 14.4× or the 6-hour and 30-minute pair reaches 6×. Tiers 3 and 4 record tickets. Each pair is evaluated using its own time windows and coverage. A firing paging tier can make an incident SEV-1. |
+| Page or ticket | The default availability ladder pages when the 1-hour and 5-minute pair reaches 14.4×. Tier 2 at 6× and tiers 3–4 record tickets. Each pair is evaluated using its own time windows and coverage. The action per tier is configurable. |
 | Severity | SEV-1 only when a paging tier fires. SEV-2 when a ticket tier fires, when part of the fleet is down (one crashed replica) or when a canary is failing, even with no budget burn. SEV-3 for failures with none of these. Log volume plays no part. "Unattributed" is a separate flag. |
 | Attribution | Signal, then mechanism, then field, then change (`backend/config/mechanisms.yaml`). A change is a candidate only when its field can produce a mechanism the telemetry shows; being recent is never enough. An older revision of the same field is ruled out as superseded. A retry policy is an amplifier and is never named as the cause. With no mechanism signal the result is `UNATTRIBUTED` with the gaps and one question. |
 | Confidence | A class backed by the kinds of evidence: `established` (metric, log and trace), `probable` (two), `possible` (one), `unknown`. No percentages anywhere. |
@@ -288,7 +294,7 @@ These are choices the challenge statement leaves open. Each is a configuration v
 
 | Path | Content |
 |---|---|
-| `frontend/` | Main Next.js console and mock API for local development |
+| `frontend/` | Main Next.js console with Django and mock API modes |
 | `apps/web/` | Standalone read-only fixture console and its local acceptance harness |
 | `backend/` | Django API, worker, domain core, fixtures and tests (paths below are inside it) |
 | `core/` | Domain records and port interfaces. Standard library only |
@@ -296,6 +302,7 @@ These are choices the challenge statement leaves open. Each is a configuration v
 | `entrypoints/` | The HTTP API and the worker process |
 | `config/` | Django settings, `ports.yaml` (which adapter each port uses), `slo.yaml` (the SLO policy) and the composition root |
 | `deploy/` | HAProxy, telemetry pipeline and monitoring configuration |
+| `simulator/` | Synthetic payments, fault drills and live signal generation |
 | `fixtures/`, `tools/` | Challenge fixtures and their scripts |
 | `tests/` | Architecture, unit, integration and acceptance-case files |
 | `docs/` | API contract, architecture background and verification runbooks |

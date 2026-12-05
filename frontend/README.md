@@ -12,25 +12,28 @@ npm run dev              # mock API on :8000 (backend contracts, dummy data) + c
 
 `npm run dev` starts both processes (`scripts/dev.mjs`). To run them separately: `npm run dev:api` and `npm run dev:web`. For a production build: `npm run build && npm run start`.
 
-The mock API (`mock-api/`) answers the same paths and shapes as the Django backend, from the fixture data in `mock-api/data/`. Switching to the real backend is a configuration change, not a code change: set `CHABAGAN_API_ORIGIN` (below).
+The mock API serves fixture data from `mock-api/data/`. Set the Django mode and backend origins below to use the real incident API and session.
 
 ### Against the Django backend (how judges run it)
 
-Only the backend runs; `mock-api` does not. Paths the backend serves (SLO, per-service SLOs, services, observations, revisions, health) are read from it. Every other page says **Not available yet** with the path it needs; nothing is filled in from the stub. Without `GET /session` the console runs read-only and opens on the SLO page.
+Run Django and the Next.js console. In Django mode, `/sign-in` uses the named Django operator session and `/incidents` uses its authorized commands. SLO, diagnosis and other supported data routes read Django. Screens with missing contracts show their unavailable state.
 
 ```console
 cd ..                    # repository root
 docker compose up -d --build                     # backend: HAProxy on :8080 → api1, api2
 cd frontend
-CHABAGAN_API_ORIGIN=http://localhost:8080 npm run build   # the browser /api rewrite is fixed at build time
-CHABAGAN_API_ORIGIN=http://localhost:8080 npm run start
+export CHABAGAN_API_MODE=django
+export CHABAGAN_API_ORIGIN=http://localhost:8080
+export CHABAGAN_BACKEND_ORIGIN=http://localhost:8080
+npm run build
+npm run start
 ```
 
 Server-side reads follow `CHABAGAN_API_ORIGIN` at request time; the browser `/api` rewrite is fixed when building. Platform health shows which backend instance answered each probe.
 
 To check this setup without Python or Docker, run the stub in backend-only mode: it answers only the paths Django serves and a Django-style 404 for the rest (`DEV_API_BACKEND_ONLY=1 DEV_API_PORT=8001 npm run dev:api`, then `CHABAGAN_API_ORIGIN=http://127.0.0.1:8001 npx next start -p 3001`). `npm run test:e2e` runs this setup too (`tests/e2e/backend-only.spec.ts`).
 
-Open http://localhost:3000 and choose a demo role. The server creates the session, and you can switch roles from the header.
+In mock mode, open http://localhost:3000 and choose a demo role from the header. Django mode uses the provisioned operator and its server-side permissions.
 
 | Demo role | Can |
 |---|---|
@@ -115,7 +118,7 @@ The console follows [pset_final/docs/API.md](https://github.com/LotifurShabbir/p
 
 ## Known integration gaps (honest status)
 
-- **The Django backend (`../backend`) serves** `/services`, `/slo`, `/observations`, `/revisions`, `/api/datasets…` (SLO, per-service SLOs, diagnosis) and `/healthz`, `/readyz`, `/status`. Paths it does not serve yet (`/incidents…`, `/history`, `/agent`…, see "Planned" in `../docs/api.md`) answer 404 and the console shows them as *not available yet*, never as stub data.
+- **Django coverage** includes named incident commands, dataset reads, and health. See the [backend contract](../docs/api.md) for the served paths. Demo aggregate history, agent settings and replay comparison still depend on mock data.
 - **No OpenAPI schema yet**, so DTOs are hand-written in `types.ts` with structural validation in `adapt.ts`.
 - **`mock-api/` is for development only.** It does not run in front of judges. Its incident numbers shift with `DEV_API_INCIDENT_BASE` (Playwright picks a random base each run), so neither the UI nor the tests can depend on a particular id.
-- **Live checks are not exercised:** HAProxy, two Django API replicas, PostgreSQL, the Collector, Prometheus/Loki/Tempo and the hosted model. Platform health reports them as *unknown*, not healthy. The browser → HAProxy → Django → event → projection pass and the API-failover browser test still need the Compose stack.
+- **Playwright fixture coverage** uses the mock API even in its Django-contract profile. Use the [native failover runner](../docs/r17-failover.md) to exercise Chromium with HAProxy, two real Django processes and PostgreSQL.

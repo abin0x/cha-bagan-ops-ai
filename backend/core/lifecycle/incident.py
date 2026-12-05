@@ -85,6 +85,7 @@ EFFECTS: Dict[str, Callable[[Incident, IncidentTransitioned], Mapping[str, Any]]
     "cause_attributed": lambda i, e: {"unattributed": False},
     "cause_unattributed": lambda i, e: {"unattributed": True},
     "recovery_recorded": lambda i, e: {"recoveries_verified": i.recoveries_verified + 1},
+    "recovery_withdrawn": lambda i, e: {"recoveries_verified": 0},
     "verification_failed": lambda i, e: {
         "recoveries_verified": 0, "failed_verifications": i.failed_verifications + 1},
     "verification_abandoned": lambda i, e: {"recoveries_verified": 0},

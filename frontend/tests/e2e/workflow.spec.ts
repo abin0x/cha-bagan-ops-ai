@@ -163,12 +163,14 @@ test("H escalates once; M stays open with a held next plan; R shows guard reject
 });
 
 test("kill switch drops incidents to L0 and blocks approval", async ({ browser }) => {
+  const sre = await newSession(browser, "sre");
+  await sre.page.getByTestId("kill-switch-open").click();
+  await sre.page.getByLabel("Reason (recorded with your name)").fill("Drill: stop all writes.");
+  await sre.page.getByTestId("kill-switch-confirm").click();
+  await expect(sre.page.getByTestId("kill-banner")).toBeVisible();
+  await sre.ctx.close();
   const plat = await newSession(browser, "platform");
   const p = plat.page;
-  await p.getByTestId("kill-switch-open").click();
-  await p.getByLabel("Reason (recorded with your name)").fill("Drill: stop all writes.");
-  await p.getByTestId("kill-switch-confirm").click();
-  await expect(p.getByTestId("kill-banner")).toBeVisible();
   await p.goto(`/incidents/${C.B}`);
   await expect(p.getByTestId("decision-panel").getByTestId("autonomy")).toContainText("L0");
   await expect(p.getByTestId("approve-revision")).toContainText("Kill switch active");

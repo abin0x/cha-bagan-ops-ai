@@ -14,6 +14,9 @@ clock:
 metrics_query:
   adapter: fixture         # fixture | live (see ports.live.yaml)
   root: fixtures           # directory the fixture adapter lists; datasets are found by listing it
+  # The directory may change while the platform runs. A file is looked at again at most
+  # once in this many seconds, so an added or changed file is served within that time.
+  recheck_seconds: 1
 
 reasoning:
   # rules: deterministic, no model. fault: replays recorded model outputs to exercise the guardrails.

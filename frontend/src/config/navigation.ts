@@ -16,34 +16,34 @@ export interface NavGroup {
 /** Primary navigation. The sidebar, breadcrumbs and command palette all read this list. */
 export const NAV_GROUPS: NavGroup[] = [
   {
-    label: "Operate",
+    label: "Respond",
     items: [
-      { href: "/overview", label: "Overview", icon: "grid", hint: "Reliability at a glance" },
-      { href: "/incidents", label: "Incidents", icon: "alert", hint: "Queue of open incidents and decisions" },
+      { href: "/overview", label: "Overview", icon: "grid", hint: "Health at a glance" },
+      { href: "/incidents", label: "Incidents", icon: "alert", hint: "What needs a decision now" },
     ],
   },
   {
     label: "Investigate",
     items: [
-      { href: "/diagnosis", label: "Diagnosis", icon: "layers", hint: "Severity, attribution and retry amplification" },
-      { href: "/observations", label: "Observations", icon: "search", hint: "Requests, metrics, logs and traces" },
-      { href: "/revisions", label: "Revisions", icon: "git", hint: "Configuration changes in Git" },
-      { href: "/audit", label: "Audit trail", icon: "history", hint: "Every decision, by entity" },
+      { href: "/diagnosis", label: "Diagnosis", icon: "layers", hint: "Severity and likely cause" },
+      { href: "/observations", label: "Telemetry", icon: "search", hint: "Requests, metrics, logs, traces" },
+      { href: "/revisions", label: "Changes", icon: "git", hint: "Config changes in Git" },
+      { href: "/audit", label: "Audit", icon: "history", hint: "Every decision, by whom" },
     ],
   },
   {
     label: "Configure",
     items: [
-      { href: "/services", label: "Services", icon: "server", hint: "Service directory and edge path" },
-      { href: "/slo", label: "SLO & error budget", icon: "gauge", hint: "Objective, burn-rate ladder, exclusions" },
-      { href: "/agent", label: "Agent & guardrails", icon: "bot", hint: "Autonomy, guards and fault replay" },
+      { href: "/services", label: "Services", icon: "server", hint: "Service map" },
+      { href: "/slo", label: "SLO", icon: "gauge", hint: "Objective and error budget" },
+      { href: "/agent", label: "Agent", icon: "bot", hint: "Autonomy and guardrails" },
     ],
   },
   {
     label: "System",
     items: [
-      { href: "/replays", label: "Replays", icon: "replay", hint: "Recorded runs, compared side by side" },
-      { href: "/platform-health", label: "Platform health", icon: "pulse", hint: "API instances, readiness, ports" },
+      { href: "/replays", label: "Replays", icon: "replay", hint: "Recorded runs" },
+      { href: "/platform-health", label: "Health", icon: "pulse", hint: "API instances and readiness" },
     ],
   },
 ];

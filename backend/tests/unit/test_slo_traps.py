@@ -277,29 +277,36 @@ def with_actions(policy, actions):
     return replace(policy, tiers=tuple(replace(t, action=actions.get(t.tier, t.action)) for t in policy.tiers))
 
 
-def test_shipped_policy_pages_on_the_two_fastest_tiers(policy):
-    assert {t.tier: t.action for t in policy.tiers} == {1: "page", 2: "page", 3: "ticket", 4: "ticket"}
+def test_shipped_policy_pages_on_tier_one_only(policy):
+    assert {t.tier: t.action for t in policy.tiers} == {1: "page", 2: "ticket", 3: "ticket", 4: "ticket"}
 
 
-def test_fast_tier_firing_is_a_page(report_for):
-    alert = report_for("original/scenario-A").alert
+@pytest.mark.parametrize("group", ["original", "corrected"])
+def test_a_at_99_9_pages_through_tier_one(report_for, policy, group):
+    alert = report_for(f"{group}/scenario-A", using=policy.with_objective("0.999")).alert
     assert alert.route == "page"
-    assert alert.page_tiers == (1, 2)
-    assert alert.ticket_tiers == (3, 4)
+    assert alert.page_tiers == (1,)
+    assert alert.ticket_tiers == (2, 3, 4)
 
 
-def test_at_99_the_same_data_pages_only_on_tier_two(report_for, policy):
-    alert = report_for("original/scenario-A", using=policy.with_objective("0.99")).alert
-    assert alert.route == "page"
-    assert alert.page_tiers == (2,)
-    assert alert.ticket_tiers == (3, 4)
+@pytest.mark.parametrize("group", ["original", "corrected"])
+def test_a_at_99_is_under_tier_one_and_only_opens_a_ticket(report_for, policy, group):
+    alert = report_for(f"{group}/scenario-A", using=policy.with_objective("0.99")).alert
+    assert alert.route == "ticket"
+    assert alert.page_tiers == ()
+    assert alert.ticket_tiers == (2, 3, 4)
 
 
-def test_b_original_pages_on_tier_two_under_the_observed_history_policy(report_for):
+def test_b_original_burns_below_the_page_threshold_and_only_opens_a_ticket(report_for):
     alert = report_for("original/scenario-B").alert
-    assert alert.route == "page"
-    assert alert.page_tiers == (2,)
-    assert alert.ticket_tiers == (3, 4)
+    assert alert.route == "ticket"
+    assert alert.page_tiers == ()
+    assert alert.ticket_tiers == (2, 3, 4)
+
+
+def test_tier_two_pages_again_when_the_file_says_so(report_for, policy):
+    paging = with_actions(policy, {2: "page"})
+    assert report_for("original/scenario-B", using=paging).alert.route == "page"
 
 
 def test_b_corrected_raises_nothing(report_for):

@@ -1,23 +1,40 @@
 .toolbar { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; }
-.segment { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); padding: 2px; gap: 2px; }
-.segment button { border: 0; border-radius: 8px; background: transparent; padding: 5px 12px; font-size: var(--fs-sm); font-weight: 550; cursor: pointer; color: var(--ink-3); }
+.segment { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 3px; gap: 2px; }
+.segment button { border: 0; border-radius: 7px; background: transparent; padding: 5px 12px; font-size: var(--fs-sm); font-weight: 550; cursor: pointer; color: var(--ink-3); }
 .segment button:hover { color: var(--ink); }
-.segment button.segOn { background: var(--surface); color: var(--ink); font-weight: 650; box-shadow: var(--shadow-card); }
+.segment button.segOn { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
 .search { display: flex; gap: 6px; min-width: 280px; }
-.tablePanel { padding: 0; }
-.table th[scope="row"] { font-weight: 400; min-width: 280px; max-width: 380px; }
-.table tbody tr > :first-child { box-shadow: inset 3px 0 0 transparent; }
-.table tbody tr[data-sev="SEV-1"] > :first-child { box-shadow: inset 3px 0 0 var(--red-ink); }
-.table tbody tr[data-sev="SEV-2"] > :first-child { box-shadow: inset 3px 0 0 var(--amber-ink); }
-.table tbody tr[data-sev="SEV-3"] > :first-child { box-shadow: inset 3px 0 0 var(--ink-4); }
-.owner { white-space: nowrap; }
-.status { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-.next { min-width: 220px; }
-.impact { min-width: 170px; }
-.impact strong { font-size: 14px; }
-.rowLink { display: inline-flex; gap: 6px; align-items: center; font-weight: 600; font-family: var(--font-mono); font-size: 12.5px; }
-.title { font-weight: 600; margin-top: 4px; line-height: 1.4; color: var(--ink); }
-.heldRow { background: var(--tint-held); }
+
+/* Incident cards: severity bar on the left, status line, title, scope chips, next decision. */
+.cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.card {
+  position: relative; display: flex; flex-direction: column; gap: 8px; padding: 16px 20px 14px 24px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-card);
+  transition: border-color 0.25s var(--ease-out), transform 0.3s var(--ease-out), box-shadow 0.3s var(--ease-out);
+}
+.card::before { content: ""; position: absolute; left: -1px; top: -1px; bottom: -1px; width: 4px; border-radius: var(--r-lg) 0 0 var(--r-lg); background: var(--line-strong); }
+.card[data-sev="SEV-1"]::before { background: #dc2626; }
+.card[data-sev="SEV-2"]::before { background: #f59e0b; }
+.card[data-sev="SEV-3"]::before { background: #0ea5a4; }
+.card:hover { border-color: var(--line-strong); transform: translateY(-2px); box-shadow: var(--shadow-hover); }
+.card:focus-within { border-color: var(--accent-line); }
+.cardTop { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rowLink { font-weight: 600; font-family: var(--font-mono); font-size: 12.5px; color: var(--ink-3); text-decoration: none; }
+.rowLink:hover { color: var(--accent); }
+.rowLink:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 3px; }
+.meta { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.who { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 9.5px; font-weight: 700; }
+.title { font-size: 14.5px; font-weight: 650; color: var(--ink); line-height: 1.4; text-decoration: none; }
+.title:hover { color: var(--accent); }
+.cardBottom { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-size: 11px; padding: 2px 8px; border-radius: 6px; background: var(--surface-3); color: var(--ink-2); }
+.impact { font-size: 12px; color: var(--ink-3); }
+.impact strong { color: var(--red-ink); font-size: 13px; }
+.next { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-2); padding-top: 10px; border-top: 1px dashed var(--line); }
+.next > svg { color: var(--accent); flex: none; }
+.nextLabel { font-weight: 650; color: var(--ink); }
+.heldRow { background: color-mix(in srgb, var(--tint-held) 60%, var(--surface)); }
 .kbdHint { }
 @media (max-width: 900px) {
   .hideNarrow { display: none; }

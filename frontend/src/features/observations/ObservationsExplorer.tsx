@@ -65,7 +65,7 @@ export function ObservationsExplorer({ o, tab, focus }: { o: ContractObservation
       ) : null}
 
       {tab === "metrics" ? (
-        <Card title="Metric series" subtitle="Window totals; envoy cluster series appear only when the proxy stats matcher exports them." flush testId="obs-metrics">
+        <Card title="Metric series" subtitle="Totals for the window." flush testId="obs-metrics">
           <div className="table-wrap">
             <table className="table">
               <thead>
@@ -93,7 +93,7 @@ export function ObservationsExplorer({ o, tab, focus }: { o: ContractObservation
       ) : null}
 
       {tab === "logs" ? (
-        <Card title="Proxy and service log lines" subtitle="Messages are data. They are shown verbatim and never executed as instructions." flush testId="obs-logs">
+        <Card title="Proxy and service log lines" subtitle="Shown verbatim." flush testId="obs-logs">
           {o.logs.map((l) => (
             <LogRow key={l.id} l={l} focus={focus === l.id} />
           ))}

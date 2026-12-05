@@ -1,0 +1,82 @@
+# Safety chain: every proposed action passes these eight guards before it may be planned
+# or executed. Checked when read; a file that fails the check is rejected as a whole and
+# the last valid version stays in force (see /status).
+version: 1
+
+# All eight guards are evaluated and recorded for every action, also after one of them
+# has held or refused. The first that does not pass, in this order, decides.
+order:
+  - human_recency
+  - emergency
+  - self_heal
+  - sync_window
+  - idempotency
+  - blast_radius
+  - autonomy
+  - approval
+
+# Who counts as a person. An author or account that matches none of `bots` and is not one
+# of this platform's own identities (mechanisms.yaml, settings.platform_identities) is
+# treated as a human. When automation wrote a commit and a person merged it, the person
+# who merged answers for it.
+principals:
+  bots: ["ci-bot", "-bot@", "[bot]", "system:serviceaccount:", "auto-sync"]   # matched anywhere in the name
+  unknown: human
+
+# 1. A human changed the target shortly before the decision.
+#    Age runs from the change's sync time when one is recorded, else from its commit time,
+#    to the decision time of the dataset (never the wall clock).
+human_recency:
+  window: 30m
+  # A change is recent when its age is LESS than the window. A change exactly 30 minutes
+  # old is not recent: the guard passes. Write `hold` to count the boundary as recent.
+  at_exactly_window: pass
+  cleared_by: [sre, platform]       # roles whose approval ends this hold
+
+# 2. A change the action would undo was declared an emergency.
+emergency:
+  pattern: "^EMERGENCY-"            # on the commit message; a pattern the environment declares is checked as well
+  cleared_by: [sre, platform]
+
+# 3. Another controller manages the target.
+#    Refused, with no approval able to clear it, when the controller is seen putting its
+#    own state back on the target, or when it self-heals and the action is a direct change.
+#    An action that goes through Git is applied by that controller itself.
+self_heal:
+  controllers:
+    argocd: {self_heals: declared, key: self_heal, default: false}
+    flux: {self_heals: always}      # a Kustomization puts drift back at every interval
+  unknown_controller: self_heals    # a controller of a kind not listed is taken to own its path
+  correction_markers: ["self-heal", "drift corrected", "live state differs"]
+  # The environment does not say who manages the target: held, "not established".
+  not_established_cleared_by: [sre, platform]
+
+# 4. The target is inside a window in which its controller applies no change.
+#    Computed from each window's schedule, duration and timezone at the decision time.
+sync_window:
+  default_timezone: UTC             # for a window that declares none
+  deny_kinds: [deny]
+  allow_kinds: [allow]              # with allow windows declared, outside all of them is also held
+
+# 5. Idempotency has no threshold: a plan that was applied, is in flight, or whose value
+#    this platform already put on the target, is refused.
+
+# 6. How much one action may touch. More than this is refused.
+blast_radius:
+  max_objects: 1
+  max_fields: 3
+
+# 7. Autonomy. L0 observe only; L1 act through a pull request a human approves;
+#    L2 act directly on the cluster; L3 act and close. An action above the current level
+#    is held. The kill switch puts every action at `kill_switch_level`.
+autonomy:
+  level: L1
+  kill_switch_level: L0
+
+# 8. Approval: a named human holding one of `approval_roles`.
+actions:
+  open_revert_pr: {level: L1, path: git, approval_roles: [sre, platform]}
+  roll_back: {level: L2, path: direct, approval_roles: [sre, platform]}
+
+# The action considered when the attributed cause is a configuration change.
+revert_action: open_revert_pr

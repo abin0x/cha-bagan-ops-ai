@@ -4,7 +4,9 @@ import pytest
 from django.contrib.auth.models import Group, User
 
 from adapters.persistence import handoff
+from adapters.persistence.event_store import PostgresAuditStore
 from adapters.persistence.models import HandoffIncident
+from core.lifecycle.phases import replay, status_of
 from tests.integration.test_investigator_handoff import command, signed_in
 
 
@@ -16,9 +18,14 @@ def test_merchant_reads_only_linked_cohort_and_own_receipts_across_role_changes(
     client = signed_in("merchant-duty", "sre")
     parent = command(client, "/incidents", "service-start", dataset_id="advanced/scenario-J").json()["id"]
     assert handoff.process_one(incident_id=parent)
-    child = client.get(f"/incidents/{parent}").json()["merchant_investigations"][0]["incident_id"]
+    service = client.get(f"/incidents/{parent}").json()
+    assert service["state"] == "NO_INCIDENT"
+    child = service["merchant_investigations"][0]["incident_id"]
     assert handoff.process_one(incident_id=child)
     current = client.get(f"/incidents/{child}").json()
+    rebuilt, phase = replay(child, PostgresAuditStore().load(child))
+    assert phase == current["state"] == "NEEDS_REVIEW"
+    assert rebuilt.status is status_of(phase)
     decision = {"finding_revision": current["finding_revision"], "evidence_digest": current["evidence_digest"],
                 "rationale": "Internal review notes", "decision": "decline"}
     assert command(client, f"/incidents/{child}/attribution", "child-review", **decision).status_code == 202
