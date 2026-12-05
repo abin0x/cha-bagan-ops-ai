@@ -42,8 +42,8 @@ The incident flow with the hosted model (investigation, review, plan) is covered
 - **Ports and adapters.** Ten ports are declared. `ports.yaml` selects the adapter for four of them. The `Notification` port and the general `Remediation` port have no adapter, and the incident orchestration lives in an adapter package ([ADR 0001](docs/adr/0001-hexagonal-core.md)).
 - **Event history.** Events are append-only and each carries the lifecycle status after it. Incident rows are still updated in place, and only tests rebuild a status from the events ([ADR 0002](docs/adr/0002-postgresql-event-store-and-job-queue.md)).
 - **Lifecycle moves that are in the table and not used**: resuming an escalated incident, reopening a resolved one, an approval timeout and a failed verification.
-- **The Next.js console reads from Django and does not send commands.** Its development mode runs on its own mock data.
-- **The live telemetry stack and the monitoring overlay are optional Compose files.** They were not started for the checks recorded in this file.
+- **The Next.js console in Django mode** reads from Django and sends the incident commands through the operator's Django session, but its release does not send `acknowledged_holds` yet, so a release with holds is refused there (`409 recent-human-change`); release from the `/operator` form, which lists each hold. Its development mode runs on its own mock data.
+- **The live telemetry stack and the monitoring overlay are optional Compose files.** The monitoring overlay (Prometheus, Alertmanager and the local receiver) was started for the recorded alert drill in [docs/evidence/](docs/evidence/); the live telemetry stack was not.
 
 ### Not built
 
@@ -53,7 +53,6 @@ The incident flow with the hosted model (investigation, review, plan) is covered
 - A local model as a backup for the hosted one.
 - A simulated-cluster adapter and any direct rollback. The only action that is ever executed is the pull request of the controlled recovery.
 - Pull requests against a hosted Git service.
-- A route for the audit history across incidents. The history of one incident is part of `GET /incidents/{id}`.
 
 ## Run it
 
