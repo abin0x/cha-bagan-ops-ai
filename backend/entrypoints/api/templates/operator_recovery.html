@@ -1,3 +1,41 @@
+{% if incident.state == 'PROPOSED' and incident.proposal.patch and incident.proposal_digest and not recovery and incident.investigation_mode != 'fault_replay' %}{% if 'sre' in operator.roles or 'platform' in operator.roles %}
+  <section class="panel">
+    <h2>Edit the plan before release</h2>
+    <p>Change a value the plan sets. The edit is kept with the plan as a correction, the plan digest changes, and the release, the pull request and H2 carry the edited values. The safety chain checks the edited plan now; its holds are decided at the release.</p>
+    <form class="stack" method="post" action="{% url 'operator-plan-edit' incident_id=incident.id %}">
+      {% csrf_token %}
+      <input type="hidden" name="idempotency_key" value="{{ key }}">
+      <input type="hidden" name="plan_revision" value="{{ incident.proposal.finding_revision }}">
+      <input type="hidden" name="plan_digest" value="{{ incident.proposal_digest }}">
+      {% for change in incident.proposal.patch %}
+        <label for="plan-edit-{{ forloop.counter }}"><code>{{ change.field }}</code> on <code>{{ change.target }}</code> (currently {{ change.from_value }})</label>
+        <input type="hidden" name="current:{{ change.field }}" value="{{ change.to_value }}">
+        <input id="plan-edit-{{ forloop.counter }}" name="value:{{ change.field }}" value="{{ change.to_value }}" maxlength="200" required>
+      {% endfor %}
+      <label for="plan-edit-rationale">Rationale for the edit</label>
+      <textarea id="plan-edit-rationale" name="rationale" rows="2" maxlength="2000" required></textarea>
+      <div><button type="submit">Record the edit</button></div>
+    </form>
+  </section>
+{% endif %}{% endif %}
+
+{% if incident.proposal.edits %}
+  <section class="panel">
+    <h2>Recorded plan edits</h2>
+    <ol>
+      {% for edit in incident.proposal.edits %}
+        <li>
+          <p>{{ edit.by }} ({{ edit.role }}) at <time>{{ edit.at }}</time>: {{ edit.rationale }}</p>
+          <dl>
+            <dt>Before</dt><dd>{% for field, value in edit.before.items %}<code>{{ field }}</code> {{ value }}{% if not forloop.last %}; {% endif %}{% endfor %}</dd>
+            <dt>After</dt><dd>{% for field, value in edit.after.items %}<code>{{ field }}</code> {{ value }}{% if not forloop.last %}; {% endif %}{% endfor %}</dd>
+          </dl>
+        </li>
+      {% endfor %}
+    </ol>
+  </section>
+{% endif %}
+
 {% if incident.controlled_recovery_enabled and incident.state == 'PROPOSED' and incident.proposal_digest and operator.can_release %}
   <section class="panel">
     <h2>Open a controlled recovery PR</h2>

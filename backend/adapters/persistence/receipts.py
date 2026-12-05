@@ -4,7 +4,7 @@ from adapters.persistence.models import EventRecord, HandoffReceipt
 
 
 ROUTE_COMMANDS = {
-    "incidents": "start", "attribution": "review", "actions": "release",
+    "incidents": "start", "attribution": "review", "plan-edits": "plan_edit", "actions": "release",
     "approvals": "h2", "verification": "acknowledgment", "closure": "closure",
 }
 

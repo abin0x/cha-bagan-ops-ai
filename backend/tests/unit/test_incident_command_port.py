@@ -15,9 +15,10 @@ from entrypoints.api import handoff as views
 
 INCIDENT_ID = UUID("a14ccd99-426d-4a3b-801e-0613275e62d4")
 DIGEST = "d" * 64
-COMMANDS = ["start_investigation", "confirm_attribution", "execute_action", "decide_approval",
+COMMANDS = ["start_investigation", "confirm_attribution", "edit_plan", "execute_action", "decide_approval",
             "record_verification", "close_incident", "request_route_action"]
 ROUTE = "route/some-service /some/path"
+EDIT = {"plan_revision": 2, "plan_digest": DIGEST, "values": {"spec.limit": "150"}, "rationale": "keep headroom"}
 H2 = {"decision": "approve", "stage": "merge", "pr_id": "recovery-change", "repository": "controlled-git/payments",
       "target": "ledger-service", "plan_revision": 2, "base_sha": "a" * 40, "head_sha": "b" * 40, "diff_digest": DIGEST}
 ROUTES = [
@@ -27,6 +28,8 @@ ROUTES = [
      "confirm_attribution", (INCIDENT_ID, "named-operator", {
          "role": "sre", "services": [], "decision": "confirm", "finding_revision": 3, "evidence_digest": DIGEST,
          "idempotency_key": "key-1", "rationale": "", "correction": None})),
+    (f"/{INCIDENT_ID}/plan-edits", EDIT, "sre", "edit_plan",
+     (INCIDENT_ID, "named-operator", {"role": "sre", "idempotency_key": "key-1", **EDIT})),
     (f"/{INCIDENT_ID}/actions", {"plan_revision": 2, "plan_digest": DIGEST}, "platform", "execute_action",
      (INCIDENT_ID, "named-operator", {"role": "platform", "idempotency_key": "key-1", "plan_revision": 2,
                                       "plan_digest": DIGEST})),
@@ -66,7 +69,7 @@ def test_the_adapter_implements_every_method_of_the_port_with_the_same_parameter
 
 @pytest.mark.parametrize("name,use_case", [
     ("start_investigation", ("handoff", "start")), ("confirm_attribution", ("handoff", "review")),
-    ("execute_action", ("recovery", "release")), ("decide_approval", ("recovery", "approve_merge")),
+    ("edit_plan", ("recovery", "edit_plan")), ("execute_action", ("recovery", "release")), ("decide_approval", ("recovery", "approve_merge")),
     ("record_verification", ("recovery", "acknowledge")), ("close_incident", ("recovery", "close")),
     ("request_route_action", ("guarded", "request_route_action")),
 ])

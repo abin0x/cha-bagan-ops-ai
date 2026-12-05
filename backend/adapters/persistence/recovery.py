@@ -145,6 +145,131 @@ def _release(incident_id, actor, role, plan_revision, plan_digest, idempotency_k
         return _result(receipt, created)
 
 
+MAX_EDITED_VALUE = 200
+
+
+def edit_roles():
+    """The roles that may edit a plan: those that may approve the action it leads to."""
+    policy = container().safety_policy()
+    rule = policy.action(policy.revert_action)
+    return tuple(rule.approval_roles) if rule is not None else ()
+
+
+def _edited_values(values):
+    if not isinstance(values, dict) or not values:
+        raise HandoffError("invalid-field", 422, "Name at least one field of the plan and its new value.")
+    checked = {}
+    for field, value in values.items():
+        if not isinstance(field, str) or not field.strip():
+            raise HandoffError("invalid-field", 422, "Name each field as it appears in the plan.")
+        if not isinstance(value, str) or not value.strip() or len(value) > MAX_EDITED_VALUE:
+            raise HandoffError("invalid-field", 422,
+                               f"The new value of {field} must be text of 1 to {MAX_EDITED_VALUE} characters.")
+        checked[field] = value.strip()
+    return checked
+
+
+def edit_plan(incident_id, *, actor, role, plan_revision, plan_digest, values, rationale, idempotency_key,
+              services=None):
+    """A named person changes values of the proposed plan before it is released. The edit
+    is kept with the plan as a correction (who, role, when, why, before and after), the plan
+    digest changes, and the release, the pull request and H2 then carry the edited values.
+    The edited plan is checked by the safety chain now: a value the target check refuses,
+    or any refusal, stops the edit; holds are left to the release. A service owner, when the
+    policy lets owners approve, edits only the plans of the services named in `services`."""
+    _require_digest(plan_digest)
+    if type(plan_revision) is not int or plan_revision < 1:
+        raise HandoffError("invalid-field", 422, "Submit the displayed proposal revision.")
+    values = _edited_values(values)
+    if not isinstance(rationale, str) or not rationale.strip() or len(rationale) > 2000:
+        raise HandoffError("invalid-field", 422, "Explain the edit in a rationale of at most 2000 characters.")
+    allowed = edit_roles()
+    if role not in allowed:
+        raise HandoffError("forbidden", 403, f"Editing a plan requires the role {' or '.join(allowed) or 'none'}.")
+    request = [plan_revision, plan_digest, sorted(values.items()), rationale]
+    scope = (services or ()) if role == "owner" else None
+    try:
+        return _edit_plan(incident_id, scope, actor, role, plan_revision, plan_digest, values, rationale,
+                          idempotency_key, request)
+    except safety_gate.SafetyRefusal as refusal:
+        # Audited after the rollback of the edit: nothing is kept under the key.
+        with transaction.atomic():
+            incident = _incident(incident_id, lock=True)
+            _record(incident, "plan_edit_refused", actor, {
+                "error": refusal.code, "message": refusal.message, "role": role, "values": values,
+                "rationale": rationale, **refusal.details,
+            })
+        raise
+
+
+def _apply_edit(proposal, after):
+    """The proposal with the edited values in its patch and in the planner's own plan."""
+    patch = [{**item, "to_value": after[item["field"]]} if item.get("field") in after else dict(item)
+             for item in proposal["patch"]]
+    updated = {**proposal, "patch": patch}
+    plan = proposal.get("plan")
+    if isinstance(plan, dict):
+        plan = dict(plan)
+        if plan.get("field") in after:
+            plan["to_value"] = after[plan["field"]]
+        plan["additional_changes"] = [
+            {**item, "to_value": after[item["field"]]} if isinstance(item, dict) and item.get("field") in after
+            else item
+            for item in plan.get("additional_changes") or ()
+        ]
+        updated["plan"] = plan
+    return updated
+
+
+def _edit_plan(incident_id, scope, actor, role, plan_revision, plan_digest, values, rationale, idempotency_key,
+               request):
+    with transaction.atomic():
+        incident = _incident(incident_id, scope, lock=True)
+        receipt, created = _receipt(actor, f"plan_edit:{incident.pk}", idempotency_key, _digest(request))
+        if not created:
+            return _result(receipt, created)
+        proposal = incident.proposal
+        if (incident.state != "PROPOSED" or not proposal or not proposal.get("patch")
+                or ControlledRecovery.objects.filter(incident=incident).exists()):
+            raise HandoffError("invalid-transition", 409, "Only a proposed plan that is not released can be edited.")
+        previous_digest = _digest(proposal)
+        if plan_revision != incident.finding_revision or plan_digest != previous_digest:
+            raise HandoffError("stale-revision", 409, "The proposed plan has changed. Reload the incident.")
+        current = {item.get("field"): item.get("to_value") for item in proposal["patch"] if isinstance(item, dict)}
+        unknown = sorted(field for field in values if field not in current)
+        if unknown:
+            raise HandoffError("invalid-field", 422,
+                               f"An edit changes values only: {', '.join(unknown)} is not a field of this plan.")
+        before = {field: current[field] for field, value in values.items() if str(current[field]) != value}
+        if not before:
+            raise HandoffError("invalid-field", 422, "The edit changes no value of the plan.")
+        after = {field: values[field] for field in before}
+        updated = _apply_edit(proposal, after)
+        # Raises before anything is written: the receipt above is rolled back with it.
+        safety = safety_gate.check_edit(
+            dataset_id=incident.dataset_id, cutoff=incident.packet.get("cutoff"), patch=updated["patch"],
+            values={item["field"]: str(item["to_value"]) for item in updated["patch"]},
+            kill_switch=automation.paused(incident, lock=True), autonomy_level=incident.autonomy_level,
+        )
+        if settings.CONTROLLED_RECOVERY_ROOT and incident.dataset_id == CONTROLLED_DATASET:
+            try:
+                _target().validate_patch(updated["patch"])
+            except RecoveryTargetError as error:
+                raise safety_gate.SafetyRefusal(error.code, 409, str(error), {
+                    "deciding_guard": None, "reasons": [str(error)], "holds": [], "clearable_holds": [],
+                }) from None
+        correction = {"by": actor, "role": role, "at": timezone.now().isoformat(), "rationale": rationale,
+                      "before": before, "after": after}
+        updated["edits"] = [*(proposal.get("edits") or ()), {**correction, "previous_digest": previous_digest}]
+        incident.proposal = updated
+        incident.save(update_fields=["proposal"])
+        _event(receipt, incident, "plan_edited", actor, {
+            "correction": correction, "previous_digest": previous_digest, "digest": _digest(updated),
+            "plan_revision": plan_revision, "safety": safety,
+        })
+        return _result(receipt, created)
+
+
 def approve_merge(incident_id, *, actor, role, pr_id, repository, target, plan_revision, base_sha, head_sha,
                   diff_digest, rationale="", idempotency_key):
     """H2, after the safety chain is evaluated again at this moment."""

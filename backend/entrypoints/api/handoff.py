@@ -343,6 +343,60 @@ def _verification_arguments(data, html):
     }
 
 
+def _plan_edit_arguments(data, html):
+    """The edit of a proposed plan. The form posts one `value:<field>` per field of the plan
+    with a `current:<field>` beside it; only the values that differ are sent on."""
+    if html:
+        values = {}
+        for name in data:
+            if name.startswith("value:"):
+                field = name[len("value:"):]
+                value = data.get(name, "")
+                if value.strip() != data.get("current:" + field, "").strip():
+                    values[field] = value
+    else:
+        values = data.get("values")
+    if not isinstance(values, dict) or not values:
+        raise ValueError("Change at least one value of the plan.")
+    for field, value in values.items():
+        if not isinstance(field, str) or not field.strip():
+            raise ValueError("Name each field as it appears in the plan.")
+        if not isinstance(value, str) or not value.strip() or len(value) > 200:
+            raise ValueError(f"The new value of {field} must be text of 1 to 200 characters.")
+    rationale = data.get("rationale")
+    if not isinstance(rationale, str) or not rationale.strip() or len(rationale) > 2000:
+        raise ValueError("Explain the edit in a rationale of at most 2000 characters.")
+    return {
+        "plan_revision": _positive_integer(data, "plan_revision", html),
+        "plan_digest": _required_text(data, "plan_digest"),
+        "values": values,
+        "rationale": rationale,
+    }
+
+
+@never_cache
+@require_POST
+def plan_edits(request, incident_id, html=False):
+    roles, services, denied = _identify(request, html)
+    if denied is not None:
+        return denied
+    # The session edits in the first role, in the policy's order, that may approve the plan.
+    role = next((name for name in recovery.edit_roles() if name in roles), None)
+    if role is None:
+        return _error(request, html, "forbidden", "Editing a plan requires a role that may approve it.", 403)
+    try:
+        data = _payload(request, html)
+        scope = {"services": services} if role == "owner" else {}
+        result = commands.edit_plan(incident_id, request.user.get_username(), {
+            "role": role, "idempotency_key": _key(request, data), **_plan_edit_arguments(data, html), **scope,
+        })
+    except handoff.HandoffError as exc:
+        return _handoff_error(request, html, exc)
+    except ValueError as exc:
+        return _error(request, html, "invalid-field", str(exc), 422)
+    return _result(request, html, result)
+
+
 @never_cache
 @require_POST
 def actions(request, incident_id, html=False):

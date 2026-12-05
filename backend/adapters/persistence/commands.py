@@ -15,6 +15,9 @@ class DjangoIncidentCommand:
     def confirm_attribution(self, incident_id, actor, decision):
         return handoff.review(incident_id, actor=actor, **decision)
 
+    def edit_plan(self, incident_id, actor, request):
+        return recovery.edit_plan(incident_id, actor=actor, **request)
+
     def execute_action(self, incident_id, actor, request):
         return recovery.release(incident_id, actor=actor, **request)
 
