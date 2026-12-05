@@ -17,6 +17,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from core.domain.dataset import DatasetInfo
 from core.domain.events import require_aware
 from core.domain.telemetry import RequestObservation
+from core.slo.budget import ErrorBudget, error_budget
+from core.slo.impact import Impact, RouteImpact, impact_of
 from core.slo.policy import SloPolicy, Tier
 
 GOOD, BAD = "success", "error"
@@ -147,6 +149,20 @@ class SloReport:
     notes: Tuple[str, ...] = ()       # readings and limits a reader must know about
     no_data_steps: int = 0            # steps with no sample; never counted as zero
     counter_resets: int = 0
+    error_budget: Optional[ErrorBudget] = None
+    impact: Optional[Impact] = None
+
+
+def observed_span(dataset: DatasetInfo, decision: datetime) -> timedelta:
+    """How much telemetry time lies before the decision time."""
+    return max(min(decision, dataset.window.end) - dataset.window.start, timedelta(0))
+
+
+def budget_for(errors: int, valid: int, policy: SloPolicy, dataset: DatasetInfo, decision: datetime) -> ErrorBudget:
+    return error_budget(
+        errors, valid, policy.budget, observed_span(dataset, decision), policy.budget_window,
+        policy.opening_budget_spent,
+    )
 
 
 # One sample: (moment, valid requests, failed requests) for that moment or step.
@@ -235,6 +251,8 @@ def evaluate(
     classes: Counter = Counter()
     kept: Dict[datetime, List[int]] = {}
     bucket_counts: Dict[int, List[int]] = {}
+    # (service, route) -> [user-visible requests, their failures, excluded, excluded failures]
+    route_counts: Dict[Tuple[str, str], List[int]] = {}
     bucket_seconds = policy.timeline_bucket.total_seconds()
     for row in observations:
         if row.timestamp >= decision:
@@ -243,14 +261,19 @@ def evaluate(
         classes[(matches, row.outcome)] += 1
         index = int((row.timestamp - data_start).total_seconds() // bucket_seconds)
         counts = bucket_counts.setdefault(index, [0, 0, 0])
+        per_route = route_counts.setdefault((row.service, row.route), [0, 0, 0, 0])
         if any(matches[i] for i in enabled):
             counts[2] += 1
+            per_route[2] += 1
+            per_route[3] += row.outcome == BAD
         elif row.outcome in (GOOD, BAD):
             moment = kept.setdefault(row.timestamp, [0, 0])
             moment[0] += 1
             moment[1] += row.outcome == BAD
             counts[0] += 1
             counts[1] += row.outcome == BAD
+            per_route[0] += 1
+            per_route[1] += row.outcome == BAD
 
     # Filter 2: count, with every rule on, and with each rule in turn switched off.
     def indicator(active: Sequence[int]) -> Tuple[int, int]:
@@ -335,4 +358,9 @@ def evaluate(
         tiers=tiers,
         alert=alert_of(tiers),
         timeline=timeline,
+        error_budget=budget_for(errors, valid, policy, dataset, decision),
+        impact=impact_of(
+            [RouteImpact(service, route, *counts) for (service, route), counts in route_counts.items()],
+            "request_rows", valid, errors, policy.budget,
+        ),
     )
