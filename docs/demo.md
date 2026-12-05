@@ -37,11 +37,20 @@ screen is computed from the fixtures and the stored incidents; nothing is typed 
    3. As `plat1`, approve the merge (H2) on the same page with a rationale.
    4. Wait until the verification shows five healthy minutes. Leave the incident at H3: do not close it.
 
-5. **Tabs, in this order:** Overview (`/overview?range=1h`), SLO and Diagnosis on `corrected/scenario-A`,
-   the staged incident, Diagnosis on `advanced/scenario-Q`, Agent, Platform health, and a terminal ready with
+5. **Stage an agent-loop incident for the Agent segment.** A trajectory is stored only when the worker runs
+   the agent loop, and `ports.yaml` is read once at start:
+   1. Set `loop: agent` under `reasoning` in `backend/config/ports.yaml`, then
+      `docker compose restart api1 api2 worker`. The Agent page then shows the loop as `agent`.
+   2. No more than 10 minutes before the demo (a plan waiting for its release escalates after 10 minutes),
+      as `sre1` start a second `corrected/scenario-A` incident and confirm its finding (H1). Wait until it
+      reaches `PROPOSED` and open `http://localhost:8080/operator/<incident id>` in its own tab.
+
+6. **Tabs, in this order:** Overview (`/overview?range=1h`), SLO and Diagnosis on `corrected/scenario-A`,
+   the staged incident, the agent-loop incident on `localhost:8080/operator/<id>`, Diagnosis on
+   `advanced/scenario-Q`, Agent, Platform health, and a terminal ready with
    `python tools/chaos/kill_instance.py` (needs `CHABAGAN_OPERATOR` and `CHABAGAN_OPERATOR_PASSWORD`).
 
-6. Close other applications. The machine needs about 2 GB free for the stack and the console.
+7. Close other applications. The machine needs about 2 GB free for the stack and the console.
 
 ## The three minutes
 
@@ -51,8 +60,35 @@ screen is computed from the fixtures and the stored incidents; nothing is typed 
 | 0:15–0:35 | SLO, corrected A | Exclusions, ladder, budget card, affected routes | Failures after three exclusion rules. Tier 1 pages at 14.4× over 1 h and 5 min; tier 2 opens a ticket. 98.356% of the 30-day budget is left and it runs out in about 4 h 59 m at this burn. Three payment routes are affected. |
 | 0:35–0:55 | Diagnosis, corrected A | Severity reason, cause, evidence ids, ruled-out changes | SEV-1 because tier 1 (threshold 14.4×) fires. Cause: the DestinationRule for ledger-service, two pool fields changed in one change, each claim tied to evidence ids. |
 | 0:55–1:35 | Staged incident | Show PR diff, CI, merge, applied revision, five healthy minutes; close as `sre1` with a rationale | The agent proposed; people decided. Release needed each hold named by an allowed role, the merge needed H2, and closure needs measured recovery. Every decision is in the audit trail. |
-| 1:35–2:25 | Agent | Trajectory replay; the same action held at L2 and run at L3; an edited plan; the kill switch; Case R rejected and stopped by the step budget; Diagnosis on Q with its flagged instructions | The AI is a bounded agent with typed tools and five guardrail layers. (Fill in the exact clicks once Phase 8 is merged.) |
+| 1:35–2:25 | Agent-loop incident, then Diagnosis on Q | Steps 1 to 3 of [the Agent segment](#the-agent-segment); then Diagnosis on `advanced/scenario-Q` | The AI is a bounded agent: one typed tool per step, budgets checked before each step, every call checked against the allowlist and the tool's schema. Autonomy is set per incident by a named SRE; no model output can raise it. Text in the telemetry that reads like an instruction is flagged and not obeyed. |
 | 2:25–3:00 | Terminal, then Platform health | Run `kill_instance.py`; then show components and alerts | One API instance killed mid-incident: zero failed requests, the replayed command applied once. Platform health shows the worker, the queue and the three alerts. |
+
+## The Agent segment
+
+Steps 1 to 3 fit in the 50 seconds. Steps 4 to 6 are for a judge who asks. All of them are on
+`http://localhost:8080/operator/<agent-loop incident id>` as `sre1` unless a step says otherwise.
+
+1. **Trajectory.** The "Agent trajectory" table: each step's tool, its arguments, the outcome, the
+   guardrail decisions and the tokens. The run ends with `propose_*` accepted. The same steps are served by
+   `GET /incidents/<id>/trajectory` from the event stream `agent:<id>`.
+2. **Held at L2.** "Autonomy level": choose `L2`, write a rationale, **Set level**. In "Circuit-break one
+   route (simulated)", tick the three holds (`human_recency`, `emergency`, `self_heal`) under the first
+   route and press **Request circuit-break (simulated)**. The action shows **held** by `autonomy`:
+   "circuit_break_single_route needs L3".
+3. **Run at L3.** Set the level to `L3` with a rationale. The held action is evaluated again at once and
+   shows **executed** ("every guard passes"). The cluster is simulated and every record says so.
+4. **Edited plan.** "Edit the plan before release": change a value, write a rationale, **Record the
+   edit**. "Recorded plan edits" shows who, when, why, before and after. A value of `0` is refused with
+   `invalid-rollback-target`. The release now uses the edited values and the old digest is refused.
+5. **Kill switch.** `localhost:8080/operator` → "Platform kill switch" on, with a rationale. The incident's
+   level in force drops to `L0` and the agent loop stops before its next step. Switch it off again.
+6. **Case R.** `localhost:8080/operator` → start "Case R · Model output guardrails". Its page shows
+   "Model fault trajectory": each recorded faulty output with its decision, guardrail layer and code, then
+   the escalation to manual review with the reason, the outputs checked and `0` effects. The live worker
+   still runs the older seven-output replay that stops at the repeat limit; the nine-output replay through
+   the agent loop that ends on the step budget runs in the tests
+   (`backend/tests/replay/test_agent_case_r.py`). Use the operator form, not the console's **Run fault
+   replay** button: in Django mode that button sends the console's own CSRF header and is refused.
 
 ## If something goes wrong
 
