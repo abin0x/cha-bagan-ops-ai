@@ -1,6 +1,6 @@
 # ADR 0005: Safety chain as ordered guards with configuration
 
-Status: accepted for the rules; integration is partial. This record describes the code at commit `21e990d` (2026-12-05).
+Status: accepted for the rules; integration is partial. This record describes the code on 2026-12-05, after the release command was wired to the chain.
 
 ## Context
 
@@ -16,24 +16,24 @@ Written as one function with nested conditions, these rules would be hard to tes
 
 **All results recorded.** The chain in [`backend/core/safety/chain.py`](../../backend/core/safety/chain.py) asks every guard, also after one has held or refused. The first guard in the order that does not pass is the *deciding* guard. The record therefore shows everything that stands in the way of the action, with the deciding guard marked.
 
-**Hold versus refuse.** A *hold* can end: an approval by a named human with a listed role ends the holds of `human_recency`, `emergency`, `approval` and the "not established" case of `self_heal`; the end of the window ends a `sync_window` hold; a change of level ends an `autonomy` hold. A *refusal* cannot be approved away: a controller conflict, a plan already applied, too large a blast radius. In the assessment a hold leads to the status `AWAITING_APPROVAL` and a refusal to `ESCALATED`. A guard that lacks a fact it needs holds with a reason that starts "not established"; it never assumes the fact.
+**Hold versus refuse.** A *hold* can end: the holds of `human_recency`, `emergency` and the "not established" case of `self_heal` end only when the approving person names each of them and holds a role in that guard's `cleared_by`; an approval by a named human with one of the action's roles ends the `approval` hold; the end of the window ends a `sync_window` hold; a change of level ends an `autonomy` hold. A *refusal* cannot be approved away: a controller conflict, a plan already applied, too large a blast radius. In the assessment a hold leads to the status `AWAITING_APPROVAL` and a refusal to `ESCALATED`. A guard that lacks a fact it needs holds with a reason that starts "not established"; it never assumes the fact.
 
 **The 30-minute boundary.** `human_recency.window` is `30m`. The age of a human change runs from its sync time when one is recorded, otherwise from its commit time, to the dataset's decision time (see [ADR 0004](0004-decision-time-from-telemetry.md)). A change is recent when its age is less than the window. A change exactly 30 minutes old is not recent and the guard passes; `human_recency.at_exactly_window: hold` reverses that. An author who is not a known bot and not one of the platform's own identities counts as a human, and when automation wrote a commit that a person merged, the person who merged answers for it.
 
 **Rollback-target validation before the chain.** [`backend/core/safety/target.py`](../../backend/core/safety/target.py) checks each value the action would put back. An unknown previous value, or one below the lowest legal value of its field (`min_valid` in [`backend/config/mechanisms.yaml`](../../backend/config/mechanisms.yaml)), is refused before any guard runs, and the action is reported with `offered: false`. This is how scenario H ends in `ESCALATED` with `invalid-rollback-target`.
 
-**Where it runs.** The use case is [`backend/core/usecases/safety.py`](../../backend/core/usecases/safety.py). `GET /api/datasets/<set>/<name>/diagnosis` returns its answer as a `safety` block for the action the diagnosis leads to. The full description of each guard is in [`docs/safety-chain.md`](../safety-chain.md), and the decisions for the shipped datasets are a table-driven test in [`backend/tests/replay/test_safety_datasets.py`](../../backend/tests/replay/test_safety_datasets.py).
+**Where it runs.** The use case is [`backend/core/usecases/safety.py`](../../backend/core/usecases/safety.py). `GET /api/datasets/<set>/<name>/diagnosis` returns its answer as a `safety` block for the action the diagnosis leads to. The release command (`POST /incidents/{id}/actions`) evaluates it again at the moment it arrives, through [`backend/adapters/persistence/safety_gate.py`](../../backend/adapters/persistence/safety_gate.py), and is refused with the deciding guard's code unless the release names every hold a person may clear (`acknowledged_holds`). The full description of each guard is in [`docs/safety-chain.md`](../safety-chain.md), and the decisions for the shipped datasets are a table-driven test in [`backend/tests/replay/test_safety_datasets.py`](../../backend/tests/replay/test_safety_datasets.py).
 
 ## Consequences
 
 Each rule is tested alone, the order and thresholds can be changed without code, and a reader sees every objection at once. For `corrected/scenario-C`, for example, the block shows three holds (`human_recency` at 25 minutes, `self_heal` not established, `approval` missing) and names the first as deciding.
 
-What is not wired yet, as of this commit:
+What is not wired yet:
 
-- **The incident command routes do not run the chain.** Releasing a plan (`POST /incidents/{id}/actions`), approving a merge and closing are checked for role, revision, state and the kill switch in [`backend/adapters/persistence/recovery.py`](../../backend/adapters/persistence/recovery.py). They do not call the safety use case. For `corrected/scenario-A`, the one dataset the controlled recovery accepts, the diagnosis shows the action held by `human_recency`, and a platform engineer can still release the plan through those routes. The policy does allow that role to clear this hold, but the command neither evaluates the chain nor records which holds the release accepted.
-- **The chain's error codes are not returned by any command route.** `recent-human-change`, `approval-missing`, `emergency-change`, `controller-conflict`, `sync-window`, `already-applied`, `blast-radius`, `autonomy-level` and `invalid-rollback-target` appear only as `safety.error_code` in the diagnosis.
-- **The assessment is not stored.** It is computed on each request and is not written to the incident's event stream.
-- **Only the kill switch is live input.** On the diagnosis endpoint no approvals and no applied plans are passed in, so `approval` always holds there and `idempotency` sees only what the telemetry itself records.
+- **The release and H2 run the chain; a review only records it; closing does not run it.** Closing is not an action on the target; its gate is the measured recovery.
+- **One dataset reaches a command.** The controlled target accepts only corrected Case A, so the emergency hold (scenario F) and the controller conflict (scenario G) are tested on the chain alone, not through the route.
+- **The assessment is stored only with a release.** The accepted release event and every refused release event carry it; a diagnosis computes it on each request without storing it.
+- **On the diagnosis endpoint no approvals and no applied plans are passed in**, so `approval` always holds there and `idempotency` sees only what the telemetry itself records.
 - **Autonomy levels are evaluated, not exercised.** The shipped level is L1. No code path executes an action at L2 or L3.
 
 Other costs: running all eight guards does work whose result cannot change the outcome once an earlier guard has refused, and the order in the file matters only for which guard is named as deciding, which a reader has to know.

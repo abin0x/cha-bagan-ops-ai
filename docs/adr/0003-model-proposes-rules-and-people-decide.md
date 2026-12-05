@@ -46,7 +46,7 @@ What is not built, and what this costs:
 | Approval timeout of 10 minutes, then escalate | Not built. A merge approval expires after 30 minutes and the pull request then waits for a new approval |
 
 - **The limits are constants in `handoff.py`, not configuration.** Changing one needs a code change.
-- **The safety chain does not yet gate these commands.** See [ADR 0005](0005-safety-chain.md).
+- **The safety chain gates the release and the merge approval.** A review records its answer; the closure does not run it. See [ADR 0005](0005-safety-chain.md).
 - **No local model.** There is no second hosted or local model adapter; the fallback is a person.
 - **Two request shapes.** The `openai` adapter takes a role and a context packet; `rules` and `fault` take the facts of an attribution. [`docs/reasoning-port.md`](../reasoning-port.md) describes the second shape.
 
