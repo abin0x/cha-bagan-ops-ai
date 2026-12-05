@@ -337,7 +337,7 @@ function step(inc) {
         v.digest = deepDigest({ effect: r.effect_id, applied: r.details.applied, proof: v.proof });
         setPhase(inc, "AWAITING_H3");
       }
-      record(inc, "controlled_recovery_measured", "recovery-worker", { status: v.status, consecutive_healthy: v.consecutive_healthy, required: v.required });
+      record(inc, "controlled_recovery_measured", "recovery-worker", { effect_id: r.effect_id, verification: { ...v }, hold_reason: null });
       break;
     }
     default:
