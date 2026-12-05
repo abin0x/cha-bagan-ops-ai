@@ -53,10 +53,11 @@ What is not built, and what this costs:
 | 30 tool calls | Not applicable | Enforced, `agent-tool-call-budget` |
 | 2 identical plans | Enforced only in the scenario R replay | Enforced for every call, counted per incident: the third identical proposal is `identical-plan-loop`, the third identical query `identical-call-loop` |
 | 3 actions per hour | Not enforced | Validated and recorded with each run, not enforced: the loop executes no action |
-| Approval timeout of 10 minutes, then escalate | Not built. A merge approval expires after 30 minutes and the pull request then waits for a new approval | Not built |
+| Approval timeout of 10 minutes, then escalate | Enforced by the worker for a plan waiting in `PROPOSED` (it moves to `APPROVAL_TIMED_OUT`, status `ESCALATED`) and for a held route action. A merge approval still expires after 30 minutes and the pull request then waits for a new approval | Not applicable: the loop requests no approval |
 
 - **The single-shot limits are constants in `handoff.py`.** The loop's limits are in `agent.yaml`, validated like `slo.yaml`; a rejected edit keeps the last valid version and is named on `/status`.
 - **The safety chain gates the release and the merge approval.** A review records its answer; the closure does not run it. See [ADR 0005](0005-safety-chain.md).
+- **Autonomy per incident, and one unattended action.** A named SRE sets an incident's level (L0 to L3) with a rationale; it is recorded as `autonomy_level_changed`. Only that route writes the level, so no model output can raise it, and the kill switch puts every incident at L0. One action may run with no person: `circuit_break_single_route` on one affected route, at L3 (`without_approval_at: L3` in `safety.yaml`), through the Remediation port's simulated cluster. At L2 it is held for a named approval of that exact action, and a held request that waits past the approval timeout is escalated, never approved. The safety chain decides every request, so a refusal or the kill switch stops it at any level. A pull request or a rollback still needs a person.
 - **No local model.** There is no second hosted or local model adapter; the fallback is a person.
 - **Two request shapes.** The `openai` adapter takes a role and a context packet; `rules` and `fault` take the facts of an attribution. [`docs/reasoning-port.md`](../reasoning-port.md) describes the second shape.
 
