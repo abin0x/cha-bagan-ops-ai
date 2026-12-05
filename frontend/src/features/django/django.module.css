@@ -219,6 +219,27 @@
   gap: 8px;
 }
 
+.holds {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+
+.hold {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.hold input {
+  flex: none;
+  margin-top: 3px;
+}
+
 .outcome {
   font-size: 13px;
 }

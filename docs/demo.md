@@ -31,11 +31,10 @@ screen is computed from the fixtures and the stored incidents; nothing is typed 
 4. **Stage one recovery to the last human gate.** Verification needs five healthy minutes after the
    change is applied, which does not fit in three minutes, so prepare it:
    1. As `sre1`, Incidents → start `corrected/scenario-A` → confirm the finding (H1) with a rationale.
-   2. As `plat1`, open `http://localhost:8080/operator/<incident id>`. The release form lists the active
-      holds (`human_recency`, `self_heal`) with the roles that may clear them. Tick each, then
-      **Open recovery PR**. (The console's own release button does not send acknowledged holds yet
-      and is refused with `409 recent-human-change`; use this form.)
-   3. As `plat1`, approve the merge (H2) on the same `/operator` page.
+   2. As `plat1`, open the incident in the console. The release section lists the active holds
+      (`human_recency`, `self_heal`) with the roles that may clear them. Tick each, then
+      **Release to Git**. The button stays disabled until every hold is ticked.
+   3. As `plat1`, approve the merge (H2) on the same page with a rationale.
    4. Wait until the verification shows five healthy minutes. Leave the incident at H3: do not close it.
 
 5. **Tabs, in this order:** Overview (`/overview?range=1h`), SLO and Diagnosis on `corrected/scenario-A`,
@@ -61,7 +60,8 @@ screen is computed from the fixtures and the stored incidents; nothing is typed 
 |---|---|
 | Incidents asks to sign in | Sign in at `/sign-in`. If it still says HTTP 401, the console was built without `CHABAGAN_API_MODE=django`. |
 | Overview, Audit or Platform health says "Not available yet" | The stack runs an image older than `main`: rebuild with `docker compose up -d --build`. |
-| Release in the console answers `409 recent-human-change` | Release from the `/operator` form and tick the holds. |
+| Release answers `409 stale-revision` with the current holds | The holds changed after the page loaded. Reload, tick the holds now listed and release again. |
+| The console misbehaves during release | The backend's own form at `http://localhost:8080/operator/<incident id>` lists the same holds. |
 | The hosted model does not answer | The incident goes to `DEGRADED` with a manual-review outcome. Say so: it is the labelled degraded mode. |
 | The live kill run fails | Show the recorded runs in [docs/evidence/](evidence/). |
 

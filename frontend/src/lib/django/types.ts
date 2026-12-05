@@ -160,7 +160,36 @@ export interface DjangoOperatorCaps {
   can_takeover: boolean;
 }
 
+/** One guard's answer in the safety chain (backend/adapters/persistence/safety_gate.py). */
+export interface DjangoHold {
+  guard: string;
+  outcome: string;
+  reason: string;
+  evidence: string[];
+  cleared_by: string | null;
+  details: Record<string, unknown>;
+  /** On a clearable hold: the roles that may name it at release. */
+  roles?: string[];
+}
+
+/**
+ * The chain evaluated for this page, sent only while a release is possible. `clearable` are the
+ * holds the releasing person must name in `acknowledged_holds`; the command evaluates the chain again.
+ */
+export interface DjangoReleaseSafety {
+  error?: string;
+  message?: string;
+  clearable?: DjangoHold[];
+  deciding_guard?: string | null;
+  outcome?: string;
+  status?: string;
+  reason?: string;
+  guards?: DjangoHold[];
+  rollback_target?: DjangoHold | null;
+}
+
 export interface DjangoIncidentDetail extends DjangoIncidentSummary {
+  release_safety?: DjangoReleaseSafety | null;
   evidence_digest: string;
   evidence: DjangoEvidence[];
   gaps: unknown[];

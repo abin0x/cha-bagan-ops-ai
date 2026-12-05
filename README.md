@@ -8,7 +8,7 @@ It was built for the AI Builders Hackathon 2026 Grand Finale (challenge "CHA-BAG
 | --- | --- |
 | [Indicator page](http://localhost:8080/) and JSON API | The SLO report and the diagnosis for every dataset. No sign-in. |
 | [Django operator workspace](http://localhost:8080/operator) | Named sign-in, investigation and review, stop and takeover controls, and the opt-in recovery for corrected Case A. |
-| [Main Next.js console](frontend/README.md) | Its own mock walkthrough, or read-only views of the Django SLO, diagnosis, observations, revisions, services and health. Signed-in commands are made in the Django operator workspace. |
+| [Main Next.js console](frontend/README.md) | Its own mock walkthrough, or, built in Django mode, the overview, incidents, SLO, diagnosis, observations, revisions, services, audit trail and platform health, with the incident commands sent through the operator's Django session. |
 | [Read-only fixture console](apps/web/README.md) | A standalone incident and recovery comparison at `/incidents?mode=fixture`, with bundled sample data. It does not talk to this backend. |
 
 ## What works, what is partial, what is not built
@@ -49,7 +49,7 @@ The incident flow with the hosted model (investigation, review, plan) is covered
 - **Ports and adapters.** Ten ports are declared. `ports.yaml` selects the adapter for four of them. The `Notification` port has no adapter, the `Remediation` port has only the simulated cluster, and the incident orchestration lives in an adapter package ([ADR 0001](docs/adr/0001-hexagonal-core.md)).
 - **Event history.** Events are append-only and each carries the lifecycle status after it. Incident rows are still updated in place, and only tests rebuild a status from the events ([ADR 0002](docs/adr/0002-postgresql-event-store-and-job-queue.md)).
 - **Lifecycle moves that are in the table and not used**: resuming an escalated incident, reopening a resolved one and a failed verification.
-- **The Next.js console in Django mode** reads from Django and sends the incident commands through the operator's Django session, but its release does not send `acknowledged_holds` yet, so a release with holds is refused there (`409 recent-human-change`); release from the `/operator` form, which lists each hold. Its development mode runs on its own mock data.
+- **The Next.js console in Django mode** reads from Django and sends the incident commands through the operator's Django session. Its release lists the holds the safety chain reports for the incident, with the roles that may clear them, and sends the ones the platform engineer ticks as `acknowledged_holds`; the button stays disabled until each is named. Its development mode runs on its own mock data.
 - **The live telemetry stack and the monitoring overlay are optional Compose files.** The monitoring overlay (Prometheus, Alertmanager and the local receiver) was started for the recorded alert drill in [docs/evidence/](docs/evidence/); the live telemetry stack was not.
 
 ### Not built
