@@ -202,6 +202,16 @@ For a merchant’s view, run `docker compose exec api1 python manage.py create_o
 
 #### Case K · Distinguish a feature flag from a configuration change
 
+On 5 December 2026, the hosted `gpt-6-luna` Investigator requested rejection counts by flag state and configuration version in both runs with identical initial inputs. With the comparison unavailable, `gpt-6.2-sol` asked for human evidence. With the controlled supplement, Sol cited all four groups and identified change `CHG-005`. Both configuration versions had 0 failures in 25 requests with the flag off and 5 in 25 with it on. The worker admitted the finding to planning. The four provider receipts account for 29,637 input tokens and 2,741 output tokens. [Recorded decisions, checks and provider receipts](docs/evidence/case-k-hosted.json)
+
+For a recorded hosted comparison, use a dedicated, migrated evaluation database with no background worker. From `backend/`, run the following command with a fresh UUID and credentials for the two investigator models.
+
+```sh
+python manage.py evaluate_case_k --provider openai --run-id <UUID> --output case-k-hosted.json
+```
+
+The command runs the existing investigation worker at a fixed evidence cutoff. It allows one Luna call and one Sol call per incident, disables lesson delivery for both arms, and stops before planning or execution. The JSON contains the decisions submitted by the models, their provider receipts, the worker’s validation results, the four cohort counts when requested, and the hashes of the initial Luna inputs. To export the same trial again, add `--report-only` and keep its UUID and database. The configured Investigator prompt already describes the available cohort check. This exercise measures its application on Case K.
+
 Configure the hosted worker models, leave `AGENT_COHORT_FILE` empty and start `advanced/scenario-K` with **Model-backed investigation** at the default cutoff. If Luna requests the rejection counts by flag and configuration, the base fixture returns `unavailable` for that read. The incident history shows the measurement status and Sol’s subsequent verdict.
 
 For a second run, set `AGENT_COHORT_FILE=/app/examples/case-k-flag-cohorts.json` in `.env`, run `docker compose up -d --build api1 api2 worker`, then open a new investigation with the same settings. For native Django use the absolute path to `backend/examples/case-k-flag-cohorts.json` and restart the processes. The supplied team-created traffic sample has 5 duplicate-key failures in 25 payments with the flag on and 0 in 25 with it off, under each configuration version. The same targeted read can now return four cited groups. Changing the file leaves the first run’s frozen evidence intact. [Controlled supplement](backend/examples/case-k-flag-cohorts.json)
