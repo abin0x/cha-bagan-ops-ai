@@ -81,11 +81,11 @@ def release_holds(incident_id, *, services=None):
         return {"error": error.code, "message": error.message}
 
 
-def _refused(incident_id, actor, role, acknowledged, refusal):
-    """A release the safety chain stopped leaves an audit event and nothing under its key."""
+def _refused(incident_id, actor, role, acknowledged, refusal, kind="controlled_release_refused"):
+    """A command the safety chain stopped leaves an audit event and nothing under its key."""
     with transaction.atomic():
         incident = _incident(incident_id, lock=True)
-        _record(incident, "controlled_release_refused", actor, {
+        _record(incident, kind, actor, {
             "error": refusal.code, "message": refusal.message, "role": role,
             "acknowledged_holds": acknowledged or [], **refusal.details,
         })
@@ -146,6 +146,17 @@ def _release(incident_id, actor, role, plan_revision, plan_digest, idempotency_k
 
 def approve_merge(incident_id, *, actor, role, pr_id, repository, target, plan_revision, base_sha, head_sha,
                   diff_digest, rationale="", idempotency_key):
+    """H2, after the safety chain is evaluated again at this moment."""
+    try:
+        return _approve_merge(incident_id, actor, role, pr_id, repository, target, plan_revision, base_sha,
+                              head_sha, diff_digest, rationale, idempotency_key)
+    except safety_gate.SafetyRefusal as refusal:
+        _refused(incident_id, actor, role, None, refusal, kind="h2_merge_refused")
+        raise
+
+
+def _approve_merge(incident_id, actor, role, pr_id, repository, target, plan_revision, base_sha, head_sha,
+                   diff_digest, rationale, idempotency_key):
     _require_role(role, "platform")
     _require_digest(diff_digest)
     _require_rationale(rationale)
@@ -176,6 +187,11 @@ def approve_merge(incident_id, *, actor, role, pr_id, repository, target, plan_r
             raise HandoffError(error.code, 409, str(error)) from None
         if binding != _binding(actual):
             raise HandoffError("stale-revision", 409, "The pull request has changed. Review the current Git diff.")
+        # Raises before anything is written: the receipt above is rolled back with it.
+        safety = safety_gate.check_merge(
+            dataset_id=incident.dataset_id, cutoff=incident.packet.get("cutoff"), patch=incident.proposal["patch"],
+            actor=actor, role=role, release=row.details.get("release") or {}, kill_switch=False,
+        )
         now = timezone.now()
         grant = {
             "id": str(uuid4()), "actor": actor, "purpose": "conditional-merge", "status": "active",
@@ -188,7 +204,7 @@ def approve_merge(incident_id, *, actor, role, pr_id, repository, target, plan_r
         row.lease_token = row.lease_until = None
         row.save(update_fields=["details", "next_poll_at", "lease_token", "lease_until"])
         _set_state(incident, "AWAITING_CI")
-        _event(receipt, incident, "h2_merge_approved", actor, grant)
+        _event(receipt, incident, "h2_merge_approved", actor, {**grant, "safety": safety})
         return _result(receipt, created)
 
 
