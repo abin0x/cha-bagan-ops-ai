@@ -8,7 +8,7 @@ It was built for the AI Builders Hackathon 2026 Grand Finale (challenge "CHA-BAG
 | --- | --- |
 | [Indicator page](http://localhost:8080/) and JSON API | The SLO report and the diagnosis for every dataset. No sign-in. |
 | [Django operator workspace](http://localhost:8080/operator) | Named sign-in, investigation and review, stop and takeover controls, and the opt-in recovery for corrected Case A. |
-| [Main Next.js console](frontend/README.md) | Its own mock walkthrough, or read-only views of the Django SLO, diagnosis, observations, revisions, services and health. Signed-in commands are made in the Django operator workspace. |
+| [Main Next.js console](frontend/README.md) | Its own mock walkthrough, or, built in Django mode, the overview, incidents, SLO, diagnosis, observations, revisions, services, audit trail and platform health, with the incident commands sent through the operator's Django session. |
 | [Read-only fixture console](apps/web/README.md) | A standalone incident and recovery comparison at `/incidents?mode=fixture`, with bundled sample data. It does not talk to this backend. |
 
 ## What works, what is partial, what is not built
