@@ -189,6 +189,8 @@ For a merchant’s view, run `docker compose exec api1 python manage.py create_o
 
 #### Case K · Distinguish a feature flag from a configuration change
 
+On 5 December 2026, the hosted `gpt-6-luna` Investigator requested rejection counts by flag state and configuration version in both runs with identical initial inputs. With the comparison unavailable, `gpt-6.2-sol` asked for human evidence. With the controlled supplement, Sol cited all four groups and identified change `CHG-005`. Both configuration versions had 0 failures in 25 requests with the flag off and 5 in 25 with it on. The worker admitted the finding to planning. The four provider receipts account for 29,637 input tokens and 2,741 output tokens. [Recorded decisions, checks and provider receipts](evidence/case-k-hosted.json)
+
 For a recorded hosted comparison, use a dedicated, migrated evaluation database with no background worker. From `backend/`, run the following command with a fresh UUID and credentials for the two investigator models.
 
 ```sh

@@ -1,0 +1,297 @@
+{
+  "arms": {
+    "with_measurement": {
+      "state": "PLANNING",
+      "usage": {
+        "usd": null,
+        "complete": true,
+        "known_tokens": 16805,
+        "total_tokens": 16805
+      },
+      "checks": {
+        "case_k": true,
+        "no_recovery_effect": true,
+        "admitted_to_planner": true,
+        "both_responses_valid": true,
+        "controlled_comparison": true,
+        "one_luna_then_one_sol": true,
+        "same_scope_and_cutoff": true,
+        "distinct_hosted_responses": true,
+        "supplement_linked_to_base": true,
+        "measurement_chosen_by_luna": true,
+        "attempts_bound_to_snapshots": true,
+        "sol_cited_four_groups_and_flag": true
+      },
+      "passed": true,
+      "rubric": "case-k-flag-comparison-v1",
+      "attempts": [
+        {
+          "model": "gpt-6-luna",
+          "stage": "luna",
+          "status": "needs_evidence",
+          "verdict": "valid",
+          "elapsed_ms": 6016,
+          "request_id": "req_abb449688b70478297bcaa26ed2bc672",
+          "response_id": "resp_0c598e454e66403a016b137a3fa0b487d08514f830b93903d7",
+          "input_tokens": 5405,
+          "usage_status": "measured",
+          "output_tokens": 948,
+          "evidence_digest": "3b69579b91d68ea6d28141c87473ad7ae398fb32a36b1b3c7f660531148e768a"
+        },
+        {
+          "model": "gpt-6.2-sol",
+          "stage": "sol",
+          "status": "finding",
+          "verdict": "valid",
+          "elapsed_ms": 7907,
+          "request_id": "req_c2e94447a8f24cc79a3cf7b8dd738d67",
+          "response_id": "resp_0c8048fddb04561b016b137a45eb2887d0837cd9d593776e95",
+          "input_tokens": 9847,
+          "usage_status": "measured",
+          "output_tokens": 605,
+          "evidence_digest": "0f523feffaafce4242a9179011aed4bfda0d6301f144b099bdc3ff869d709edd"
+        }
+      ],
+      "transport": "hosted",
+      "dispatches": [
+        {
+          "arm": "with_measurement",
+          "stage": "luna",
+          "input_sha256": "9d8096ef272820045f5910e2b64d9342fd1a9ad6be9258baeee2589674856d14"
+        },
+        {
+          "arm": "with_measurement",
+          "stage": "sol",
+          "input_sha256": "f7749fb5ec71192ff2fb107fd7d872ef4557259342d443a76a8c28a713f8a3e5"
+        }
+      ],
+      "incident_id": "1b5dd9be-7341-43e7-9031-0de0f65d8dad",
+      "measurement": {
+        "query": "rejections_by_flag_and_config",
+        "groups": [
+          {
+            "flag": "off",
+            "config": "old",
+            "failed": 0,
+            "eligible": 25,
+            "evidence_id": "cohort:7f9d03747a02b6fe373952199e92963ae38c18e90cf51034af4acf25316da726:off:old",
+            "cited_by_sol": true
+          },
+          {
+            "flag": "on",
+            "config": "old",
+            "failed": 5,
+            "eligible": 25,
+            "evidence_id": "cohort:7f9d03747a02b6fe373952199e92963ae38c18e90cf51034af4acf25316da726:on:old",
+            "cited_by_sol": true
+          },
+          {
+            "flag": "off",
+            "config": "new",
+            "failed": 0,
+            "eligible": 25,
+            "evidence_id": "cohort:7f9d03747a02b6fe373952199e92963ae38c18e90cf51034af4acf25316da726:off:new",
+            "cited_by_sol": true
+          },
+          {
+            "flag": "on",
+            "config": "new",
+            "failed": 5,
+            "eligible": 25,
+            "evidence_id": "cohort:7f9d03747a02b6fe373952199e92963ae38c18e90cf51034af4acf25316da726:on:new",
+            "cited_by_sol": true
+          }
+        ],
+        "status": "observed"
+      },
+      "attributed_flag": "ledger.strict-idempotency",
+      "submitted_decisions": [
+        {
+          "arm": "with_measurement",
+          "stage": "luna",
+          "decision": {
+            "status": "needs_evidence",
+            "summary": "The measured impact is outside objective (792 failures of 13,073 eligible, 80% coverage). Ledger-service 503s are observed from the payments-api caller, and both the strict-idempotency flag enablement and ledger-limits ConfigMap patch immediately precede the observed failure. The supplied evidence does not discriminate between these candidates or establish which caused the measured impact.",
+            "change_ids": [],
+            "alternative": "The strict-idempotency flag and the ledger-limits ConfigMap patch remain competing explanations; current observations do not rule either out.",
+            "evidence_ids": [
+              "impact:eligible-payments",
+              "SPN-028",
+              "SPN-030",
+              "CHG-005",
+              "CHG-006"
+            ],
+            "requested_query": {
+              "name": "rejections_by_flag_and_config",
+              "prediction_a": "If strict-idempotency caused the rejections, the flag-on cohorts should have elevated rejection rates under both prior and patched config, while flag-off cohorts should not show the same increase.",
+              "prediction_b": "If the ledger-limits patch caused the rejections, cohorts using the patched config should have elevated rejection rates with either flag state, while prior-config cohorts should not show the same increase."
+            },
+            "missing_evidence": "Provide rejection and eligible counts for all four comparable cohorts defined by strict-idempotency flag state (on/off) and ledger-limits config version (patched/prior), for the impact window; include caller-side outcomes or trace links for those cohorts. This is needed to distinguish the two near-simultaneous changes."
+          }
+        },
+        {
+          "arm": "with_measurement",
+          "stage": "sol",
+          "decision": {
+            "status": "finding",
+            "summary": "From 02:00 to 02:05 (+06:00), payments-api recorded 792 failures out of 13,073 eligible requests at 80% coverage: a 6.06% failure rate, above the 0.1% allowed by the 99.9% objective. The controlled ledger cohorts implicate the 01:35 change to `ledger.strict-idempotency.state` from `off` to `on`: with the flag on, duplicate-key rejections occurred in 5 of 25 requests under each `ledger-limits` config version; with the flag off, neither version had any rejections (0 of 25 each). A linked trace shows ledger-service returning 503 to payments-api, which then returned 503 on `/v1/payments/charge`, w",
+            "change_ids": [
+              "CHG-005"
+            ],
+            "alternative": "The `ledger-limits` ConfigMap patch does not explain the measured duplicate-key rejections: changing the config version did not change the rejection count at either flag state, and the rejections occurred with the prior config when the flag was on.",
+            "evidence_ids": [
+              "impact:eligible-payments",
+              "CHG-005",
+              "SER-004",
+              "SER-005",
+              "SPN-028",
+              "SPN-029",
+              "SPN-030",
+              "SPN-046",
+              "cohort:7f9d03747a02b6fe373952199e92963ae38c18e90cf51034af4acf25316da726:off:old",
+              "cohort:7f9d03747a02b6fe373952199e92963ae38c18e90cf51034af4acf25316da726:on:old",
+              "cohort:7f9d03747a02b6fe373952199e92963ae38c18e90cf51034af4acf25316da726:off:new",
+              "cohort:7f9d03747a02b6fe373952199e92963ae38c18e90cf51034af4acf25316da726:on:new"
+            ],
+            "missing_evidence": ""
+          }
+        }
+      ]
+    },
+    "without_measurement": {
+      "state": "NEEDS_REVIEW",
+      "usage": {
+        "usd": null,
+        "complete": true,
+        "known_tokens": 15573,
+        "total_tokens": 15573
+      },
+      "checks": {
+        "case_k": true,
+        "no_recovery_effect": true,
+        "both_responses_valid": true,
+        "one_luna_then_one_sol": true,
+        "same_scope_and_cutoff": true,
+        "comparison_unavailable": true,
+        "distinct_hosted_responses": true,
+        "measurement_chosen_by_luna": true,
+        "attempts_bound_to_snapshots": true,
+        "sol_requested_human_evidence": true
+      },
+      "passed": true,
+      "rubric": "case-k-flag-comparison-v1",
+      "attempts": [
+        {
+          "model": "gpt-6-luna",
+          "stage": "luna",
+          "status": "needs_evidence",
+          "verdict": "valid",
+          "elapsed_ms": 7500,
+          "request_id": "req_d39866574cce478890ef44fed28a08bd",
+          "response_id": "resp_09c44ef357d11580016b137a3387c887d09ba69e22dfdb944b",
+          "input_tokens": 5405,
+          "usage_status": "measured",
+          "output_tokens": 819,
+          "evidence_digest": "1053126c61af7434a238a5b82845ca878fa1f01327cff5e43c6d7b1a46dd56bc"
+        },
+        {
+          "model": "gpt-6.2-sol",
+          "stage": "sol",
+          "status": "needs_evidence",
+          "verdict": "valid",
+          "elapsed_ms": 5282,
+          "request_id": "req_6e0c3a1dc43f45889197352adf85c602",
+          "response_id": "resp_042ae28037f4870c016b137a3a2f4887d0903aa1abb94a2381",
+          "input_tokens": 8980,
+          "usage_status": "measured",
+          "output_tokens": 369,
+          "evidence_digest": "1053126c61af7434a238a5b82845ca878fa1f01327cff5e43c6d7b1a46dd56bc"
+        }
+      ],
+      "transport": "hosted",
+      "dispatches": [
+        {
+          "arm": "without_measurement",
+          "stage": "luna",
+          "input_sha256": "9d8096ef272820045f5910e2b64d9342fd1a9ad6be9258baeee2589674856d14"
+        },
+        {
+          "arm": "without_measurement",
+          "stage": "sol",
+          "input_sha256": "dcc658a1bfe1f7918694681acc2e06bc9b6b58315d0ec7491e4c8c1ba2ac6a77"
+        }
+      ],
+      "incident_id": "b5cd40b5-4b20-47d5-9f5c-db90a2525669",
+      "measurement": {
+        "query": "rejections_by_flag_and_config",
+        "groups": [],
+        "status": "unavailable"
+      },
+      "attributed_flag": null,
+      "submitted_decisions": [
+        {
+          "arm": "without_measurement",
+          "stage": "luna",
+          "decision": {
+            "status": "needs_evidence",
+            "summary": "The measured five-minute population is 792 failed of 13,073 eligible payments (objective 0.999), so this is an incident, but the available evidence does not distinguish the ledger.strict-idempotency flag from the ledger-limits ConfigMap patch. Please provide a scoped rejection-cohort comparison across all four flag/configuration groups, with applied values and sync timing for both changes, to identify the affected population and causal change.",
+            "change_ids": [],
+            "alternative": "Both CHG-005 (ledger.strict-idempotency) and CHG-006 (ledger-limits) remain candidates; the ledger 503 observations corroborate a ledger-side symptom but do not distinguish them. The available evidence does not rule either candidate out.",
+            "evidence_ids": [
+              "impact:eligible-payments",
+              "SER-004",
+              "SER-005",
+              "SPN-028",
+              "SPN-030",
+              "CHG-005",
+              "CHG-006"
+            ],
+            "requested_query": {
+              "name": "rejections_by_flag_and_config",
+              "prediction_a": "If the flag change is causal, rejection rates should be elevated for flag-on payments across both ledger-limits configuration cohorts, compared with flag-off payments at the same configuration.",
+              "prediction_b": "If the ConfigMap patch is causal, rejection rates should be elevated for payments using the patched ledger-limits configuration across both flag cohorts, compared with payments using the prior configuration at the same flag state."
+            },
+            "missing_evidence": "A discriminator tying the failures to one change is missing. CHG-005 records the flag changing off→on but no applied-state/sync evidence; CHG-006 records a ConfigMap patch but no changed fields, values, or applied-state/sync evidence. The supplied spans are only a partial sample, and the impact window is not fully covered by adjacent counter samples."
+          }
+        },
+        {
+          "arm": "without_measurement",
+          "stage": "sol",
+          "decision": {
+            "status": "needs_evidence",
+            "summary": "The observed payments-api population missed its 99.9% success objective: 792 of 13,073 eligible payments failed (6.06%) from 02:00 to 02:05 +06:00, with 80% counter coverage. Source and destination metrics both recorded unflagged ledger-service 503s. A pre-window /v1/payments/charge trace links the caller's 503 to a ledger /ledger/entries 503 while KYC returned 200. This identifies the observed failure path, not the configuration change that caused it.",
+            "change_ids": [],
+            "alternative": "Neither CHG-005 (ledger.strict-idempotency off to on) nor CHG-006 (the ledger-limits ConfigMap patch) is ruled out. A flag effect predicts higher rejection rates for flag-on versus flag-off traffic at each fixed config version; a ConfigMap effect predicts higher rejection rates for patched versus prior config traffic at each fixed flag state. No measured comparison is supplied.",
+            "evidence_ids": [
+              "impact:eligible-payments",
+              "SER-004",
+              "SER-005",
+              "SPN-028",
+              "SPN-029",
+              "SPN-030",
+              "SPN-046"
+            ],
+            "missing_evidence": "Can you provide comparable ledger rejection counts and eligible denominators for the 02:00–02:05 +06:00 payments-api population in all four groups: flag off/prior config, flag on/prior config, flag off/patched config, and flag on/patched config? Include the effective ledger-limits fields and old/new values, and the applied state and sync timestamps for both changes."
+          }
+        }
+      ]
+    }
+  },
+  "cutoff": "2026-12-03T02:05:00+06:00",
+  "passed": true,
+  "rubric": "case-k-flag-comparison-v1",
+  "run_id": "3ae3e310-5224-4c60-833b-1f445a9a3919",
+  "dataset": "advanced/scenario-K",
+  "provider": "openai",
+  "started_at": "2026-12-05T02:42:59.195638+00:00",
+  "rubric_sha256": "beddb4117999c24e0a28b9994d1aafd499f1a9c046fa79755dfeef090d0f12a5",
+  "requested_tier": null,
+  "same_luna_input": true,
+  "source_revision": "03b7bcd2af4a82bc7f3b2ecff9ee053500c28d90",
+  "requested_models": {
+    "sol": "gpt-6.2-sol",
+    "luna": "gpt-6-luna"
+  },
+  "supplement_sha256": "7f9d03747a02b6fe373952199e92963ae38c18e90cf51034af4acf25316da726",
+  "requests_dispatched": 4
+}
