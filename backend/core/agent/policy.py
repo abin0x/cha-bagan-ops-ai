@@ -21,6 +21,8 @@ LIMITS = {
     "max_identical_plans": (1, 50),
     "max_executed_actions_per_hour": (0, 100),
 }
+APPROVAL_TIMEOUT_MINUTES = (1, 1_440)
+ON_APPROVAL_TIMEOUT = ("escalate",)      # an approval that times out never approves
 
 
 class AgentPolicyError(ValueError):
@@ -36,9 +38,19 @@ class AgentPolicy:
     max_identical_plans: int = 2
     max_executed_actions_per_hour: int = 3     # parsed and shown; nothing is executed by the agent yet
     allowed_tools: Tuple[str, ...] = TOOL_NAMES
+    approval_timeout_minutes: int = 10          # parsed and shown; read by whoever waits for an approval
+    on_approval_timeout: str = "escalate"
 
     def budget(self) -> dict:
         return {name: getattr(self, name) for name in LIMITS}
+
+    def to_dict(self) -> dict:
+        """The file's sections, as checked: budget, tools and approvals."""
+        return {
+            "budget": self.budget(),
+            "tools": {"allowed": list(self.allowed_tools)},
+            "approvals": {"timeout_minutes": self.approval_timeout_minutes, "on_timeout": self.on_approval_timeout},
+        }
 
 
 def _mapping(raw: Any, where: str, keys: Tuple[str, ...], required: Tuple[str, ...]) -> Mapping[str, Any]:
@@ -62,7 +74,7 @@ def _whole_number(raw: Any, where: str, lowest: int, highest: int) -> int:
 
 
 def parse_agent_policy(raw: Any) -> AgentPolicy:
-    top = _mapping(raw, "the agent policy", ("version", "budget", "tools"), ("budget", "tools"))
+    top = _mapping(raw, "the agent policy", ("version", "budget", "tools", "approvals"), ("budget", "tools"))
     if "version" in top and top["version"] != 1:
         raise AgentPolicyError("version must be 1")
     budget = _mapping(top["budget"], "budget", tuple(LIMITS), tuple(LIMITS))
@@ -76,4 +88,10 @@ def parse_agent_policy(raw: Any) -> AgentPolicy:
         raise AgentPolicyError(f"tools.allowed: {unknown} not among {list(TOOL_NAMES)}")
     if len(set(allowed)) != len(allowed):
         raise AgentPolicyError("tools.allowed names a tool twice")
-    return AgentPolicy(**values, allowed_tools=tuple(allowed))
+    approvals = _mapping(top.get("approvals", {}), "approvals", ("timeout_minutes", "on_timeout"), ())
+    timeout = _whole_number(approvals.get("timeout_minutes", 10), "approvals.timeout_minutes", *APPROVAL_TIMEOUT_MINUTES)
+    on_timeout = approvals.get("on_timeout", "escalate")
+    if on_timeout not in ON_APPROVAL_TIMEOUT:
+        raise AgentPolicyError(f"approvals.on_timeout must be one of {list(ON_APPROVAL_TIMEOUT)}")
+    return AgentPolicy(**values, allowed_tools=tuple(allowed), approval_timeout_minutes=timeout,
+                       on_approval_timeout=on_timeout)

@@ -23,6 +23,21 @@ def test_the_shipped_file_holds_the_statement_budget():
         "max_identical_plans": 2, "max_executed_actions_per_hour": 3,
     }
     assert policy.allowed_tools == TOOL_NAMES
+    assert (policy.approval_timeout_minutes, policy.on_approval_timeout) == (10, "escalate")
+
+
+def test_the_policy_reads_back_as_the_file_sections():
+    policy = parse_agent_policy(SHIPPED)
+    assert policy.to_dict() == {
+        "budget": policy.budget(),
+        "tools": {"allowed": list(TOOL_NAMES)},
+        "approvals": {"timeout_minutes": 10, "on_timeout": "escalate"},
+    }
+
+
+def test_the_approvals_section_may_be_left_out():
+    policy = parse_agent_policy(edited(lambda d: d.pop("approvals")))
+    assert (policy.approval_timeout_minutes, policy.on_approval_timeout) == (10, "escalate")
 
 
 BAD = {
@@ -40,6 +55,10 @@ BAD = {
     "tool named twice": (lambda d: d["tools"].update(allowed=["get_trace", "get_trace"]), "twice"),
     "budget not a mapping": (lambda d: d.update(budget=[1, 2]), "mapping"),
     "other version": (lambda d: d.update(version=2), "version"),
+    "unknown approvals key": (lambda d: d["approvals"].update(auto_approve=True), "unknown key"),
+    "approval timeout as text": (lambda d: d["approvals"].update(timeout_minutes="ten"), "timeout_minutes"),
+    "approval timeout of zero": (lambda d: d["approvals"].update(timeout_minutes=0), "between"),
+    "approve on timeout": (lambda d: d["approvals"].update(on_timeout="approve"), "on_timeout"),
 }
 
 
