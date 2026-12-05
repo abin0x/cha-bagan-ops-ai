@@ -8,6 +8,10 @@ edge_defaults:
   measured_at: gateway-edge
   objective: 0.999            # 99.9%. Above 0, at most 1. At 1 there is no budget and burn is undefined.
   window_days: 30
+  # Share of the window's error budget already spent when the telemetry starts (0 to 1).
+  # The datasets cover minutes of a 30-day window, so this is declared, not measured; the
+  # remaining budget is 1 minus this minus what the telemetry's failures spent.
+  opening_budget_spent: 0
 
 services:
   payments-api:               # the journey the edge request observations describe
