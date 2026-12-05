@@ -139,6 +139,21 @@ test("diagnosis: severity, alert, amplification and attribution as the backend r
   }
 });
 
+test("investigation: verdict, six stages, and no safety chain invented when the API sends none", async ({ page, request }) => {
+  type Diag = { severity: { level: string | null }; safety?: unknown };
+  await signIn(page, "sre");
+  const [dataset] = await firstDataset(request);
+  const d = await api<Diag>(request, `/api/datasets/${dataset}/diagnosis`);
+  await page.goto(`/diagnosis?dataset=${encodeURIComponent(dataset!)}`);
+  await expect(page.getByTestId("verdict")).toBeVisible();
+  const rail = page.getByRole("navigation", { name: "Investigation stages" });
+  await expect(rail.getByRole("link")).toHaveCount(6);
+  for (const id of ["detect", "impact", "evidence", "cause", "safety", "decide"]) await expect(page.locator(`section#${id}`)).toBeVisible();
+  if (d.severity.level) await expect(page.getByTestId("verdict")).toContainText(d.severity.level);
+  if (d.safety === undefined) await expect(page.getByTestId("safety-absent")).toBeVisible();
+  else await expect(page.getByTestId("safety-absent")).toHaveCount(0);
+});
+
 test("audit: entity history for an incident", async ({ page, request }) => {
   const { A } = await caseIds(request);
   await signIn(page, "sre");

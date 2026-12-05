@@ -2,8 +2,8 @@
 .heroFive { grid-template-columns: minmax(220px, 1.2fr) repeat(4, minmax(0, 1fr)); }
 .heroCard { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-card); padding: 16px 18px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .heroLabel { font-size: var(--fs-xs); color: var(--ink-3); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
-.heroValue { font-size: 2.6rem; font-weight: 700; line-height: 1.05; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.heroValueSm { font-size: 1.6rem; font-weight: 650; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.heroValue { font-family: var(--font-mono); font-size: var(--fs-hero); font-weight: 600; line-height: 1.1; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.heroValueSm { font-family: var(--font-mono); font-size: 1.5rem; font-weight: 600; line-height: 1.2; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .heroFoot { font-size: var(--fs-xs); color: var(--ink-3); }
 .decision { display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-radius: var(--r-md); font-size: var(--fs-sm); border: 1px solid var(--line); background: var(--surface-2); }
 .decisionPage { border-color: var(--red-line); background: var(--red-bg); color: var(--red-ink); }

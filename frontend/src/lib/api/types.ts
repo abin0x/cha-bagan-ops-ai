@@ -946,16 +946,19 @@ export interface FieldDelta {
 /** No probability anywhere: confidence is a class with the evidence behind it. */
 export type ConfidenceClass = "established" | "probable" | "possible" | "unknown";
 export interface BackendAttribution {
-  status: "ATTRIBUTED" | "NEEDS_REVIEW" | "UNATTRIBUTED" | "NO_FAILURE";
+  status: "ATTRIBUTED" | "NEEDS_REVIEW" | "UNATTRIBUTED" | "NO_FAILURE" | "WITHIN_OBJECTIVE";
   confidence: ConfidenceClass;
+  /** Optional: newer backends send these; the development API may not. */
+  change_status?: string;
+  outcome_note?: string | null;
+  notes?: string[];
+  untrusted_instructions?: UntrustedInstruction[];
   cause: { kind: string; object: string; mechanism: string; scope: string; summary: string; fields: FieldDelta[] } | null;
-  mechanisms: { id: string; role: string; kind: string; evidence: EvidenceRef[] }[];
+  mechanisms: { id: string; role: string; kind: string; evidence: EvidenceRef[]; ongoing?: boolean; first_seen?: string | null; last_seen?: string | null; failing?: string[] }[];
   amplifiers: FieldDelta[];
   ruled_out: { change_id: string; reason: string }[];
   evidence: EvidenceRef[];
   gaps: string[];
-  /** Telemetry text that reads like an instruction. Shown as quoted data; the backend takes no action from it. */
-  untrusted_instructions?: { ref: EvidenceRef; where: string; excerpt: string; handling: string }[];
   question: string | null;
   blast_radius: { affected: number; total: number; unit: string } | null;
   prior_remediation: { action: string; target: string; applied_value: string | null; at: string; outcome: string; error_rate_before_text: string; error_rate_after_text: string } | null;
@@ -984,7 +987,7 @@ export interface BackendProposal {
     target: string;
     field: string | null;
     to_value: string | null;
-    additional_changes: string[];
+    additional_changes: { field: string; to_value: string | null }[];
     evidence: string[];
     rationale: string;
     idempotency_key: string;
@@ -999,28 +1002,6 @@ export interface BackendGuardResult {
   evidence: string[];
   cleared_by: string | null;
 }
-/** The safety assessment of the action a diagnosis would lead to. Computed by the backend; nothing is executed. */
-export interface BackendSafety {
-  applicable: boolean;
-  action: {
-    action: string;
-    offered: boolean;
-    target: string;
-    level: string;
-    path: string;
-    changes: { field: string; to_value: string | null; undoes: string }[];
-  } | null;
-  rollback_target: BackendGuardResult | null;
-  chain_run: boolean;
-  guards?: BackendGuardResult[];
-  deciding_guard: string | null;
-  outcome: string;
-  status: string | null;
-  reason: string;
-  error_code: string | null;
-  autonomy: { configured_level: string; level: string; kill_switch: boolean };
-  note?: string;
-}
 export interface BackendDiagnosis {
   dataset_id: string;
   decision_time: string;
@@ -1030,7 +1011,69 @@ export interface BackendDiagnosis {
   attribution: BackendAttribution;
   amplification: BackendAmplification;
   proposal: BackendProposal | null;
+  /** Fields below are optional: the Django backend sends them, the development API may not. */
+  incident?: boolean;
+  firing_tiers?: number[];
+  indicator_basis?: string;
+  indicator_notes?: string[];
+  latency?: BackendLatency | null;
   safety?: BackendSafety | null;
   error_budget?: BackendErrorBudget | null;
   affected?: BackendAffected | null;
+}
+
+/** Text in the telemetry that reads like an instruction. Quoted, flagged, never acted on. */
+export interface UntrustedInstruction {
+  ref: EvidenceRef;
+  where: string;
+  excerpt: string;
+  handling: string;
+}
+
+export interface BackendLatency {
+  threshold_ms: string;
+  objective_text: string;
+  measured_on: string[];
+  requests: number;
+  slow: number;
+  slow_share_text: string;
+  alert: { route: "page" | "ticket" | "none"; text: string };
+}
+
+export type GuardOutcome = "pass" | "hold" | "refuse";
+
+/** One guard of the safety chain (backend/config/safety.yaml, docs/safety-chain.md). */
+export interface SafetyGuard {
+  position?: number;
+  guard: string;
+  outcome: GuardOutcome;
+  reason: string;
+  evidence: string[];
+  cleared_by: string | null;
+  details?: Record<string, unknown>;
+}
+
+/** The safety chain's answer for the action a diagnosis leads to. An assessment only. */
+export interface BackendSafety {
+  applicable: boolean;
+  action: {
+    action: string;
+    offered: boolean;
+    target: string;
+    level: string;
+    path: string;
+    changes: { field: string; to_value: string | null; undoes?: string }[];
+    plan_key?: string;
+  } | null;
+  decision_time?: string | null;
+  rollback_target: SafetyGuard | null;
+  chain_run: boolean;
+  guards: SafetyGuard[];
+  deciding_guard: string | null;
+  outcome: "proceed" | "hold" | "refuse" | "no_action" | "not_applicable";
+  status: string | null;
+  reason: string;
+  error_code: string | null;
+  autonomy: { configured_level: string | null; level: string | null; kill_switch: boolean | null } | null;
+  note?: string;
 }

@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { IncidentQueue } from "@/features/incidents/IncidentQueue";
-import { parseStatus } from "@/features/incidents/queueFilters";
+import { OperatorHandoff } from "@/features/incidents/OperatorHandoff";
+import { parseStage, parseStatus } from "@/features/incidents/queueFilters";
 import { ReadFailure } from "@/components/feedback/StateMessage";
 import { PageHeader } from "@/components/ui/Page";
 import { getBackendDatasets, listIncidents } from "@/lib/api/server";
@@ -24,10 +25,13 @@ export default async function IncidentsPage({ searchParams }: { searchParams: SP
       <PageHeader title="Incidents" description="Worst customer impact first, with the decision each one needs." endpoints={["GET /incidents"]} />
       {list.ok ? (
         <Suspense>
-          <IncidentQueue list={list.data} status={parseStatus(sp.status)} q={one(sp.q)} service={one(sp.service)} />
+          <IncidentQueue list={list.data} status={parseStatus(sp.status)} q={one(sp.q)} service={one(sp.service)} stage={parseStage(sp.stage)} />
         </Suspense>
       ) : (
-        <ReadFailure result={list} what="incident queue" />
+        <>
+          <ReadFailure result={list} what="incident queue" />
+          {list.kind === "denied" || list.kind === "not-served" ? <OperatorHandoff /> : null}
+        </>
       )}
     </div>
   );

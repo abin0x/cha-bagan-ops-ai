@@ -1,4 +1,28 @@
-import type { IncidentSummary } from "@/lib/api/types";
+import type { IncidentSummary, Lifecycle } from "@/lib/api/types";
+
+/**
+ * The four open-incident stages the overview counts (GET /overview `lifecycle`, keys
+ * human | agent | verifying | escalated). Grouped exactly as the overview groups them, so a
+ * count on the overview and the list it links to always agree.
+ */
+export type Stage = "agent" | "human" | "verifying" | "escalated";
+export const STAGE_LABEL: Record<Stage, string> = {
+  agent: "Agent working",
+  human: "Waiting on a human",
+  verifying: "Verifying recovery",
+  escalated: "Escalated",
+};
+export function stageOf(l: Lifecycle): Stage | null {
+  if (l === "RESOLVED") return null;
+  if (l === "ESCALATED") return "escalated";
+  if (l === "VERIFYING") return "verifying";
+  if (l === "EXECUTING" || l === "PLANNING" || l === "ATTRIBUTING" || l === "DETECTED") return "agent";
+  return "human";
+}
+export function parseStage(v: string | string[] | undefined): Stage | null {
+  const s = Array.isArray(v) ? v[0] : v;
+  return s && s in STAGE_LABEL ? (s as Stage) : null;
+}
 
 export type StatusFilter = "open" | "held" | "review" | "all";
 export const STATUS_FILTERS: { id: StatusFilter; label: string }[] = [
@@ -13,7 +37,8 @@ export function parseStatus(v: string | string[] | undefined): StatusFilter {
   return s === "held" || s === "review" || s === "all" ? s : "open";
 }
 
-export function matches(i: IncidentSummary, status: StatusFilter, q: string, service: string): boolean {
+export function matches(i: IncidentSummary, status: StatusFilter, q: string, service: string, stage: Stage | null = null): boolean {
+  if (stage && stageOf(i.lifecycle) !== stage) return false;
   if (status === "open" && i.lifecycle === "RESOLVED") return false;
   if (status === "held" && !i.held) return false;
   if (status === "review" && !(i.lifecycle === "NEEDS_REVIEW" || i.lifecycle === "AWAITING_APPROVAL" || i.attribution === "PROPOSED" || i.attribution === "NEEDS_REVIEW")) return false;

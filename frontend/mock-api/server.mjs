@@ -771,6 +771,11 @@ const server = http.createServer(async (req, res) => {
       const served =
         method === "GET" &&
         (["/healthz", "/readyz", "/status", "/datasets", "/services", "/revisions", "/slo", "/observations"].includes(path) || /^\/datasets\/[^/]+\/[^/]+\/(slo|services|diagnosis)$/.test(path));
+      // The incident routes exist in Django but answer only a named, signed-in operator
+      // (backend/entrypoints/api/handoff.py): without that session the answer is this 401.
+      if (/^\/incidents(\/|$)/.test(path)) {
+        return send(res, 401, { error: "authentication-required", message: "Sign in as a named operator." });
+      }
       if (!served) {
         res.writeHead(404, { "content-type": "text/html; charset=utf-8" });
         return res.end("<h1>Not Found</h1><p>The requested resource was not found on this server.</p>");

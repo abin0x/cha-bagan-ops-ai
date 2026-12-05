@@ -9,10 +9,10 @@ import { Icon } from "@/components/ui/Icon";
 import { Time } from "@/components/ui/Time";
 import { pct, ratio, windowDhaka } from "@/lib/format";
 import type { IncidentList } from "@/lib/api/types";
-import { matches, sortIncidents, STATUS_FILTERS, type StatusFilter } from "./queueFilters";
+import { matches, sortIncidents, STAGE_LABEL, STATUS_FILTERS, type Stage, type StatusFilter } from "./queueFilters";
 import styles from "./queue.module.css";
 
-export function IncidentQueue({ list, status, q, service }: { list: IncidentList; status: StatusFilter; q: string; service: string }) {
+export function IncidentQueue({ list, status, q, service, stage = null }: { list: IncidentList; status: StatusFilter; q: string; service: string; stage?: Stage | null }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -29,7 +29,7 @@ export function IncidentQueue({ list, status, q, service }: { list: IncidentList
   };
 
   const services = Array.from(new Set(list.items.map((i) => i.scope.service))).sort();
-  const shown = sortIncidents(list.items.filter((i) => matches(i, status, q, service)));
+  const shown = sortIncidents(list.items.filter((i) => matches(i, status, q, service, stage)));
   const hiddenByScope = list.total - list.items.length;
 
   const onKey = (e: KeyboardEvent<HTMLUListElement>) => {
@@ -46,6 +46,15 @@ export function IncidentQueue({ list, status, q, service }: { list: IncidentList
 
   return (
     <div className="stack">
+      {stage ? (
+        <div className="row" style={{ gap: 8 }} data-testid="stage-filter">
+          <span className="small muted">Stage</span>
+          <span className="tag tag-info">{STAGE_LABEL[stage]}</span>
+          <button type="button" className="btn btn-quiet btn-sm" onClick={() => setParam("stage", "")}>
+            Clear
+          </button>
+        </div>
+      ) : null}
       <div className={styles.toolbar}>
         <div role="group" aria-label="Status filter" className={styles.segment}>
           {STATUS_FILTERS.map((f) => (

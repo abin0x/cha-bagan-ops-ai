@@ -10,17 +10,21 @@
 .svcLabel { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--ink-3); }
 .svcLabel select { width: auto; min-height: 32px; }
 
-.kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-.hero {
-  background:
-    radial-gradient(420px 180px at 100% 0%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%),
-    var(--surface);
-  border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-card);
-  padding: 18px 20px; display: flex; flex-direction: column; gap: 4px; min-width: 0;
+/* Summary: one headline figure, four supporting numbers, one surface. */
+.summary {
+  display: grid; grid-template-columns: minmax(240px, 1.2fr) minmax(0, 3fr);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-card); overflow: hidden;
 }
-.heroLabel { font-size: 12.5px; color: var(--ink-3); font-weight: 600; }
-.heroValue { font-size: var(--fs-hero); font-weight: 700; line-height: 1.05; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--ink); }
-.heroFoot { font-size: var(--fs-xs); color: var(--ink-3); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.summaryHero { display: flex; flex-direction: column; gap: 6px; padding: 22px 24px; border-right: 1px solid var(--line); min-width: 0; }
+.heroValue { font-size: var(--fs-hero); font-weight: 650; line-height: 1.05; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; }
+.stat { display: flex; flex-direction: column; gap: 6px; padding: 22px 20px; min-width: 0; }
+.stat + .stat { border-left: 1px solid var(--line); }
+.stat dd { margin: 0; }
+.statLabel { font-size: 12.5px; color: var(--ink-3); font-weight: 550; }
+.statValue { font-size: 26px; font-weight: 650; line-height: 1.1; letter-spacing: -0.025em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.statValue small { font-size: 13px; color: var(--ink-3); font-weight: 500; letter-spacing: 0; }
+.statFoot { font-size: var(--fs-xs); color: var(--ink-3); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .statusInline { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-2); font-weight: 550; }
 .sim {
   font-size: 11px; font-weight: 600; color: var(--amber-ink); background: var(--amber-bg);
@@ -42,32 +46,112 @@
 .meterTrack { height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
 .meterFill { height: 100%; border-radius: 0 4px 4px 0; }
 
+.queueCard { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-card); overflow: hidden; }
+.queueHead { display: flex; align-items: baseline; gap: 10px; padding: 14px 16px 8px 20px; }
+.queueHead h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; text-transform: none; }
 .queue { list-style: none; margin: 0; padding: 0 8px 8px; display: flex; flex-direction: column; }
 .queue li + li { border-top: 1px solid var(--line); }
-.queueLink { display: flex; flex-direction: column; gap: 3px; padding: 10px 8px; border-radius: var(--r-md); text-decoration: none; color: var(--ink); }
+.queueLink { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: var(--r-md); text-decoration: none; color: var(--ink); }
 .queueLink:hover { background: var(--surface-2); }
-.queueTop { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.queueTitle { font-weight: 600; font-size: var(--fs-sm); line-height: 1.35; }
+.queueMain { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.queueTitle { font-weight: 600; font-size: var(--fs-sm); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queueChevron { color: var(--ink-4); flex: none; }
+.queueState { display: inline-flex; flex: none; }
+.queueLink:hover .queueChevron { color: var(--ink); }
 
-@media (max-width: 1280px) {
-  .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .hero { grid-column: span 3; }
+.heroTrend { display: block; margin: 6px 0 4px; max-width: 100%; overflow: hidden; }
+
+/* Incident pipeline: the overview's lifecycle counts, in flow order. */
+.pipeline { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-card); }
+.pipelineHead { display: flex; align-items: baseline; gap: 10px; padding: 14px 20px 4px; }
+.pipelineHead h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; text-transform: none; }
+.pipelineRow { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); gap: 8px; padding: 8px 10px 10px; }
+.flowStages { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.flowStages li { display: flex; align-items: center; min-width: 0; }
+.flowArrow { flex: none; color: var(--ink-4); margin: 0 2px; }
+.offRamp { display: flex; gap: 4px; border-left: 1px dashed var(--line-strong); padding-left: 8px; min-width: 0; }
+.pipelineRowFull { grid-template-columns: minmax(0, 1fr); }
+.stage {
+  position: relative; overflow: hidden; flex: 1; min-width: 0;
+  display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: var(--r-md);
+  color: var(--ink); text-decoration: none; transition: background 0.15s ease;
+}
+.stage:hover { background: var(--surface-2); }
+.stage:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.stageTop { display: flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 600; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.04em; }
+.stageNum { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line-strong); font-size: 10.5px; letter-spacing: 0; color: var(--ink-2); }
+.stageAlert { color: var(--status-critical); }
+.stageCount { font-size: 28px; font-weight: 650; line-height: 1.1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.stageEmpty .stageCount { color: var(--ink-4); }
+.stageLabel { font-size: 12.5px; color: var(--ink-2); font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stageHint { font-size: 11.5px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stageBar { display: block; height: 4px; border-radius: 2px; background: var(--surface-3); overflow: hidden; margin: 4px 0 2px; }
+.stageBar > span { display: block; height: 100%; border-radius: 2px; transform-origin: left center; transition: transform 0.7s cubic-bezier(0.3, 0.7, 0.2, 1); animation: barGrow 0.9s cubic-bezier(0.3, 0.7, 0.2, 1) both; }
+.stageBar > span { background: var(--ink-4); }
+.stageBar > span[data-tone="accent"] { background: var(--accent); }
+.stageBar > span[data-tone="warning"] { background: var(--status-warning); }
+.stageBar > span[data-tone="good"] { background: var(--status-good); }
+.stageBar > span[data-tone="critical"] { background: var(--status-critical); }
+.stageFlash { position: absolute; inset: 0; border-radius: inherit; background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); pointer-events: none; animation: stageFlash 1.4s ease-out forwards; }
+@keyframes barGrow { from { transform: scaleX(0); } }
+@keyframes stageFlash { 0% { opacity: 0; } 15% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Breakdown: three small charts side by side. */
+.trio { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr); gap: 16px; align-items: stretch; }
+.trio > section { height: 100%; }
+.budgetList { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
+.budgetList li { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(60px, 1fr) 4.2em; gap: 10px; align-items: center; font-size: var(--fs-sm); }
+.budgetName { font-family: var(--font-mono); font-size: 12.5px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.budgetVal { display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 550; }
+.budgetList .meterTrack { height: 10px; }
+.meterFill { display: block; transform-origin: left center; animation: barGrow 0.9s cubic-bezier(0.3, 0.7, 0.2, 1) both; }
+
+/* Everything else, folded. */
+.more { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+.more > summary { list-style: none; display: flex; align-items: center; gap: 12px; padding: 14px 18px; cursor: pointer; border-radius: var(--r-lg); }
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary:hover { background: var(--surface-2); }
+.more > summary > span { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.more > summary strong { font-size: 14px; font-weight: 600; }
+.moreChevron { color: var(--ink-3); transition: transform 0.15s ease; flex: none; }
+.more[open] > summary { border-bottom: 1px solid var(--line); border-radius: var(--r-lg) var(--r-lg) 0 0; }
+.more[open] .moreChevron { transform: rotate(90deg); }
+.moreBody { display: flex; flex-direction: column; gap: 16px; padding: 16px; background: var(--canvas, transparent); border-radius: 0 0 var(--r-lg) var(--r-lg); }
+
+@media (max-width: 1100px) {
+  .summary { grid-template-columns: minmax(0, 1fr); }
+  .summaryHero { border-right: 0; border-bottom: 1px solid var(--line); }
+}
+@media (max-width: 1200px) {
+  .trio { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .trio > :last-child { grid-column: 1 / -1; }
 }
 @media (max-width: 1024px) {
   .row { grid-template-columns: minmax(0, 1fr); }
+  .pipelineRow { grid-template-columns: minmax(0, 1fr); }
+  .offRamp { border-left: 0; border-top: 1px dashed var(--line-strong); padding: 8px 0 0; }
 }
-@media (max-width: 600px) {
-  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .hero { grid-column: span 2; }
-  .heroValue { font-size: 2.4rem; }
+@media (max-width: 760px) {
+  /* Four stages as a 2 x 2 grid: the wrappers step aside so each stage is a grid item. */
+  .pipelineRow { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+  .flowStages, .flowStages li, .offRamp { display: contents; }
+  .flowArrow, .stageHint { display: none; }
+  .stage { padding: 10px 12px; }
+  .trio { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stat:nth-child(3) { border-left: 0; }
+  .stat:nth-child(n+3) { border-top: 1px solid var(--line); }
+  .heroValue { font-size: 2.2rem; }
+  .queueHint { display: none; }
+  .queueLink { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 10px; row-gap: 6px; align-items: start; }
+  .queueTitle { white-space: normal; }
+  .queueState { grid-column: 2; grid-row: 2; }
+  .queueChevron { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
 }
 
-/* How it works: four steps, one line each. */
-.howto { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-card); overflow: hidden; }
-.howto li { display: flex; gap: 12px; align-items: center; padding: 14px 16px; min-width: 0; }
-.howto li + li { border-left: 1px solid var(--line); }
-.howto li > span:last-child { display: flex; flex-direction: column; line-height: 1.3; min-width: 0; }
-.howto strong { font-size: 13px; font-weight: 650; }
-.howto li > span:last-child > span { font-size: 12px; color: var(--ink-3); }
-.howtoIcon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); flex: none; }
-@media (max-width: 900px) { .howto { grid-template-columns: 1fr 1fr; } .howto li:nth-child(3) { border-left: 0; } .howto li:nth-child(n+3) { border-top: 1px solid var(--line); } }
+/* Dataset triage (Django API): counts of the rows below, then the rows. */
+.triageSummary { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); }
+.triageStat { display: inline-flex; align-items: center; gap: 7px; }
+.triageStat .data { font-size: 15px; font-weight: 600; color: var(--ink); }

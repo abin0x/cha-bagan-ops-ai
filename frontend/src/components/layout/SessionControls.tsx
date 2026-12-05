@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { type ReactNode, useEffect, useRef, useState, useTransition } from "react";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { SITE } from "@/config/site";
 import { endSession, startDemoSession } from "@/lib/api/client";
@@ -24,7 +24,8 @@ const initials = (name: string) =>
     .join("");
 
 /** Avatar button with a menu: who you are, switch demo role, sign out. */
-export function SessionSwitcher({ session }: { session: Session }) {
+/** User menu: demo role, appearance (passed in as `children`), sign out. */
+export function SessionSwitcher({ session, children }: { session: Session; children?: ReactNode }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [open, setOpen] = useState(false);
@@ -80,6 +81,15 @@ export function SessionSwitcher({ session }: { session: Session }) {
               {r.id === session.role ? <Icon name="check" size={14} className={styles.menuCheck} /> : null}
             </button>
           ))}
+          {children ? (
+            <>
+              <hr className={styles.menuSep} />
+              <div className={styles.menuRow}>
+                <span>Appearance</span>
+                {children}
+              </div>
+            </>
+          ) : null}
           <hr className={styles.menuSep} />
           <button
             type="button"

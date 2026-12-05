@@ -13,9 +13,9 @@
   transition: border-color 0.25s var(--ease-out), transform 0.3s var(--ease-out), box-shadow 0.3s var(--ease-out);
 }
 .card::before { content: ""; position: absolute; left: -1px; top: -1px; bottom: -1px; width: 4px; border-radius: var(--r-lg) 0 0 var(--r-lg); background: var(--line-strong); }
-.card[data-sev="SEV-1"]::before { background: #dc2626; }
-.card[data-sev="SEV-2"]::before { background: #f59e0b; }
-.card[data-sev="SEV-3"]::before { background: #0ea5a4; }
+.card[data-sev="SEV-1"]::before { background: var(--status-critical); }
+.card[data-sev="SEV-2"]::before { background: var(--status-warning); }
+.card[data-sev="SEV-3"]::before { background: var(--ink-4); }
 .card:hover { border-color: var(--line-strong); transform: translateY(-2px); box-shadow: var(--shadow-hover); }
 .card:focus-within { border-color: var(--accent-line); }
 .cardTop { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

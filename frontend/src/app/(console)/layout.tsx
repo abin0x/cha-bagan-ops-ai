@@ -46,7 +46,7 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
               <span>{SITE.product}</span>
             </span>
           </Link>
-          <SidebarToggle initial={collapsed} />
+          <CommandPalette />
           {session.ok || readOnly ? <NavLinks /> : null}
           <div className={styles.sideFoot} title={operator ? "Incidents run on the Django session API" : readOnly ? "Read-only: the backend does not serve sessions yet" : "Connected to the API"}>
             <span className={`${styles.envDot} ${readOnly && !operator ? styles.envDotAmber : ""}`} aria-hidden="true" />
@@ -55,28 +55,41 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
         </aside>
         <div className={styles.column}>
           <header className={styles.header}>
-            <CommandPalette />
+            <SidebarToggle initial={collapsed} />
             <PageContext />
             <div className={styles.right}>
-              <span className={styles.live} title="Pages refresh as incidents change">
-                <span className={styles.liveDot} aria-hidden="true" />
-                Live
-              </span>
-              <ThemeToggle initial={theme} />
+              {session.ok && session.data.demo ? (
+                <span className={`${styles.source} ${styles.sourceSim}`} data-testid="data-source" data-source="demo" title="The development API answers on the backend contracts from sample data. Figures are simulated. Pages refresh as incidents change.">
+                  <span className={styles.liveDot} aria-hidden="true" />
+                  Demo data
+                </span>
+              ) : session.ok || operator?.signedIn ? (
+                <span className={styles.live} title="Pages refresh as incidents change">
+                  <span className={styles.liveDot} aria-hidden="true" />
+                  Live
+                </span>
+              ) : null}
               {operator ? (
                 <>
+                  <ThemeToggle initial={theme} />
                   {control?.ok ? <DjangoKillSwitchButton control={control.data} /> : null}
                   <OperatorChip operator={operator} />
                 </>
               ) : session.ok ? (
                 <>
                   <KillSwitch session={session.data} />
-                  <SessionSwitcher session={session.data} />
+                  <SessionSwitcher session={session.data}>
+                    <ThemeToggle initial={theme} />
+                  </SessionSwitcher>
                 </>
               ) : readOnly ? (
-                <span className="tag tag-neutral" data-testid="read-only" title="The backend does not serve GET /session yet, so no command can be sent.">
-                  Read-only
+                <>
+                <ThemeToggle initial={theme} />
+                <span className={styles.source} data-testid="read-only" data-source="backend" title="Reads come from the Django API. It serves no console session, so this console sends no command; signed-in work happens in the operator workspace.">
+                  <span className="dot dot-green" aria-hidden="true" />
+                  Django API · read-only
                 </span>
+                </>
               ) : null}
             </div>
           </header>

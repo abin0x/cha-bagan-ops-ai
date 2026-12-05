@@ -10,8 +10,11 @@ const API = `http://127.0.0.1:${process.env.CHABAGAN_E2E_BACKEND_ONLY_API_PORT ?
 
 test("signed out, the console lands on a served page and offers the backend sign-in", async ({ page }) => {
   await page.goto(`${WEB}/`);
-  await expect(page).toHaveURL(/\/slo/);
+  await expect(page).toHaveURL(/\/diagnosis/);
   await expect(page.getByTestId("dj-sign-in-link")).toBeVisible();
+  await expect(page.getByTestId("verdict")).toBeVisible();
+  await expect(page.getByTestId("diag-severity")).toBeVisible();
+  await page.goto(`${WEB}/slo`);
   await expect(page.getByTestId("backend-indicator")).toBeVisible();
   await expect(page.getByTestId("slo-policy")).toBeVisible();
 });
@@ -45,4 +48,15 @@ test("served contract paths render from the backend", async ({ page, request }) 
   await expect(page.getByTestId("diag-amplification")).toBeVisible();
   await page.goto(`${WEB}/platform-health`);
   await expect(page.getByTestId("backend-ready")).toHaveText("Ready");
+});
+
+test("overview without GET /overview: a triage board with one live diagnosis per dataset of the chosen set", async ({ page, request }) => {
+  const { datasets } = (await (await request.get(`${API}/api/datasets`)).json()) as { datasets: string[] };
+  const set = datasets[0]!.split("/")[0]!;
+  const inSet = datasets.filter((id) => id.startsWith(`${set}/`));
+  await page.goto(`${WEB}/overview?set=${encodeURIComponent(set)}`);
+  await expect(page.getByTestId("read-not-served")).toContainText("GET /overview");
+  const rows = page.getByTestId("triage-table").locator("tbody tr");
+  await expect(rows).toHaveCount(inSet.length);
+  await expect(rows.first().getByRole("link")).toHaveAttribute("href", `/diagnosis?dataset=${encodeURIComponent(inSet[0]!)}`);
 });

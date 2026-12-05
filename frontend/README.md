@@ -16,7 +16,12 @@ The mock API (`mock-api/`) answers the same paths and shapes as the Django backe
 
 ### Against the Django backend (how judges run it)
 
-Only the backend runs; `mock-api` does not. Paths the backend serves (SLO, per-service SLOs, services, observations, revisions, health) are read from it. Every other page says **Not available yet** with the path it needs; nothing is filled in from the stub. Without `GET /session` the console runs read-only and opens on the SLO page.
+Only the backend runs; `mock-api` does not. Paths the backend serves (diagnosis, SLO, per-service SLOs, services, observations, revisions, health) are read from it. Without `GET /session` the console runs read-only (the header says **Django API · read-only**) and opens on **Investigation**.
+
+- **Investigation** (`/diagnosis`) reads one dataset as six stages: detect, impact, evidence, cause, the safety chain (rollback-target check and eight guards from `backend/config/safety.yaml`), and the proposal with the human checkpoints.
+- **Overview** has no `GET /overview` on Django, so it says so and shows a **dataset triage** board built from one live diagnosis per dataset (`?set=corrected|original|advanced|variants|all`).
+- **Incidents**: Django serves `/incidents` only to a named, signed-in operator. The console shows the 401 and points to the Django operator workspace (`/operator`), where H1 review, H2 approval and H3 closure run.
+- Every other page says **Not available yet** with the path it needs; nothing is filled in from the stub.
 
 ```console
 cd ..                    # repository root
@@ -41,13 +46,15 @@ Open http://localhost:3000 and choose a demo role. The server creates the sessio
 
 Roles are shown by role only; no person names are used, so no persona can be mistaken for a commit author in the fixtures.
 
+In this mode the header says **Demo API · simulated data**.
+
 **Demo path (≈3 min):** Incidents → open the connection-pool incident (open evidence, confirm as SRE, approve as platform, approve merge, watch the hold, close as SRE) → the incident held at the human-recency and emergency guards → Replays → compare a healthy recovery with persistent retries.
 
 ## Checks
 
 ```console
 npm run typecheck && npm run lint && npm run build
-npm run test:e2e         # starts the stub (fast worker) and `next start`; 37 browser tests
+npm run test:e2e         # starts the stub (fast worker) and `next start`; 47 browser tests (stub and Django mode)
 ```
 
 Stop any old servers on :3000 and :8000 first. Playwright reuses an existing server outside CI, and a server from an older build serves stale chunks.
@@ -107,6 +114,12 @@ The console follows [pset_final/docs/API.md](https://github.com/LotifurShabbir/p
 
 ## UI system
 
+Design language: neutral graphite surfaces, one indigo accent for what is interactive or selected (focus, links, active page), and colour otherwise only for meaning (red impact or refusal, amber held, green passed, dashed grey unknown), always paired with text. Inter for interface text; IBM Plex Mono for identifiers and for numbers that are compared (metrics, IDs, values, codes). The largest page title is 22px; one headline number per screen at most. No decorative gradients; the only hatching marks data gaps.
+
+- Tokens: `src/styles/tokens.css` (colour, type scale, 4px spacing, radii, shadows; light and dark).
+- Global primitives in `src/app/globals.css`: `.btn` (`-primary`, `-danger`, `-quiet`, `-sm`), `.tag` (`-red`, `-amber`, `-green`, `-info`, `-unknown`, `-neutral`), `.dot`, `.callout`, `.panel`, `.table`, `.input`/`.select`/`.textarea`, `.skeleton`, `.data` (mono tabular numbers).
+- Components: `PageHeader`, `Card`, `Metric`, `Diff` (`components/ui/Page.tsx`), `ReadFailure`/`EmptyState` (`components/feedback`), charts (`components/charts`).
+- The header always names the data source: **Demo API · simulated data** or **Django API · read-only**.
 - App shell: dark sidebar with workspace and environment, search and jump (Ctrl/⌘ K), a top bar with breadcrumbs, live indicator, theme toggle (light / dark / system, kept in the `cb_theme` cookie so the first paint is correct), kill switch and a user menu to switch demo role.
 - Page states: skeleton while loading, a route error card that confirms no command was sent, and a 404 page.
 - Every colour is a token in `src/styles/tokens.css`. Dark mode uses its own selected steps.
@@ -115,7 +128,8 @@ The console follows [pset_final/docs/API.md](https://github.com/LotifurShabbir/p
 
 ## Known integration gaps (honest status)
 
-- **The Django backend (`../backend`) serves** `/services`, `/slo`, `/observations`, `/revisions`, `/api/datasets…` (SLO, per-service SLOs, diagnosis) and `/healthz`, `/readyz`, `/status`. Paths it does not serve yet (`/incidents…`, `/history`, `/agent`…, see "Planned" in `../docs/api.md`) answer 404 and the console shows them as *not available yet*, never as stub data.
+- **The Django backend (`../backend`) serves** `/services`, `/slo`, `/observations`, `/revisions`, `/api/datasets…` (SLO, per-service SLOs, diagnosis with the `safety` block) and `/healthz`, `/readyz`, `/status`. It also serves `/incidents…`, but only to a named operator signed in to the Django workspace (`cb_operator_session`); this console does not hold that session, so it shows the 401 with a hand-off to `/operator` instead of incident data. Paths Django does not serve (`/overview`, `/history`, `/agent`, `/replays`…) answer 404 and the console shows them as *not available yet*, never as stub data. With `DEV_API_BACKEND_ONLY=1` the stub answers the same way, including the 401 on `/incidents`.
+- **The stub computes no safety chain.** Its diagnosis has no `safety` block, and Investigation says so; the chain is shown only from Django.
 - **No OpenAPI schema yet**, so DTOs are hand-written in `types.ts` with structural validation in `adapt.ts`.
 - **`mock-api/` is for development only.** It does not run in front of judges. Its incident numbers shift with `DEV_API_INCIDENT_BASE` (Playwright picks a random base each run), so neither the UI nor the tests can depend on a particular id.
 - **Live checks are not exercised:** HAProxy, two Django API replicas, PostgreSQL, the Collector, Prometheus/Loki/Tempo and the hosted model. Platform health reports them as *unknown*, not healthy. The browser → HAProxy → Django → event → projection pass and the API-failover browser test still need the Compose stack.

@@ -180,6 +180,13 @@
 .flowText strong { font-size: 13px; font-weight: 650; white-space: nowrap; }
 .flowText span { font-size: 11.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .flow_todo .flowText strong { color: var(--ink-3); font-weight: 550; }
+/* Forward motion, only after a real lifecycle change: passed steps fill, the new one pulses. */
+.flowFilled .flowDot { animation: flowPop 0.45s cubic-bezier(0.3, 0.7, 0.2, 1.4) var(--flow-delay, 0ms) both; }
+.flowFilled:not(:last-child)::after { transform-origin: left center; animation: flowLine 0.5s ease-out calc(var(--flow-delay, 0ms) + 120ms) both; }
+.flowArrived .flowDot { animation: flowPulse 1.6s ease-out 0.35s 2; }
+@keyframes flowPop { 0% { transform: scale(0.6); } 100% { transform: scale(1); } }
+@keyframes flowLine { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes flowPulse { 0% { box-shadow: 0 0 0 0 var(--accent-line); } 70% { box-shadow: 0 0 0 9px transparent; } 100% { box-shadow: 0 0 0 4px var(--surface-3); } }
 .flowNext { font-size: var(--fs-sm); color: var(--ink); padding-top: 10px; border-top: 1px solid var(--line); display: flex; gap: 8px; align-items: baseline; }
 @media (max-width: 900px) {
   .flowSteps { grid-template-columns: 1fr; gap: 8px; }

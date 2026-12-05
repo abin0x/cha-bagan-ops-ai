@@ -41,7 +41,7 @@ export function KillSwitch({ session }: { session: Session }) {
         type="button"
         className={`btn btn-sm ${ks.enabled ? "" : "btn-danger"}`}
         aria-disabled={!ks.allowed}
-        title={ks.allowed ? undefined : ks.reason}
+        title={ks.allowed ? (ks.enabled ? "Lift the global stop" : "Stop all agent writes: every incident drops to L0") : ks.reason}
         data-testid="kill-switch-open"
         onClick={() => {
           setOutcome(null);
@@ -49,7 +49,7 @@ export function KillSwitch({ session }: { session: Session }) {
         }}
       >
         <Icon name="stop" size={12} />
-        {ks.enabled ? "Lift global stop" : "Stop all agent writes"}
+        {ks.enabled ? "Lift global stop" : "Stop agents"}
       </button>
       <Dialog open={open} onClose={() => setOpen(false)} title={enabling ? "Stop all agent writes" : "Lift the global stop"} tone="danger" testId="kill-switch-dialog">
         {enabling ? (

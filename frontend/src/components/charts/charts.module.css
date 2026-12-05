@@ -60,17 +60,15 @@
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-card);
   padding: 18px; transition: transform 0.3s var(--ease-out), box-shadow 0.3s var(--ease-out), border-color 0.25s; display: flex; flex-direction: row; align-items: flex-start; gap: 14px; min-width: 0; position: relative;
 }
-.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-hover); border-color: var(--line-strong); }
-.tileIcon { transition: transform 0.35s var(--ease-spring); }
-.tile:hover .tileIcon { transform: scale(1.08) rotate(-4deg); }
+.tile:hover { box-shadow: var(--shadow-hover); transform: translateY(-1px); border-color: var(--line-strong); }
 .tileBody { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.tileIcon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; flex: none; }
+.tileIcon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-md); flex: none; }
 .tone_red { background: var(--red-bg); color: var(--red-ink); }
 .tone_amber { background: var(--amber-bg); color: var(--amber-ink); }
 .tone_green { background: var(--accent-soft); color: var(--accent); }
 .tone_neutral { background: var(--surface-3); color: var(--ink-2); }
-.tileLabel { font-size: 12px; color: var(--ink-3); font-weight: 500; }
-.tileValue { font-size: 1.6rem; font-weight: 700; line-height: 1.1; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.tileLabel { font-size: 12.5px; color: var(--ink-3); font-weight: 550; }
+.tileValue { font-size: 1.6rem; font-weight: 650; line-height: 1.15; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: -0.025em; }
 .tileUnit { font-size: var(--fs-md); font-weight: 500; color: var(--ink-3); margin-left: 3px; }
 .tileFoot { font-size: var(--fs-xs); color: var(--ink-3); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
@@ -89,8 +87,19 @@
 .barTrack { height: 12px; position: relative; }
 .barFill { height: 100%; border-radius: 0 4px 4px 0; background: var(--series-1); min-width: 2px; }
 .barFill.zero { background: var(--chart-grid); }
+.barFill { transform-origin: left center; animation: chartGrow 0.8s cubic-bezier(0.3, 0.7, 0.2, 1) both; }
+.seg { animation: chartReveal 0.9s cubic-bezier(0.3, 0.7, 0.2, 1) both; }
+@keyframes chartGrow { from { transform: scaleX(0); } }
+@keyframes chartReveal { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 .barVal { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; }
 
 /* Meter */
 .meterTrack { height: 8px; border-radius: 4px; background: var(--seq-track); overflow: hidden; }
 .meterFill { height: 100%; border-radius: 4px; }
+
+/* Sparkline draw-in: once, on mount. */
+.sparkDraw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: sparkDraw 0.9s cubic-bezier(0.3, 0.7, 0.2, 1) 0.1s forwards; }
+.sparkFade { opacity: 0; animation: sparkFade 0.6s ease-out 0.7s forwards; }
+.sparkDot { opacity: 0; animation: sparkFade 0.3s ease-out 0.95s forwards; }
+@keyframes sparkDraw { to { stroke-dashoffset: 0; } }
+@keyframes sparkFade { to { opacity: 1; } }

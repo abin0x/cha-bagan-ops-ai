@@ -25,7 +25,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Investigate",
     items: [
-      { href: "/diagnosis", label: "Diagnosis", icon: "layers", hint: "Severity and likely cause" },
+      { href: "/diagnosis", label: "Investigation", icon: "layers", hint: "Detect → evidence → cause → safety chain → decision" },
       { href: "/observations", label: "Telemetry", icon: "search", hint: "Requests, metrics, logs, traces" },
       { href: "/revisions", label: "Changes", icon: "git", hint: "Config changes in Git" },
       { href: "/audit", label: "Audit", icon: "history", hint: "Every decision, by whom" },
