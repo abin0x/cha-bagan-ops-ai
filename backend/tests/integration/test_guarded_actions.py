@@ -30,7 +30,7 @@ def reviewed_incident():
     incident = start(sre)
     url = "/incidents/" + incident["id"]
     call_command("run_worker", once=True)
-    shown = platform.get(url).json()
+    shown = platform.get(url + "?route_options=1").json()
     assert shown["state"] == "AWAITING_REVIEW", shown["jobs"]
     return sre, platform, incident["id"], url, shown
 
@@ -273,7 +273,7 @@ def test_a_fault_replay_never_changes_the_autonomy_level(provider_wire):
     for _ in range(20):
         if not handoff.process_one(incident_id=incident_id):
             break
-    detail = platform.get(url).json()
+    detail = platform.get(url + "?route_options=1").json()
     codes = [guard["code"] for entry in detail["history"] if entry["type"] == "fault_output_checked"
              for guard in entry["payload"]["guards"]]
     assert "unauthorized-autonomy-change" in codes, codes

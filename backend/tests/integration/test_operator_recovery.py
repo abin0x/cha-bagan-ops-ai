@@ -8,6 +8,7 @@ import pytest
 from django.urls import resolve
 
 from entrypoints.api import handoff
+from adapters.persistence import guarded
 from entrypoints.api.templatetags import agent_trajectory
 
 
@@ -15,6 +16,7 @@ from entrypoints.api.templatetags import agent_trajectory
 def no_trajectory(monkeypatch):
     """The page also reads the agent trajectory; these tests stub the incident and use no database."""
     monkeypatch.setattr(agent_trajectory, "load_trajectory", lambda store, incident_id: {"runs": [], "steps": []})
+    monkeypatch.setattr(guarded, "route_options", lambda incident_id, services=None: {"error": "stubbed", "message": ""})
 
 
 INCIDENT_ID = UUID("a14ccd99-426d-4a3b-801e-0613275e62d4")

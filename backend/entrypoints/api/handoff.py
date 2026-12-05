@@ -222,7 +222,9 @@ def incident(request, incident_id, html=False):
             and data.get("proposal")):
         # Evaluated now, for this page; the release command evaluates the chain again.
         data["release_safety"] = recovery.release_holds(incident_id, services=_read_scope(roles, services))
-    if roles & {"sre", "platform"}:     # evaluated for this page; the command evaluates the chain again
+    # The route options read the telemetry again, so a JSON read asks for them with ?route_options=1;
+    # opening an incident alone reads only what was stored. The command evaluates the chain again.
+    if roles & {"sre", "platform"} and (html or request.GET.get("route_options") == "1"):
         from adapters.persistence import guarded
         data["route_options"] = guarded.route_options(incident_id)
     if html:
