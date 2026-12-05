@@ -227,6 +227,27 @@ def _facts(row, diagnose):
     return found[0], found[1] or "abstained"
 
 
+def _agent_loop_usage(ids, holds):
+    """Model turns and tokens per incident from the agent loop's streams (`agent:<id>`), and
+    the number of steps a guardrail refused, also counted by layer and code in `holds`."""
+    steps, tokens, rejected = Counter(), Counter(), 0
+    streams = [f"agent:{incident}" for incident in ids]
+    for stream, payload in EventRecord.objects.filter(stream_id__in=streams, type="agent_step").values_list(
+            "stream_id", "payload"):
+        payload = payload if isinstance(payload, dict) else {}
+        incident = stream.split(":", 1)[1]
+        if payload.get("tool") is not None or payload.get("outcome") != "stopped":
+            steps[incident] += 1        # a stop before the model was asked is not a turn
+        used = (payload.get("tokens") or {}).get("total") if isinstance(payload.get("tokens"), dict) else None
+        tokens[incident] += used if type(used) is int and used > 0 else 0
+        refused = [decision for decision in payload.get("guardrail_decisions") or []
+                   if isinstance(decision, dict) and decision.get("outcome") in ("reject", "stop") and decision.get("code")]
+        rejected += bool(refused)
+        for decision in refused:
+            holds[f"{decision.get('layer', 'agent')}: {decision['code']}"] += 1
+    return steps, tokens, rejected
+
+
 def incident_load(*, services=None, service=None, diagnose=None):
     """Counts the overview shows about incidents: open, waiting, timings, agent usage.
 
@@ -256,6 +277,8 @@ def incident_load(*, services=None, service=None, diagnose=None):
             for guard in payload.get("guards") or []:
                 if isinstance(guard, dict) and guard.get("code"):
                     holds[f"{guard.get('layer', 'output')}: {guard['code']}"] += 1
+    loop_steps, loop_tokens, loop_rejected = _agent_loop_usage(ids, holds)
+    rejected += loop_rejected
 
     by_severity = {level: 0 for level in LEVELS}
     groups = Counter()
@@ -265,8 +288,9 @@ def incident_load(*, services=None, service=None, diagnose=None):
     newest_open = newest = None
     for row in rows:
         usage = row.usage if isinstance(row.usage, dict) else {}
-        steps += usage.get("steps", 0) if type(usage.get("steps")) is int else 0
-        tokens += usage.get("tokens", 0) if type(usage.get("tokens")) is int else 0
+        # A loop run through the worker is in both records; the larger one is counted once.
+        steps += max(usage.get("steps", 0) if type(usage.get("steps")) is int else 0, loop_steps[str(row.pk)])
+        tokens += max(usage.get("tokens", 0) if type(usage.get("tokens")) is int else 0, loop_tokens[str(row.pk)])
         status = phases.snapshot(row.state)["status"]
         if status is not None and newest is None:
             newest = row.dataset_id

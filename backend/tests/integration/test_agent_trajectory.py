@@ -1,5 +1,6 @@
 """The agent's trajectory in PostgreSQL, its read route, the operator page, the operator
 stops the loop checks before each step, and agent.yaml under the configuration store."""
+import json
 import shutil
 from pathlib import Path
 
@@ -10,10 +11,11 @@ from django.test import Client
 
 from adapters.persistence import automation, handoff
 from adapters.persistence.models import EventRecord, HandoffIncident
-from adapters.reasoning.agent_runner import run_agent_job
+from adapters.reasoning.agent_openai import OpenAIAgentModel
+from adapters.reasoning.agent_runner import _compact_finding, run_agent_job
 from adapters.reasoning.agent_trajectory import stream_of
-from adapters.reasoning.contracts import ReasoningFailure
 from adapters.config.store import ConfigUnavailable
+from adapters.reasoning.contracts import ReasoningFailure
 from config import container as composition
 
 pytestmark = [pytest.mark.db, pytest.mark.django_db]
@@ -136,6 +138,42 @@ def test_the_kill_switch_stops_the_loop_at_the_next_step(incident):
     assert raised.value.code == "agent-kill-switch"
     finished = EventRecord.objects.get(stream_id=stream_of(incident["id"]), type="agent_run_finished")
     assert (finished.payload["outcome"], finished.payload["stopped_by"]) == ("escalated", "kill-switch")
+
+
+def scripted_hosted_model(*calls):
+    """The hosted adapter with its HTTP exchange replaced: one canned response per step."""
+    answers = list(calls)
+
+    def exchange(payload, api_key):
+        name, arguments, usage = answers.pop(0)
+        return {"id": "resp_test", "status": "completed", "model": "test-model", "usage": usage,
+                "output": [{"type": "function_call", "id": f"fc_{len(answers)}", "call_id": f"call_{len(answers)}",
+                            "name": name, "arguments": json.dumps(arguments)}]}
+
+    return OpenAIAgentModel(api_key="test-only-key", model="test-model", transport=exchange)
+
+
+def test_the_overview_counts_the_loop_steps_rejections_and_tokens(incident):
+    packet = packet_of(incident)
+    model = scripted_hosted_model(
+        ("run_shell", {"command": "true"}, {"input_tokens": 1000, "output_tokens": 10}),
+        ("list_changes", {"object_name": None, "lookback_minutes": None}, {"input_tokens": 1200, "output_tokens": 20}),
+        ("propose_attribution", _compact_finding(packet), {"input_tokens": 1500, "output_tokens": 300}),
+    )
+    run_agent_job("investigator", packet, incident_id=incident["id"], model=model)
+    body = operator("sre-overview", "sre").get("/overview?range=1h").json()
+    kpis = body["kpis"]
+    assert (kpis["agent_steps"], kpis["agent_rejected"], kpis["agent_tokens"]) == (3, 1, 1010 + 1220 + 1800)
+    assert {"name": "tool: tool-not-allowed", "count": 1} in body["guards"]
+
+
+def test_a_stop_before_the_model_is_asked_is_counted_as_a_rejection_not_a_step(incident):
+    version = automation.snapshot()["version"]
+    automation.change(active=True, version=version, actor="sre-1", role="sre", rationale="stop everything")
+    with pytest.raises(ReasoningFailure):
+        investigate(incident)
+    kpis = operator("sre-overview", "sre").get("/overview?range=1h").json()["kpis"]
+    assert (kpis["agent_steps"], kpis["agent_rejected"], kpis["agent_tokens"]) == (0, 1, 0)
 
 
 # --- agent.yaml under the configuration store ------------------------------------------
