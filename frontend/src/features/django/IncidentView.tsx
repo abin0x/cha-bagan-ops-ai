@@ -4,6 +4,8 @@ import { Card } from "@/components/ui/Page";
 import { Time } from "@/components/ui/Time";
 import type { DjangoEvidence, DjangoHistoryEvent, DjangoIncidentDetail } from "@/lib/django/types";
 import { Actions } from "./Actions";
+import { eventLabel as label } from "./events";
+import { LiveToasts } from "./LiveToasts";
 import { StatusTag, StepBar } from "./StepBar";
 import styles from "./django.module.css";
 
@@ -57,24 +59,6 @@ function Diff({ text }: { text: string }) {
   );
 }
 
-const EVENT_LABEL: Record<string, string> = {
-  investigation_queued: "Investigation started",
-  reasoning_succeeded: "Reasoning finished",
-  reasoning_failed: "Reasoning failed",
-  finding_reviewed: "Finding reviewed",
-  controlled_pr_requested: "Released to Git",
-  controlled_pr_opened: "Pull request opened",
-  h2_merge_approved: "Merge approved",
-  controlled_ci_checked: "CI checked",
-  controlled_pr_merged: "Pull request merged",
-  controlled_revision_observed: "Revision applied",
-  controlled_recovery_measured: "Recovery minute measured",
-  controlled_recovery_held: "Recovery held",
-  verification_acknowledged: "Verification acknowledged",
-  incident_closed: "Incident closed",
-};
-
-const label = (type: string) => EVENT_LABEL[type] ?? type.replaceAll("_", " ");
 
 function History({ events }: { events: DjangoHistoryEvent[] }) {
   return (
@@ -106,7 +90,9 @@ export function IncidentView({ incident, fetchedAt }: { incident: DjangoIncident
   const v = r?.verification ?? null;
   return (
     <div className="stack" data-testid="dj-incident-detail">
-      {WORKER_PHASES.has(incident.phase) ? <AutoRefresh everyMs={2000} /> : null}
+      {/* Fast while the worker moves the incident; slower while waiting on an operator, so their commands show up too. */}
+      {WORKER_PHASES.has(incident.phase) ? <AutoRefresh key="fast" everyMs={2000} /> : incident.phase !== "CLOSED" ? <AutoRefresh key="slow" everyMs={6000} /> : null}
+      <LiveToasts key={incident.id} events={incident.history} me={incident.operator.actor} />
 
       <div className="panel">
         <div className="panel-body stack" style={{ gap: 14 }}>
