@@ -2,7 +2,9 @@
 import json
 
 from django.conf import settings
-from django.db.models import Count, Min
+from django.db.models import BigIntegerField, Count, Min, Q, Sum
+from django.db.models.fields.json import KT
+from django.db.models.functions import Cast
 
 from adapters.config.slo_file import load_policy
 from adapters.persistence.models import ControlledRecovery, EventRecord, ReasoningJob, WorkerHeartbeat
@@ -50,6 +52,18 @@ def platform_metrics():
     attempts = EventRecord.objects.filter(type__in=("reasoning_started", "reasoning_queued", "reasoning_failed"))
     counts = dict(attempts.values("type").annotate(count=Count("pk")).order_by().values_list("type", "count"))
     budget_stops = attempts.filter(type="reasoning_failed", payload__error_code="incident-budget-exhausted").count()
+    hosted = EventRecord.objects.filter(type="model_attempt_receipt", payload__provider__adapter="openai")
+    known = Q(payload__provider__usage_status__in=["measured", "partial"])
+    usage = hosted.aggregate(
+        receipts=Count("pk"), measured=Count("pk", filter=Q(payload__provider__usage_status="measured")),
+        inputs=Sum(Cast(KT("payload__provider__input_tokens"), BigIntegerField()), filter=known),
+        outputs=Sum(Cast(KT("payload__provider__output_tokens"), BigIntegerField()), filter=known),
+    )
+    # A lifetime counter of distinct incidents ever independently verified.
+    verified = (EventRecord.objects.filter(type="controlled_recovery_measured",
+                                           payload__verification__status="verified",
+                                           payload__verification__digest__gt="")
+                .values("stream_id").order_by().distinct().count())
     target = LocalGitRecovery(settings.CONTROLLED_RECOVERY_ROOT) if settings.CONTROLLED_RECOVERY_ROOT else None
     return [
         metric("database_ready", 1),
@@ -61,6 +75,11 @@ def platform_metrics():
         metric("reasoning_retries_total", counts.get("reasoning_queued", 0)),
         metric("reasoning_failures_total", counts.get("reasoning_failed", 0)),
         metric("reasoning_budget_stops_total", budget_stops),
+        metric("hosted_attempt_receipts_total", usage["receipts"]),
+        metric("hosted_fully_metered_attempts_total", usage["measured"]),
+        metric("hosted_reported_tokens_total", usage["inputs"] or 0, direction="input"),
+        metric("hosted_reported_tokens_total", usage["outputs"] or 0, direction="output"),
+        metric("independently_verified_incidents_total", verified),
         *_controller_metrics(target),
     ]
 

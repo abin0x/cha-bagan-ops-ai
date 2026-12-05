@@ -12,13 +12,17 @@ from django.utils import timezone
 
 from adapters.fixtures.evidence import build_packet
 from adapters.persistence import automation
+from adapters.persistence.lesson_retrieval import retrieve_guidance, guidance_current
 from adapters.persistence.event_store import PostgresAuditStore
 from adapters.persistence.learning import correction_proof, review_advice, review_summary
-from adapters.persistence.models import ControlledRecovery, EventRecord, HandoffIncident, HandoffReceipt, ReasoningJob
+from adapters.persistence.merchant_incidents import merchant_projection
+from adapters.persistence.models import ControlledRecovery, EventRecord, HandoffIncident, HandoffReceipt, LessonLookup, ReasoningJob
 from adapters.platform_tracing import span
 from adapters.reasoning.contracts import validate_rules_finding
+from adapters.reasoning.measurement import pin_cohorts, fallback_inputs
 from adapters.reasoning.fault import FaultReasoning
-from adapters.reasoning.workflow import ReasoningFailure, propose, validate_finding
+from adapters.reasoning.scripted import ScriptedRecovery
+from adapters.reasoning.workflow import ReasoningFailure, propose, validate_finding, _public_context
 from config.container import container
 from core.domain.events import NewEvent
 from core.reasoning.contract import ReasoningRequest, check_output
@@ -35,6 +39,15 @@ CONTROLLED_DATASET = "corrected/scenario-A"
 FAULT_DATASET = "agentic/scenario-R"
 FAULT_SOURCE_INCIDENT = "INC-R01"
 FAULT_REPEAT_LIMIT = 2
+ROUTING_POLICY = "luna-sol-v1"
+FALLBACK_TASK = "investigator_sol"
+RECOVERABLE_OUTPUT = {
+    "invalid_json", "invalid_output_fields", "invalid_output_value", "invalid_citations", "unknown_evidence",
+    "change_not_applied", "superseded_or_ambiguous_change", "missing_summary", "missing_evidence_question",
+    "unsupported_change", "missing_impact_citation", "unsupported_owner_or_alternative", "missing_symptom_evidence",
+    "unsupported_no_incident", "provider_incomplete", "provider_invalid_response", "invalid_evidence_query",
+    "unsupported_field_mechanism", "insufficient_current_impact",
+}
 FINDING_STATES = {"finding": "AWAITING_REVIEW", "needs_evidence": "NEEDS_REVIEW", "no_incident": "NO_INCIDENT"}
 
 
@@ -72,19 +85,88 @@ def _record(incident, kind, actor, payload):
     return store.append(stream, previous, [event])[0].version
 
 
-def _scope(services):
+def _admit(incident, source, stage, *, job=None, reviewer=None):
+    admission = {
+        "source": source, "stage": stage, "finding_revision": incident.finding_revision,
+        "evidence_digest": incident.evidence_digest, "finding_digest": _digest(incident.finding),
+        "job": job.pk if job else None, "reviewer": reviewer, "validator": "grounded-finding-v1",
+    }
+    incident.usage["admission"] = admission
+    ReasoningJob.objects.get_or_create(incident=incident, task="planner", input_revision=incident.finding_revision,
+                                       defaults={"priority": incident.priority})
+    incident.state = "PLANNING"
+    _record(incident, "finding_admitted", reviewer or stage, admission)
+
+
+def _schedule_fallback(incident, job, reason, finding):
+    updated, context = fallback_inputs(incident.packet, reason, finding)
+    if "measurement" in context:
+        if updated is not incident.packet:
+            previous_digest = incident.evidence_digest
+            _record(incident, "evidence_snapshot_superseded", "investigator", {
+                "previous_evidence_digest": previous_digest, "packet": incident.packet,
+                "input_revision": job.input_revision,
+            })
+            incident.packet = updated
+            incident.evidence_digest = _digest(incident.packet)
+            context["measurement"]["previous_evidence_digest"] = previous_digest
+            context["measurement"]["evidence_digest"] = incident.evidence_digest
+        _record(incident, "measurement_completed", "investigator", context["measurement"])
+    incident.usage["fallback_context"] = context
+    ReasoningJob.objects.get_or_create(incident=incident, task=FALLBACK_TASK, input_revision=job.input_revision,
+                                       defaults={"priority": incident.priority})
+    incident.state = "INVESTIGATING"
+    _record(incident, "investigation_escalated", "luna", {
+        "reason": reason, "from_job": job.pk, "evidence_digest": incident.evidence_digest,
+        "input_revision": job.input_revision, "question": context["question"],
+    })
+
+
+def reopen_investigation(incident, packet, *, failed_effect_id, blocked_action_digest):
+    """Start a new revision inside the caller's locked recovery transaction."""
+    failed_effect_id = str(failed_effect_id)
+    if incident.usage.get("failed_effect_id") == failed_effect_id:
+        return
+    _record(incident, "investigation_reopened", "verifier", {
+        "failed_effect_id": failed_effect_id, "blocked_action_digest": blocked_action_digest,
+        "previous_finding_revision": incident.finding_revision, "previous_evidence_digest": incident.evidence_digest,
+        "previous_packet": incident.packet, "previous_finding": incident.finding, "previous_review": incident.review,
+        "previous_proposal": incident.proposal, "previous_admission": incident.usage.get("admission"),
+    })
+    incident.jobs.filter(status__in=("queued", "running")).update(status="superseded", lease_token=None, lease_until=None)
+    incident.usage.pop("admission", None)
+    incident.usage.pop("fallback_context", None)
+    incident.usage.update(routing_policy=ROUTING_POLICY, failed_effect_id=failed_effect_id)
+    incident.finding_revision += 1
+    incident.packet = packet
+    incident.evidence_digest = _digest(packet)
+    incident.finding = incident.review = incident.proposal = None
+    incident.priority = _priority(packet["impact"])
+    incident.state = "INVESTIGATING"
+    incident.save(update_fields=["packet", "evidence_digest", "finding_revision", "finding", "review", "proposal",
+                                 "priority", "state", "usage"])
+    ReasoningJob.objects.create(incident=incident, task="investigator", input_revision=incident.finding_revision,
+                                priority=incident.priority)
+
+
+def _scope(services, merchants=()):
     queryset = HandoffIncident.objects.all()
     if services is not None:
-        queryset = queryset.filter(scope__in=services)
+        permitted = Q(scope__in=services)
+        for service, merchant in merchants:
+            permitted |= Q(scope=service, packet__has_key="linked_parent",
+                           packet__investigation_scope={"kind": "merchant", "service": service, "merchant": merchant},
+                           packet__merchant_impact__contains=[{"merchant": merchant}]) & ~Q(packet__linked_parent=None)
+        queryset = queryset.filter(permitted)
     return queryset
 
 
-def _incident(incident_id, services=None, *, lock=False):
+def _incident(incident_id, services=None, *, merchants=(), lock=False):
     try:
         key = uuid.UUID(str(incident_id))
     except (ValueError, TypeError):
         raise HandoffError("not-found", 404, "Unknown incident.") from None
-    queryset = _scope(services)
+    queryset = _scope(services, merchants)
     if lock:
         queryset = queryset.select_for_update()
     try:
@@ -107,23 +189,33 @@ def _summary(incident):
     }
 
 
-def list_incidents(*, services=None):
-    return [_summary(row) for row in _scope(services).order_by("-created_at")]
+def list_incidents(*, services=None, merchants=()):
+    return [merchant_projection(row, detail=False) if services is not None and row.scope not in services
+            else {**_summary(row), "investigation_scope": row.packet.get("investigation_scope")}
+            for row in _scope(services, merchants).order_by("-created_at")]
 
 
-def detail(incident_id, *, services=None):
+def detail(incident_id, *, services=None, merchants=()):
     # Read projection, jobs and timeline from one consistent version on both replicas.
     with transaction.atomic():
-        incident = _incident(incident_id, services, lock=True)
+        incident = _incident(incident_id, services, merchants=merchants, lock=True)
+        if services is not None and incident.scope not in services:
+            return merchant_projection(incident)
         recovery = ControlledRecovery.objects.filter(incident=incident).first()
         return {
             **_summary(incident),
             "evidence_digest": incident.evidence_digest,
             "evidence": incident.packet["evidence"],
             "gaps": incident.packet.get("gaps", []),
+            "merchant_impact": incident.packet.get("merchant_impact"),
+            "linked_parent": incident.packet.get("linked_parent"),
+            "investigation_scope": incident.packet.get("investigation_scope"),
+            "merchant_investigations": incident.usage.get("merchant_investigations", []),
             "diagnosis": incident.packet.get("diagnosis") if incident.finding else None,
             "finding": incident.finding,
             "review": incident.review,
+            "admission": incident.usage.get("admission"),
+            "routing_policy": incident.usage.get("routing_policy"),
             "review_advice": incident.usage.get("review_advice") if incident.finding else None,
             "post_incident_review": review_summary(incident, recovery),
             "proposal": incident.proposal,
@@ -136,6 +228,9 @@ def detail(incident_id, *, services=None):
                 "plan_digest": recovery.plan_digest, "effect_id": str(recovery.effect_id),
             } if recovery else None,
             "usage": incident.usage,
+            "lesson_lookups": list(LessonLookup.objects.filter(job__incident=incident).order_by("at").values(
+                "id", "job_id", "attempt", "snapshot_digest", "cutoff", "details"
+            )),
             "jobs": list(incident.jobs.order_by("id").values(
                 "id", "task", "input_revision", "priority", "status", "attempts", "error_code"
             )),
@@ -174,9 +269,13 @@ def _result(receipt, created):
     return result
 
 
-def start(dataset_id, *, as_of=None, actor, idempotency_key, reuse_prior_review=True):
+def start(dataset_id, *, as_of=None, actor, idempotency_key, reuse_prior_review=True, reasoning_mode=None):
     cutoff = as_of.isoformat() if hasattr(as_of, "isoformat") else as_of
     intent = {"dataset_id": dataset_id, "cutoff": cutoff}
+    if reasoning_mode not in (None, "hosted", "baseline", "rules", "scripted"):
+        raise HandoffError("invalid-field", 422, "Choose hosted, baseline, rules or scripted reasoning.")
+    if reasoning_mode:
+        intent["reasoning_mode"] = reasoning_mode
     if not reuse_prior_review:
         intent["reuse_prior_review"] = False
     digest = _digest(intent)
@@ -184,7 +283,20 @@ def start(dataset_id, *, as_of=None, actor, idempotency_key, reuse_prior_review=
         receipt, created = _receipt(actor, "start", idempotency_key, digest)
         if created:
             fault_run = dataset_id == FAULT_DATASET
-            packet = build_packet(CONTROLLED_DATASET if fault_run else dataset_id, as_of)
+            source_dataset = CONTROLLED_DATASET if fault_run else dataset_id
+            packet = (build_packet(source_dataset, as_of, raw_only=True) if reasoning_mode == "hosted" else
+                      build_packet(source_dataset, as_of))
+            if reasoning_mode == "scripted":
+                script = json.loads((settings.BASE_DIR / "fixtures/agentic/corrected-a-routing.json").read_text(encoding="utf-8"))
+                if dataset_id != script["dataset"] or packet["cutoff"] != script["cutoff"]:
+                    raise HandoffError("unsupported-demo-snapshot", 422, "Use corrected/scenario-A at its default cutoff.")
+                packet.update(mode="scripted", scripted_answers=script["responses"])
+            if fault_run and reasoning_mode:
+                raise HandoffError("invalid-field", 422, "Case R runs the fault replay.")
+            if reasoning_mode == "rules" and packet.get("mode") != "rules":
+                raise HandoffError("invalid-field", 422, "This dataset has no saved rules investigation.")
+            if reasoning_mode == "baseline" and packet.get("mode") == "rules":
+                raise HandoffError("invalid-field", 422, "The historical hosted baseline uses compact datasets.")
             if fault_run:
                 ports = container().ports
                 faults = FaultReasoning(settings.BASE_DIR / ports.faults_file)
@@ -197,7 +309,12 @@ def start(dataset_id, *, as_of=None, actor, idempotency_key, reuse_prior_review=
                 })
             priority = _priority(packet["impact"])
             usage = {}
-            if packet.get("learning_policy"):
+            if not fault_run and packet.get("mode", "hosted") in {"hosted", "scripted"} and reasoning_mode != "baseline":
+                usage["routing_policy"] = ROUTING_POLICY
+                cohorts = pin_cohorts(packet)
+                if cohorts:
+                    packet["pinned_cohorts"] = cohorts
+            if packet.get("learning_policy") and packet.get("rules_finding"):
                 usage["review_advice"] = review_advice(packet, reuse_prior_review)
             incident = HandoffIncident.objects.create(
                 dataset_id=dataset_id, scope=packet["scope"], packet=packet, evidence_digest=_digest(packet),
@@ -235,7 +352,7 @@ def review(incident_id, *, actor, role, services, decision, finding_revision, ev
         receipt, created = _receipt(actor, "review:" + str(incident.pk), idempotency_key, digest)
         if not created:
             return _result(receipt, created)
-        if ControlledRecovery.objects.filter(incident=incident).exists():
+        if ControlledRecovery.objects.filter(incident=incident).exclude(details__has_key="failed_recovery").exists():
             raise HandoffError("invalid-transition", 409, "A controlled recovery already owns this reviewed proposal.")
         if incident.finding_revision != finding_revision or incident.evidence_digest != evidence_digest:
             raise HandoffError("stale-revision", 409, "The finding or evidence has changed. Reload for review.")
@@ -258,7 +375,10 @@ def review(incident_id, *, actor, role, services, decision, finding_revision, ev
             corrected.pop("provider", None)
             validate = validate_rules_finding if rules else validate_finding
             try:
-                validate(corrected, incident.packet)
+                evidence = incident.packet
+                if not rules and incident.usage.get("routing_policy") == ROUTING_POLICY and not manual:
+                    evidence = {**evidence, "routing_stage": "human"}
+                validate(corrected, evidence)
             except ReasoningFailure as exc:
                 raise HandoffError("invalid-field", 422, "The corrected finding fails evidence validation.") from exc
             previous_finding = incident.finding
@@ -267,10 +387,14 @@ def review(incident_id, *, actor, role, services, decision, finding_revision, ev
                 lesson = correction_proof(incident.packet, corrected)
             incident.finding = corrected
             incident.finding_revision += 1
-        incident.jobs.filter(status__in=["queued", "running"]).update(
-            status="superseded", lease_token=None, lease_until=None
-        )
-        incident.proposal = None
+        admitted = incident.usage.get("admission")
+        confirming_direct = bool(admitted and admitted["finding_revision"] == finding_revision and decision == "confirm")
+        if not confirming_direct:
+            incident.jobs.filter(status__in=["queued", "running"]).update(
+                status="superseded", lease_token=None, lease_until=None
+            )
+        if not confirming_direct:
+            incident.proposal = None
         old_priority = incident.priority
         incident.priority = _priority(incident.packet["impact"])
         incident.review = {
@@ -283,15 +407,20 @@ def review(incident_id, *, actor, role, services, decision, finding_revision, ev
         if manual:
             incident.review["mode"] = "manual"
         if decision == "decline":
+            incident.usage.pop("admission", None)
             incident.state = "NEEDS_REVIEW"
         elif rules or manual:
             incident.state = "REVIEWED"
-        else:
-            ReasoningJob.objects.create(
-                incident=incident, task="planner", input_revision=incident.finding_revision, priority=incident.priority
-            )
-            incident.state = "PLANNING"
-        incident.save(update_fields=["finding", "finding_revision", "review", "state", "priority", "proposal"])
+        elif not confirming_direct:
+            if incident.usage.get("routing_policy") == ROUTING_POLICY:
+                _admit(incident, "human", "human", reviewer=actor)
+            else:
+                ReasoningJob.objects.create(
+                    incident=incident, task="planner", input_revision=incident.finding_revision,
+                    priority=incident.priority
+                )
+                incident.state = "PLANNING"
+        incident.save(update_fields=["finding", "finding_revision", "review", "state", "priority", "proposal", "usage"])
         receipt.incident = incident
         review_event = {
             **incident.review, "finding": incident.finding, "prior_priority": old_priority,
@@ -326,19 +455,34 @@ def _claim(incident_id):
         return job
 
 
-def _reserve(claim):
+def _reserve(claim, guidance=None, *, prepare=False):
     with transaction.atomic():
         incident = _incident(claim.incident_id, lock=True)
         job = ReasoningJob.objects.select_for_update().get(pk=claim.pk)
-        if (job.lease_token != claim.lease_token or job.status != "running"
+        if (job.lease_token != claim.lease_token or job.status != "running" or job.lease_until <= timezone.now()
                 or job.input_revision != incident.finding_revision):
             return None, 0, "stale-revision"
         if automation.paused(incident, lock=True):
             return None, 0, "automation-paused"
-        claim.automation_binding = automation.binding(incident, lock=True)
+        binding = automation.binding(incident, lock=True)
+        if getattr(claim, "automation_binding", binding) != binding:
+            return None, 0, "automation-paused"
+        claim.automation_binding = binding
+        claim.snapshot_digest = incident.evidence_digest
         if claim.attempts > MAX_ATTEMPTS:
             return None, 0, "attempt-limit"
         packet = dict(incident.packet)
+        routed = incident.usage.get("routing_policy") == ROUTING_POLICY
+        if routed:
+            packet["routing_stage"] = ("sol" if job.task == FALLBACK_TASK else
+                                       "planner" if job.task == "planner" else "luna")
+            packet["reasoning_role"] = "planner" if job.task == "planner" else "investigator"
+            if job.task == FALLBACK_TASK:
+                if EventRecord.objects.filter(stream_id=str(incident.pk), type="reasoning_started",
+                                              payload__job=job.pk, payload__attempt__lt=job.attempts).exists():
+                    return None, 0, "sol-attempt-spent"
+                packet["fallback_context"] = incident.usage.get("fallback_context", {})
+            packet["guidance"] = guidance or {}
         if packet.get("mode") == "rules":
             if job.task != "investigator":
                 return None, 0, "unsupported-rules-role"
@@ -350,12 +494,31 @@ def _reserve(claim):
         if job.queued_at + timedelta(seconds=RETRY_WINDOW_SECONDS) < timezone.now() + timedelta(seconds=ATTEMPT_SECONDS):
             return None, 0, "retry-window-exhausted"
         if job.task == "planner":
-            if not incident.review or incident.review["decision"] not in ("confirm", "correct"):
+            admission = incident.usage.get("admission") or {}
+            if routed:
+                if (admission.get("finding_revision") != job.input_revision or
+                        admission.get("evidence_digest") != incident.evidence_digest or
+                        admission.get("finding_digest") != _digest(incident.finding)):
+                    return None, 0, "admission-stale"
+                packet["admission"] = admission
+            elif not incident.review or incident.review["decision"] not in ("confirm", "correct"):
                 return None, 0, "review-required"
             packet.update(reviewed_finding=incident.finding, finding_revision=incident.finding_revision,
                           review=incident.review)
-        tokens = len(json.dumps(packet, ensure_ascii=True).encode("ascii")) + PROMPT_AND_OUTPUT_ALLOWANCE
+        if prepare and routed:
+            if incident.usage.get("steps", 0) >= STEP_LIMIT:
+                return None, 0, "incident-budget-exhausted"
+            return packet, 0, ""
+        if guidance and not guidance_current(guidance, lock=True):
+            return None, 0, "guidance-revoked"
+        try:
+            wire = _public_context("planner" if job.task == "planner" else "investigator", packet)
+        except ReasoningFailure as exc:
+            return None, 0, exc.code
+        tokens = len(json.dumps(wire, ensure_ascii=True).encode("ascii")) + PROMPT_AND_OUTPUT_ALLOWANCE
+        claim.delivered_lesson_ids = [item["lesson_version_id"] for item in wire.get("guidance", [])]
         usage = {
+            **incident.usage,
             "steps": incident.usage.get("steps", 0) + 1,
             "tokens": incident.usage.get("tokens", 0) + tokens,
             "seconds": incident.usage.get("seconds", 0) + ATTEMPT_SECONDS,
@@ -367,6 +530,8 @@ def _reserve(claim):
         _record(incident, "reasoning_started", job.task, {
             "job": job.pk, "attempt": job.attempts, "input_revision": job.input_revision,
             "reserved_tokens": tokens, "reserved_seconds": ATTEMPT_SECONDS,
+            "stage": packet.get("routing_stage"), "lookup_id": (guidance or {}).get("lookup_id"),
+            "retrieval_mode": (guidance or {}).get("mode"), "retrieval_reason": (guidance or {}).get("reason"),
         })
         return packet, tokens, ""
 
@@ -381,7 +546,7 @@ def _retry_delay(job, provider, retryable, now):
 
 def _manual_review(incident, job, reason):
     followup = {"mode": "manual_review", "reason": reason, "evidence_digest": incident.evidence_digest}
-    if job.task == "investigator":
+    if job.task in ("investigator", FALLBACK_TASK):
         finding = {
             "status": "needs_evidence",
             "summary": "The Investigator could not verify an attribution. An operator must review the saved evidence.",
@@ -505,10 +670,15 @@ def process_one(*, provider=None, incident_id=None):
         return False
     if claim.task == "fault_replay":
         return _process_fault_replay(claim)
-    packet, reservation, error = _reserve(claim)
+    packet, reservation, error = _reserve(claim, prepare=True)
+    guidance = {}
+    if not error and packet.get("routing_stage"):
+        guidance = retrieve_guidance(job_id=claim.pk, attempt=claim.attempts, packet=packet)
+        packet, reservation, error = _reserve(claim, guidance)
     result = None
     metadata = {}
     retryable = False
+    dispatched = False
     started = time.monotonic()
     if not error:
         rules = packet.get("mode") == "rules"
@@ -519,7 +689,11 @@ def process_one(*, provider=None, incident_id=None):
                 result = {**validate_rules_finding(packet.get("rules_finding"), packet), "provider": metadata}
             else:
                 with span(f"model.{claim.task}"):
-                    result = propose(claim.task, packet, provider=provider)
+                    dispatched = True
+                    if packet.get("mode") == "scripted":
+                        provider = ScriptedRecovery(packet["scripted_answers"])
+                    result = propose("investigator" if claim.task == FALLBACK_TASK else claim.task, packet,
+                                     provider=provider)
                 metadata = result.get("provider", {})
         except ReasoningFailure as exc:
             error = exc.code
@@ -529,59 +703,98 @@ def process_one(*, provider=None, incident_id=None):
     with transaction.atomic():
         incident = _incident(claim.incident_id, lock=True)
         job = ReasoningJob.objects.select_for_update().get(pk=claim.pk)
+        routed = incident.usage.get("routing_policy") == ROUTING_POLICY
+        stage = (packet or {}).get("routing_stage") or claim.task
+        current_lease = (job.lease_token == claim.lease_token and job.status == "running" and
+                         job.lease_until > timezone.now())
+        stopped = automation.paused(incident, lock=True)
+        binding = getattr(claim, "automation_binding", None)
+        changed = binding is not None and binding != automation.binding(incident, lock=True)
+        revoked = bool(guidance.get("lessons")) and not guidance_current(guidance, lock=True)
+        if dispatched and error == "provider_not_configured":
+            _record(incident, "model_not_dispatched", claim.task, {
+                "job": job.pk, "attempt": claim.attempts, "stage": stage, "reason": error,
+            })
+        elif dispatched:
+            verdict = error or "valid"
+            if not current_lease or job.input_revision != incident.finding_revision:
+                verdict = "discarded-stale"
+            elif stopped or changed or revoked:
+                verdict = "discarded-held"
+            _record(incident, "model_attempt_receipt", claim.task, {
+                "job": job.pk, "attempt": claim.attempts, "input_revision": job.input_revision,
+                "stage": stage, "model": metadata.get("model"), "provider": metadata,
+                "elapsed_ms": round((time.monotonic() - started) * 1000),
+                "result_status": (result or {}).get("status"),
+                "verdict": verdict, "evidence_digest": getattr(claim, "snapshot_digest", incident.evidence_digest),
+                "lookup_id": guidance.get("lookup_id"), "delivered_lesson_ids": claim.delivered_lesson_ids,
+                "retrieval_mode": guidance.get("mode"), "retrieval_reason": guidance.get("reason"),
+            })
         if reservation:
             used = metadata.get("tokens_used")
             if error == "provider_not_configured":
                 incident.usage["tokens"] -= reservation
-            elif type(used) is int and (used > 0 or (used == 0 and not error)):
+            elif type(used) is int and metadata.get("usage_status", "measured") == "measured" and (used > 0 or not error):
                 incident.usage["tokens"] += used - reservation
             incident.usage["seconds"] += round(time.monotonic() - started, 3) - ATTEMPT_SECONDS
             incident.save(update_fields=["usage"])
-        if job.lease_token != claim.lease_token or job.status != "running" or job.lease_until <= timezone.now():
+        if not current_lease:
             _record(incident, "reasoning_result_discarded", claim.task, {
                 "job": job.pk, "attempt": claim.attempts, "provider": metadata, "reason": "lease-or-review-changed"
             })
             return True
-        stopped = automation.paused(incident, lock=True)
-        binding = getattr(claim, "automation_binding", None)
-        changed = binding is not None and binding != automation.binding(incident, lock=True)
         if error == "automation-paused" or stopped or changed:
             _defer_for_operator(job, incident, attempted=error != "automation-paused")
             return True
         audit = {"job": job.pk, "task": job.task, "attempt": job.attempts, "input_revision": job.input_revision}
         if job.input_revision != incident.finding_revision:
             job.status = "superseded"
+        elif revoked or error == "guidance-revoked":
+            job.status = "queued"
+            job.available_at = timezone.now()
+            job.error_code = "guidance-revoked"
+            audit["reason"] = "guidance-revoked"
         elif error:
             job.error_code = error
             now = timezone.now()
-            delay = _retry_delay(job, metadata, retryable, now)
+            delay = None if job.task == FALLBACK_TASK else _retry_delay(job, metadata, retryable, now)
             if delay is not None:
                 job.status = "queued"
                 job.available_at = now + timedelta(seconds=delay)
                 audit["retry_at"] = job.available_at.isoformat()
+            elif routed and claim.task == "investigator" and error in RECOVERABLE_OUTPUT:
+                job.status = "failed"
+                _schedule_fallback(incident, job, error, {})
             else:
                 job.status = "failed"
-                incident.state = "DEGRADED"
+                incident.state = ("NEEDS_REVIEW" if claim.task == FALLBACK_TASK and
+                                  (error in RECOVERABLE_OUTPUT or error == "sol-attempt-spent") else "DEGRADED")
                 if incident.packet.get("mode") != "rules":
                     audit["fallback"] = _manual_review(incident, job, error)
                 if retryable:
-                    audit["retry_stop"] = "attempt-limit" if job.attempts >= MAX_ATTEMPTS else "retry-window-exhausted"
+                    audit["retry_stop"] = ("sol-attempt-spent" if job.task == FALLBACK_TASK else
+                                           "attempt-limit" if job.attempts >= MAX_ATTEMPTS else "retry-window-exhausted")
             audit["error_code"] = error
             audit["provider"] = metadata
         else:
             job.status = "finished"
             job.error_code = ""
             audit["result"] = result
-            if job.task == "investigator":
-                incident.finding_revision += 1
-                incident.finding = result
-                incident.state = FINDING_STATES[result["status"]]
+            if job.task in ("investigator", FALLBACK_TASK):
+                if routed and job.task == "investigator" and result["status"] == "needs_evidence":
+                    _schedule_fallback(incident, job, "needs_evidence", result)
+                else:
+                    incident.finding_revision += 1
+                    incident.finding = result
+                    incident.state = FINDING_STATES[result["status"]]
+                    if routed and result["status"] == "finding":
+                        _admit(incident, "investigator", stage, job=job)
                 if "review_advice" in incident.usage:
                     audit["review_advice"] = incident.usage["review_advice"]
             elif result["status"] == "proposal":
                 incident.proposal = {
                     **result, "finding_revision": incident.finding_revision, "review": incident.review,
-                    "evidence_digest": incident.evidence_digest,
+                    "evidence_digest": incident.evidence_digest, "admission": incident.usage.get("admission"),
                 }
                 incident.state = "PROPOSED"
             else:
@@ -589,7 +802,10 @@ def process_one(*, provider=None, incident_id=None):
         job.lease_token = None
         job.lease_until = None
         job.save(update_fields=["status", "lease_token", "lease_until", "error_code", "available_at"])
-        incident.save(update_fields=["finding_revision", "state", "finding", "proposal"])
+        incident.save(update_fields=["finding_revision", "state", "finding", "proposal", "packet", "evidence_digest", "usage"])
+        if incident.state == "NO_INCIDENT" and incident.packet.get("merchant_impact"):
+            from adapters.persistence.merchant_incidents import open_merchant_investigations
+            open_merchant_investigations(incident)
         _record(incident, "reasoning_" + job.status, job.task, {
             **audit, "finding_revision": incident.finding_revision, "evidence_digest": incident.evidence_digest,
         })

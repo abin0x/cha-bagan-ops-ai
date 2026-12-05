@@ -10,16 +10,38 @@ flowchart LR
     User --> Console["Next.js console"]
     Console --> Proxy
     Proxy --> Api["Two Django replicas"]
-    Api --> Db[("PostgreSQL")]
+    Api --> Db[("PostgreSQL 16 and pgvector")]
     Worker["Reasoning and recovery worker"] <--> Db
     Worker --> Evidence["Fixtures and optional live signals"]
     Worker --> Provider["OpenAI Responses API for hosted jobs"]
+    Worker --> Lookup["Scoped full-text and exact cosine retrieval"]
+    Lookup --> Db
+    Embed["Local MiniLM embedding worker"] <--> Db
     Worker --> Git["Isolated Case A Git target"]
-    Git --> Controller["Case A recovery controller"]
-    Controller --> Db
+    Db -->|active recovery targets| Controller["Case A recovery controller"]
+    Git -->|merged revision| Controller
+    Controller --> Observations["Applied revision and synthetic payment observations"]
+    Observations -->|independent verification| Worker
 ```
 
-Fixture evidence is bounded by the selected cutoff. The operator reviews the finding at H1 and a platform engineer approves the exact Git change at H2. Closing at H3 requires five covered, healthy one-minute windows and a named acknowledgment. Advanced fixture investigations support review, while Case R checks model guardrails without applying a change. [Local setup and walkthroughs](../../README.md) · [Verification record](../phase-3-verification.md)
+Fixture evidence is bounded by the selected cutoff. Luna sends a supported finding directly to the Sol Planner. If Luna is stuck, Sol investigates once with more context. H1 diagnostic help opens if that attempt is also inconclusive. A platform engineer approves the exact Git change at H2. Closing at H3 requires five covered, healthy one-minute windows and a named acknowledgment. [Local setup and walkthroughs](../../README.md) · [Lesson retrieval and promotion](../lesson-retrieval.md)
+
+```mermaid
+flowchart TD
+    L["Luna investigates current evidence"] -->|supported finding| P["Sol plans a recovery"]
+    L -->|inconclusive| S["Sol investigates once with prior evidence and any requested measurement"]
+    S -->|supported finding| P
+    S -->|still inconclusive| H["Named operator supplies diagnostic help"]
+    H -->|admitted finding| P
+    P -->|authorized plan release| R["Controlled Git rehearsal against a no-change baseline"]
+    R --> H2["H2 approves the exact change"]
+    H2 --> V["Observe application and verify service and scoped merchant outcomes"]
+    V -->|healthy covered hold| H3["Named acknowledgment and H3 closure"]
+    V -->|applied but still unhealthy| B["Record failed effect and block an equivalent change"]
+    B --> L
+```
+
+Both agent roles look up approved procedures against a frozen knowledge cutoff. The incident timeline records the versions retrieved and the versions delivered on the model request. Its scorecard counts distinct verified recoveries and includes token use from failed attempts.
 
 ## Original implementation plan
 

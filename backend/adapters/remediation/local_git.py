@@ -23,6 +23,9 @@ SOURCE_REVISION = "a41f9c2"
 TARGET = "ledger-service"
 OBJECT_KIND = "DestinationRule"
 MANIFEST_PATH = "destinationrules/ledger-service.yaml"
+RETRY_PATH = "virtualservices/payments-api.yaml"
+RETRY_FIELD = "spec.http[0].retries.attempts"
+RETRY_CHANGE_ID = "controlled:retry-policy"
 MAIN = "refs/heads/main"
 FIELDS = {
     "trafficPolicy.connectionPool.tcp.maxConnections": ("CFG-014", 20, 200),
@@ -103,6 +106,22 @@ def _manifest_bytes(manifest: dict) -> bytes:
     return yaml.safe_dump(manifest, sort_keys=False).encode("utf-8")
 
 
+def _retry_manifest(attempts):
+    return {"apiVersion": "networking.istio.io/v1", "kind": "VirtualService",
+            "metadata": {"name": "payments-api"}, "spec": {"hosts": ["payments-api"],
+            "http": [{"retries": {"attempts": attempts}, "route": [{"destination": {"host": TARGET}}]}]}}
+
+
+def _retry_file(repo, revision):
+    return _git(repo, "show", f"{revision}:{RETRY_PATH}", allow_failure=True)
+
+
+def _retry_patch(revision):
+    return {"change_id": RETRY_CHANGE_ID, "target": "payments-api", "field": RETRY_FIELD,
+            "from_value": "2", "to_value": "0", "base_revision": revision, "repository": SOURCE_REPOSITORY,
+            "path": RETRY_PATH, "object_kind": "VirtualService"}
+
+
 def _read_manifest(repo: Path, revision: str) -> dict:
     content = _manifest_at(repo, revision)
     try:
@@ -114,18 +133,22 @@ def _read_manifest(repo: Path, revision: str) -> dict:
     return document
 
 
-def _tree(repo: Path, manifest: dict, base: str | None = None) -> str:
+def _tree(repo: Path, manifest: dict, base: str | None = None, *, path: str = MANIFEST_PATH) -> str:
     blob = _git(repo, "hash-object", "-w", "--stdin", data=_manifest_bytes(manifest)).decode().strip()
     with tempfile.TemporaryDirectory(dir=repo) as temp:
         index = Path(temp) / "index"
         if base is not None:
             _git(repo, "read-tree", base, index=index)
-        _git(repo, "update-index", "--add", "--cacheinfo", f"100644,{blob},{MANIFEST_PATH}", index=index)
+        _git(repo, "update-index", "--add", "--cacheinfo", f"100644,{blob},{path}", index=index)
         return _git(repo, "write-tree", index=index).decode().strip()
 
 
 def _validated_patch(patch: list[dict]) -> None:
     seen = set()
+    if isinstance(patch, list) and len(patch) == 1 and isinstance(patch[0], dict):
+        revision = patch[0].get("base_revision")
+        if isinstance(revision, str) and OBJECT_ID.fullmatch(revision) and patch[0] == _retry_patch(revision):
+            return
     if not isinstance(patch, list) or len(patch) != len(FIELDS):
         raise RecoveryTargetError("target-scope", "The controlled target requires both reviewed ledger limits.")
     for change in patch:
@@ -180,7 +203,10 @@ class LocalGitRecovery:
             with tempfile.TemporaryDirectory(dir=self.root) as temp:
                 created = Path(temp) / "target.git"
                 _git(created, "init", "--bare", "--object-format=sha1", "--initial-branch=main", "--template=")
-                baseline = _git(created, "commit-tree", _tree(created, BASELINE), "-m",
+                initialized = _tree(created, _retry_manifest(0), _tree(created, BASELINE), path=RETRY_PATH)
+                original = _git(created, "commit-tree", initialized, "-m", "Controlled retry policy baseline").decode().strip()
+                baseline = _git(created, "commit-tree", _tree(created, _retry_manifest(2), original, path=RETRY_PATH),
+                                "-p", original, "-m",
                                 f"Mirror corrected A source {SOURCE_REPOSITORY}@{SOURCE_REVISION}").decode().strip()
                 _git(created, "update-ref", MAIN, baseline, ZERO_SHA)
                 try:
@@ -202,10 +228,22 @@ class LocalGitRecovery:
         head_ref = _pull_ref(pr_id, "head")
         if _resolve(repo, head_ref) is None:
             base = _resolve(repo, MAIN)
-            if base is None or _manifest_at(repo, base) != _manifest_bytes(BASELINE):
+            if base is None:
+                raise RecoveryTargetError("stale-target", "The controlled target has no current revision.")
+            retry_policy = patch[0]["path"] == RETRY_PATH
+            if retry_policy:
+                if (_manifest_at(repo, base) != _manifest_bytes(RECOVERED)
+                        or _retry_file(repo, base) != _manifest_bytes(_retry_manifest(2))
+                        or patch[0]["base_revision"] != self._retry_revision(repo, base)):
+                    raise RecoveryTargetError("stale-target", "The observed retry configuration changed.")
+                tree = _tree(repo, _retry_manifest(0), base, path=RETRY_PATH)
+            elif _manifest_at(repo, base) != _manifest_bytes(BASELINE):
                 raise RecoveryTargetError("stale-target", "The controlled target differs from the reviewed baseline.")
-            metadata = json.dumps({"pr_id": pr_id, "plan_revision": plan_revision}, sort_keys=True)
-            head = _git(repo, "commit-tree", _tree(repo, RECOVERED, base), "-p", base, "-m", metadata).decode().strip()
+            else:
+                tree = _tree(repo, RECOVERED, base)
+            metadata = json.dumps({"pr_id": pr_id, "plan_revision": plan_revision, "path": patch[0]["path"],
+                                   "source_revision": patch[0]["base_revision"]}, sort_keys=True)
+            head = _git(repo, "commit-tree", tree, "-p", base, "-m", metadata).decode().strip()
             transaction = f"start\nverify {MAIN} {base}\ncreate {head_ref} {head}\nprepare\ncommit\n"
             result = _git(repo, "update-ref", "--stdin", data=transaction.encode(), allow_failure=True)
             if result is None and _resolve(repo, head_ref) is None:
@@ -240,17 +278,20 @@ class LocalGitRecovery:
         try:
             metadata = json.loads(message)
             plan_revision = metadata["plan_revision"]
+            path = metadata.get("path", MANIFEST_PATH)
             if metadata["pr_id"] != pr_id or type(plan_revision) is not int or plan_revision < 1:
+                raise ValueError
+            if path not in (MANIFEST_PATH, RETRY_PATH):
                 raise ValueError
         except (KeyError, TypeError, ValueError):
             raise RecoveryTargetError("stale-pull-request", "The pull request head has invalid provenance.") from None
         diff = _git(repo, "-c", "diff.algorithm=myers", "diff", "--no-ext-diff", "--no-textconv", "--no-color",
                     "--binary", "--full-index", "--src-prefix=a/", "--dst-prefix=b/", base, head, "--")
         return {
-            "pr_id": pr_id, "repository": f"{MODE}/{incident_id}", "target": TARGET,
+            "pr_id": pr_id, "repository": f"{MODE}/{incident_id}", "target": "payments-api" if path == RETRY_PATH else TARGET,
             "plan_revision": plan_revision, "base_sha": base, "head_sha": head, "diff_digest": _hash(diff),
             "diff": diff.decode("utf-8", errors="replace"), "source_repository": SOURCE_REPOSITORY,
-            "source_revision": SOURCE_REVISION, "path": MANIFEST_PATH, "mode": MODE,
+            "source_revision": metadata.get("source_revision", SOURCE_REVISION), "path": path, "mode": MODE,
         }
 
     def check_ci(self, incident_id: str, approved_pr: Mapping) -> dict:
@@ -264,17 +305,44 @@ class LocalGitRecovery:
         checks = {
             "reviewed_parent": parents == [base],
             "single_reviewed_file": (
-                changed[1:] == [MANIFEST_PATH.encode(), b""]
+                changed[1:] == [actual["path"].encode(), b""]
                 and changed[0].startswith(b":100644 100644 ")
                 and changed[0].endswith(b" M")
             ),
-            "reviewed_ledger_limits": (
-                _manifest_at(repo, base) == _manifest_bytes(BASELINE)
-                and _manifest_at(repo, head) == _manifest_bytes(RECOVERED)
-            ),
         }
+        if actual["path"] == RETRY_PATH:
+            checks["reviewed_retry_policy"] = (
+                _manifest_at(repo, base) == _manifest_bytes(RECOVERED)
+                and _retry_file(repo, base) == _manifest_bytes(_retry_manifest(2))
+                and _retry_file(repo, head) == _manifest_bytes(_retry_manifest(0))
+                and actual["source_revision"] == self._retry_revision(repo, base))
+        else:
+            checks["reviewed_ledger_limits"] = (
+                _manifest_at(repo, base) == _manifest_bytes(BASELINE)
+                and _manifest_at(repo, head) == _manifest_bytes(RECOVERED))
         return {**{key: actual[key] for key in PR_BINDING_FIELDS},
                 "status": "passed" if all(checks.values()) else "failed", "checks": checks}
+
+    def rehearse(self, incident_id, pr, *, merchants=(), retry_storm=False):
+        """Replay identical synthetic arrivals against two immutable trees, without advancing Git or the controller."""
+        repo = self._repository(incident_id)
+        def simulate(revision):
+            limits = controller._limits(_read_manifest(repo, revision))
+            retry_active = retry_storm and _retry_file(repo, revision) == _manifest_bytes(_retry_manifest(2))
+            return controller._probe(*limits, merchants, retry_active)
+
+        base, head = simulate(pr["base_sha"]), simulate(pr["head_sha"])
+        scopes = []
+        for name, before, after in [(controller.SCOPE, base, head), *(
+                (name, base["merchants"][name], head["merchants"][name]) for name in merchants)]:
+            delta = before["failed"] * after["eligible"] - after["failed"] * before["eligible"]
+            scopes.append({"scope": name, "before_failed": before["failed"], "before_eligible": before["eligible"],
+                           "after_failed": after["failed"], "after_eligible": after["eligible"],
+                           "verdict": "better" if delta > 0 else "worse" if delta < 0 else "tie"})
+        verdicts = {item["verdict"] for item in scopes}
+        return {"profile": "controlled synthetic payment rehearsal", "base_sha": pr["base_sha"],
+                "head_sha": pr["head_sha"], "diff_digest": pr["diff_digest"], "scopes": scopes,
+                "verdict": "worse" if "worse" in verdicts else "better" if "better" in verdicts else "tie"}
 
     def lookup_merge(self, incident_id: str, approved_pr: Mapping) -> dict | None:
         repo = self._repository(incident_id)
@@ -309,12 +377,30 @@ class LocalGitRecovery:
         _same_binding(self.inspect_pull_request(incident_id, pr_id), approved_pr)
         raise RecoveryTargetError("git-operation-failed", "The controlled merge could not be saved.", retryable=True)
 
-    def controller_tick(self, incident_id: str, now: datetime) -> None:
+    @staticmethod
+    def _retry_revision(repo, revision):
+        return _git(repo, "log", "-1", "--format=%H", revision, "--", RETRY_PATH).decode().strip()
+
+    def retry_change(self, incident_id: str, applied: dict):
+        """Return the actual historical Git change present in the observed post-apply tree."""
+        repo = self._repository(incident_id)
+        revision = self._retry_revision(repo, applied["revision"])
+        if (not revision or _retry_file(repo, applied["revision"]) != _manifest_bytes(_retry_manifest(2))
+                or _retry_file(repo, revision + "^") != _manifest_bytes(_retry_manifest(0))):
+            return None
+        return {"id": RETRY_CHANGE_ID, "kind": "change", "source": "git", "repository": SOURCE_REPOSITORY,
+                "path": RETRY_PATH, "object_kind": "VirtualService", "object_name": "payments-api",
+                "field": RETRY_FIELD, "previous_value": "0", "current_value": "2", "commit_sha": revision,
+                "synced_at": applied["observed_at"], "source_profile": "controlled-local-git"}
+
+    def controller_tick(self, incident_id: str, now: datetime, *, merchants=(), retry_storm=False) -> None:
         repo = self._repository(incident_id)
         revision = _resolve(repo, MAIN)
         if revision is not None:
             manifest = _read_manifest(repo, revision)
-            controller.tick(repo, revision, manifest, now, cause_removed=manifest == RECOVERED)
+            retry_active = retry_storm and _retry_file(repo, revision) == _manifest_bytes(_retry_manifest(2))
+            controller.tick(repo, revision, manifest, now, cause_removed=manifest == RECOVERED,
+                            merchants=merchants, retry_active=retry_active)
 
     def observe_applied(self, incident_id: str) -> dict | None:
         return controller.observed_application(self._repository(incident_id))

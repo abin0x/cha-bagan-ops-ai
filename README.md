@@ -4,7 +4,7 @@ An incident commander for a service mesh: it decides whether an SLO is really bu
 
 Built for the AI Builders Hackathon 2026 Grand Finale (challenge "CHA-BAGAN OPS AI").
 
-The Investigator and Recovery Planner run as Django worker jobs. An on-call SRE or scoped service owner reviews the cited finding before the Planner can draft a recovery proposal. The Django operator workspace can also run an opt-in controlled Git recovery for corrected Case A.
+The Investigator and Recovery Planner run as Django worker jobs. Luna investigates first. A grounded finding goes directly to the Sol Recovery Planner. If Luna is stuck, the Sol Investigator gets one higher-context attempt. If it also fails to establish a cause, a named operator can help. The Django operator workspace can also run an opt-in controlled Git recovery for corrected Case A.
 
 Advanced fixtures I–Q and the ten variants support saved rules-based investigations. Case R uses the same PostgreSQL-backed worker to replay model failures and record which guardrails held or escalated. The release includes incident lifecycle replay, shared command receipts, the last valid SLO policy on a rejected reload, and optional local telemetry and platform monitoring.
 
@@ -13,6 +13,8 @@ Advanced fixtures I–Q and the ten variants support saved rules-based investiga
 | [Django operator workspace](http://localhost:8080/operator) | Named sign-in, investigation and review, stop and takeover controls, and the opt-in Case A recovery through H3. |
 | [Main Next.js console](frontend/README.md) | Run the full mock walkthrough locally, or view Django-backed SLO, diagnosis, observations, revisions, services and health. Use the Django operator workspace for signed-in changes. |
 | [Read-only fixture console](apps/web/README.md) | Run the standalone incident and recovery comparison at `/incidents?mode=fixture` with its bundled sample projections. |
+
+PostgreSQL stores versioned procedures, full-text documents and 384-dimensional pgvector embeddings. Both roles can retrieve approved lessons. Compose starts in shadow mode so operators can examine retrieval before enabling guidance. [Lesson retrieval and promotion](docs/lesson-retrieval.md)
 
 See the [API contract](docs/api.md) for current route coverage and the [architecture notes](docs/architecture/README.md) for the running topology and design background.
 
@@ -38,8 +40,9 @@ The core stack needs Git and Docker Desktop or Docker Engine with the Compose pl
    | `DB_PASSWORD` | Any password; PostgreSQL is created with it on first start |
    | `DB_NAME`, `DB_USER` | Keep the values from the example, or choose your own |
    | `DJANGO_SECRET_KEY` | Any long random string |
-   | `OPENAI_API_KEY`, `OPENAI_MODEL` | For hosted investigations, supply a project key and a model available to that project that supports Responses structured outputs. Compose passes both to the worker. You can run the SLO dashboard and offline tests with placeholders. |
-   | `OPENAI_SERVICE_TIER` | The example requests `fast` for both agents. Leave it blank to use the OpenAI project's default tier. |
+   | `OPENAI_API_KEY` | Supply a project key for hosted investigations. The scripted walkthrough runs locally with the example placeholder. |
+   | `OPENAI_INVESTIGATOR_MODEL`, `OPENAI_FALLBACK_MODEL`, `OPENAI_PLANNER_MODEL` | Configure the first Investigator, fallback Investigator and Planner respectively. Choose IDs available to your provider project with Responses structured output support. `OPENAI_MODEL` configures the historical baseline. |
+   | `OPENAI_SERVICE_TIER` | The blank default uses the project's configured tier. Model receipts record the tier returned by the provider when supplied. |
 
    There are no built-in defaults for the password or the secret key: if `DB_NAME`, `DB_USER`, `DB_PASSWORD` or `DJANGO_SECRET_KEY` is missing or still `CHANGE_ME`, the stack stops at start with a message naming the variable.
 
@@ -113,11 +116,11 @@ Open [the fixture incident queue](http://localhost:3000/incidents?mode=fixture).
 
    To give a separate reviewer access to payment incidents, create their account with `--role owner --service payments-api`. For a native installation run `python manage.py migrate` in `backend/`, create the account there, and start `python manage.py run_worker`. The worker reads its OpenAI settings from the project's ignored `.env`. Values set in the worker process environment take precedence. Restart the native worker after editing the file, or run `docker compose up -d --build worker` with Compose.
 
-   The example selects `gpt-6.2-sol` with `OPENAI_SERVICE_TIER=fast` for the Investigator and the Recovery Planner. Fast costs twice the Standard rate for the same context length. The incident JSON records the requested tier and, when OpenAI reports it, the tier that served each response. [OpenAI model pricing](https://developers.openai.com/api/docs/models/gpt-6.2-sol) · [Fast mode guide](https://developers.openai.com/api/docs/guides/fast-mode)
+   Set `OPENAI_INVESTIGATOR_MODEL`, `OPENAI_FALLBACK_MODEL` and `OPENAI_PLANNER_MODEL` to structured-output models available to your project. The example maps Luna to initial diagnosis and Sol to fallback and planning. The worker saves the reported model, service tier, input/output usage and verdict for each call.
 
 2. Open [the Django operator workspace](http://localhost:8080/operator), sign in as the SRE and start `corrected/scenario-A`. The default cutoff is 02:05 Bangladesh time and the covered five-minute window contains 4,260 failures in 30,000 eligible payments. An earlier cutoff creates a separate snapshot. At 02:01 the Investigator cannot cite totals that first become available at 02:05.
 
-3. Open the finding and inspect its citations, owner and alternative explanation. At H1 the named SRE or scoped owner can confirm it, supply a supported correction, or decline with a reason. Acceptance saves the reviewed revision and queues the Planner in one transaction. The covered 14.2% failure rate keeps the job at P1. Refreshing the incident reopens the stored proposal, including its target, field values, expected payment signal, verification and contingency.
+3. Open the finding and inspect its citations, owner and alternative explanation. The worker validates a supported finding and queues one Planner job for that revision. When both Investigator attempts are inconclusive, H1 lets a named SRE or scoped owner supply an evidence-backed correction. The covered 14.2% failure rate keeps the job at P1. Refreshing the incident reopens the stored proposal, including its target, field values, expected payment signal, verification and contingency.
 
 Check `worker.openai_configuration` on `/status` to see whether a recent worker heartbeat reported a key and model. The incident records the result of each model attempt.
 
@@ -128,6 +131,19 @@ $env:RUN_LIVE_OPENAI = "1"
 python -m pytest -q -m live_openai
 Remove-Item Env:RUN_LIVE_OPENAI
 ```
+
+### Compare agent runs
+
+For a keyless walkthrough, sign in at `/operator`, select `corrected/scenario-A` with its default cutoff, and choose **Scripted Case A**. The worker runs Luna’s evidence request, a Sol rescue and a Sol planning job. The incident page shows the measurement, model stages and lesson lookups. The replay stops at a proposal and its receipts identify every answer as scripted.
+
+Run these commands from `backend/` or prefix them with `docker compose exec worker` in the repository root.
+
+```sh
+python manage.py evaluate_routing
+python manage.py agent_scorecard INCIDENT_UUID [ANOTHER_INCIDENT_UUID ...]
+```
+
+The routing comparison feeds the same snapshots to Luna alone, Sol alone and the conditional cascade. Its default scripted development controls exercise the worker validators. For a model-backed comparison, pass `--provider openai` and optionally `--cases path/to/suite.json --repeats 3`. That mode makes provider calls. The grader alone sees expected outcomes. The scorecard divides measured tokens across all attempts by distinct independently verified recoveries. Missing metering produces a lower bound. An optional `--prices rates.json` accepts a USD rate card with a `version` and `models[served_model][served_tier]` containing `input`, `cached_input` and `output` prices per million tokens.
 
 ### Verify the local telemetry pipeline
 
@@ -159,11 +175,29 @@ On Windows, the same check can use the pinned native executables. Extract the Wi
 
 The five-minute impact uses complete adjacent counter samples. The supplied series end one sample before the exclusive window end, so the final snapshot typically covers four of the five minutes. The longer diagnosis evaluates the recorded history separately. Use the PostgreSQL-backed `tests/integration/test_investigator_handoff.py` suite to exercise the saved path for all nine cases and ten variants.
 
+#### Case J · A healthy service with a failing merchant
+
+Set the following entry in the repository's `.env`, then run `docker compose up -d api1 api2 worker`. Start a **new** `advanced/scenario-J` investigation using **Dataset default** and leave the cutoff blank. This walkthrough uses the fixture counters and runs without a model key.
+
+```dotenv
+MERCHANT_SLO_POLICIES='{"payments-api":{"M-1007":{"objective":0.99,"min_eligible":10,"min_coverage":0.8}}}'
+```
+
+The service records 4 failures in 13,080 eligible payments and finishes at `NO_INCIDENT`. The independently instrumented M-1007 stream records 13 failures in 13 eligible payments over four of five minutes. Follow **Open M-1007 investigation** on the parent to inspect the merchant’s own evidence and request for traces or change evidence. A minimum of 100 eligible payments would mark this cohort `insufficient-evidence` and withhold the child. Each incident keeps the policy in effect when it started.
+
+For a merchant’s view, run `docker compose exec api1 python manage.py create_operator merchant-reader --role merchant --service payments-api --merchant M-1007` and sign in at `/operator` in a separate browser session. This named reader sees the M-1007 investigation, its objective and its payment counters. Diagnostic review and recovery controls remain with the authorized operators.
+
+#### Case K · Distinguish a feature flag from a configuration change
+
+Configure the hosted worker models, leave `AGENT_COHORT_FILE` empty and start `advanced/scenario-K` with **Model-backed investigation** at the default cutoff. If Luna requests the rejection counts by flag and configuration, the base fixture returns `unavailable` for that read. The incident history shows the measurement status and Sol’s subsequent verdict.
+
+For a second run, set `AGENT_COHORT_FILE=/app/examples/case-k-flag-cohorts.json` in `.env`, run `docker compose up -d --build api1 api2 worker`, then open a new investigation with the same settings. For native Django use the absolute path to `backend/examples/case-k-flag-cohorts.json` and restart the processes. The supplied team-created traffic sample has 5 duplicate-key failures in 25 payments with the flag on and 0 in 25 with it off, under each configuration version. The same targeted read can now return four cited groups. Changing the file leaves the first run’s frozen evidence intact. [Controlled supplement](backend/examples/case-k-flag-cohorts.json)
+
 To exercise Case R, select `agentic/scenario-R` in the same workspace. The worker saves the fault inputs, records each guard result, and escalates when the same plan recurs for the third time in the sequence. The replay creates no recovery effect. The global kill switch and incident takeover forms require a named SRE and a reason. They pause new work and preserve the history of already admitted work.
 
 ### Run the controlled Case A recovery
 
-1. Set `CONTROLLED_RECOVERY_ROOT=/var/lib/cha-bagan-recovery` in the Compose `.env` and start the controller alongside the existing stack. Create a named platform engineer account in addition to the SRE used for H1 and H3.
+1. Set `CONTROLLED_RECOVERY_ROOT=/var/lib/cha-bagan-recovery` in the Compose `.env` and start the controller alongside the existing stack. Create a named platform engineer account in addition to the SRE who can resolve escalations and acknowledge recovery at H3.
 
    ```sh
    docker compose --profile controlled-recovery up -d --build
@@ -172,13 +206,15 @@ To exercise Case R, select `agentic/scenario-R` in the same workspace. The worke
 
    On a native installation, set `CONTROLLED_RECOVERY_ROOT` to the same absolute local directory for Django, the worker and the controller. Run `python manage.py migrate` and start `python manage.py run_recovery_controller` alongside `python manage.py run_worker`. The target uses the `git` executable on `PATH`.
 
-2. Complete H1 in the [Django operator workspace](http://localhost:8080/operator) on the default 02:05 snapshot of `corrected/scenario-A`. As the platform engineer, open the saved proposal and select **Open recovery PR**. The worker creates an isolated local Git repository for this incident and opens one ref-backed pull request with the reviewed ledger patch. At H2, review the displayed diff, base SHA and head SHA, then approve that exact version.
+2. Obtain a validated finding and Planner proposal in the Django operator workspace using **Dataset default** on the default 02:05 snapshot of `corrected/scenario-A`. This recovery path requires the hosted worker credentials. As the platform engineer, open the saved proposal and select **Open recovery PR**. The worker opens a pull request in an isolated local Git repository and replays identical synthetic traffic against the base and head. At H2, inspect the predicted change in failures, the diff and both Git revisions, then approve that exact version. [Django operator workspace](http://localhost:8080/operator)
 
 3. The worker validates the parent, file scope and manifest changes for the approved Git revisions. It merges conditionally and waits for the independent controller to record the applied revision. The controller counts outcomes on synthetic payment bursts against the loaded connection pool limits. The workspace displays the difference between a Git merge and a recorded application.
 
 4. After five consecutive covered one-minute windows at the original payment objective, sign in as the on-call SRE. Acknowledge the measured verdict and close at H3. The closure records the SRE, applied revision, healthy hold and observed-window budget. The historical 4,260/30,000 counts come from the Case A fixture. The post-change counts come from the controlled synthetic workload.
 
 `backend/tests/integration/test_controlled_recovery.py` drives these same sessions, worker and controller commands against PostgreSQL and an isolated local Git repository. It advances test time through the hold and checks that a missing sample breaks the streak and a changed base invalidates H2.
+
+To exercise a failed first recovery, set `CONTROLLED_VERIFICATION_MERCHANT=M-1007` and `CONTROLLED_PROBE_RETRY_STORM=true` before step 1 and start a fresh incident. Use the default controlled objective of 0.999 for this drill by leaving `MERCHANT_SLO_POLICIES` empty. After the ledger fix, one failed payment among 1,000 meets the service objective. That same failure among 100 M-1007 payments breaches the merchant objective. The verifier reopens the incident with the post-change counts and applied revision, blocks the ineffective action, and queues Luna again. A distinct supported plan needs a fresh H2 approval and a healthy hold across both scopes.
 
 ### Changing the SLO
 

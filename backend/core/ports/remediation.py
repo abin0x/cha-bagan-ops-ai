@@ -34,6 +34,9 @@ class RecoveryTarget(Protocol):
     def check_ci(self, incident_id: str, approved_pr: Mapping[str, Any]) -> dict:
         ...
 
+    def rehearse(self, incident_id: str, pr: Mapping[str, Any], *, merchants=(), retry_storm=False) -> dict:
+        ...
+
     def lookup_merge(self, incident_id: str, approved_pr: Mapping[str, Any]) -> dict | None:
         ...
 

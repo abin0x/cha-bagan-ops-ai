@@ -12,22 +12,28 @@ from django.db import IntegrityError, transaction
 
 
 class Command(BaseCommand):
-    help = "Create a named on-call SRE, platform engineer, or scoped service owner."
+    help = "Create a named SRE, platform engineer, service owner or merchant reader."
 
     def add_arguments(self, parser):
         parser.add_argument("username")
-        parser.add_argument("--role", choices=("sre", "platform", "owner"), required=True)
-        parser.add_argument("--service", help="Service name for the owner role, e.g. payments-api.")
+        parser.add_argument("--role", choices=("sre", "platform", "owner", "merchant"), required=True)
+        parser.add_argument("--service", help="Service name for an owner or merchant reader, e.g. payments-api.")
+        parser.add_argument("--merchant", help="Exact merchant ID for the merchant reader, e.g. M-1007.")
 
-    def handle(self, *args, username, role, service, **options):
-        if role == "owner":
+    def handle(self, *args, username, role, service, merchant, **options):
+        if role in ("owner", "merchant"):
             if not service or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", service):
-                raise CommandError("An owner requires --service with a valid DNS label, e.g. payments-api.")
-            group_name = f"owner:{service}"
-        elif role in ("sre", "platform") and service is None:
-            group_name = role
+                raise CommandError("Supply --service with a valid DNS label, e.g. payments-api.")
+        elif service is not None:
+            raise CommandError("Use --service only with --role owner or merchant.")
+        if role == "merchant":
+            if not merchant or not re.fullmatch(r"[\w.-]{1,64}", merchant, re.ASCII):
+                raise CommandError("Supply --merchant with an exact merchant identifier, e.g. M-1007.")
+            group_name = f"merchant:{service}:{merchant}"
+        elif merchant is not None:
+            raise CommandError("Use --merchant only with --role merchant.")
         else:
-            raise CommandError("Use --service only with --role owner.")
+            group_name = f"owner:{service}" if role == "owner" else role
 
         users = get_user_model().objects
         user = users.model(username=username)

@@ -3,6 +3,7 @@
 {% block head %}{% if pending %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
 {% block content %}
   <h1>{{ incident.scope }} incident</h1>
+  {% if incident.investigation_mode == 'scripted' %}<p><strong>Scripted Case A demonstration</strong> · Local responses exercise the worker and its validators. Provider charges do not apply.</p>{% endif %}
   {% if incident.operator.can_takeover %}<p><a href="{% url 'operator-takeover' incident.id %}">Incident takeover</a></p>{% endif %}
   <p class="muted">{{ incident.dataset_id }} · <code>{{ incident.id }}</code>{% if incident.investigation_mode == 'rules' %} · Rules-based fixture replay{% elif incident.investigation_mode == 'fault_replay' %} · Model fault simulation{% endif %}</p>
   <section class="panel" aria-label="Incident impact">
@@ -29,6 +30,52 @@
     {% endif %}
   </section>
 
+  {% if incident.routing_policy %}
+    <section class="panel" aria-label="Agent decisions">
+      <h2>Agent decisions</h2>
+      {% if incident.admission %}
+        <p>Finding revision {{ incident.admission.finding_revision }} entered planning through <strong>{{ incident.admission.stage }}</strong>. Validator <code>{{ incident.admission.validator }}</code>.</p>
+      {% endif %}
+      {% for event in incident.history %}
+        {% if event.type == 'measurement_completed' %}
+          <p><strong>Targeted measurement</strong> · {{ event.payload.query }} · {{ event.payload.status }}
+          {% for id in event.payload.evidence_ids %}<code>{{ id }}</code> {% endfor %}</p>
+        {% elif event.type == 'investigation_escalated' %}
+          <p><strong>Sol fallback</strong> · {{ event.payload.reason }}</p>
+        {% endif %}
+      {% endfor %}
+      {% if incident.scorecard.attempts %}
+        <div class="scroll"><table>
+          <thead><tr><th>Stage</th><th>Model</th><th>Verdict</th><th>Reported tokens</th><th>Duration</th></tr></thead>
+          <tbody>{% for attempt in incident.scorecard.attempts %}
+            <tr><td>{{ attempt.stage }}{% if attempt.delivered_lesson_ids %}<br><small>Guidance sent · {{ attempt.delivered_lesson_ids|join:", " }}</small>{% endif %}</td><td>{{ attempt.model|default:"Unreported" }}</td><td>{% if attempt.verdict == 'valid' and attempt.result_status %}{{ attempt.result_status }}{% else %}{{ attempt.verdict }}{% endif %}</td>
+            <td>{% if attempt.adapter == 'scripted' %}Scripted{% elif attempt.usage_status == 'unknown' %}Unknown{% else %}{{ attempt.known_tokens }}{% if attempt.usage_status == 'partial' %} (partial){% endif %}{% endif %}</td>
+            <td>{% if attempt.elapsed_ms != None %}{{ attempt.elapsed_ms }} ms{% else %}—{% endif %}</td></tr>
+          {% endfor %}</tbody>
+        </table></div>
+        {% if incident.investigation_mode != 'scripted' %}<p>Metering coverage {{ incident.scorecard.measured_attempts }}/{{ incident.scorecard.model_attempts }} attempts.
+          {% if incident.scorecard.tokens_per_verified_recovery != None %}Tokens per verified recovery <strong>{{ incident.scorecard.tokens_per_verified_recovery|floatformat:"-1" }}</strong>.
+          {% elif incident.scorecard.verified %}Token lower bound for this verified recovery <strong>{{ incident.scorecard.known_tokens }}</strong>.
+          {% else %}Verified recoveries <strong>0</strong>.{% endif %}
+        </p>{% endif %}
+      {% endif %}
+      {% if incident.lesson_lookups %}
+        <details><summary>Lesson retrieval history</summary>
+          {% for lookup in incident.lesson_lookups %}
+            <p><strong>{{ lookup.details.task }}</strong>, attempt {{ lookup.attempt }} · {{ lookup.details.mode }} · {{ lookup.details.reason }}{% if not lookup.details.dispatch %} · shadow evaluation{% endif %}</p>
+            {% for lesson in lookup.details.lessons %}<p>{{ lesson.suggested_check }} <code>{{ lesson.lesson_version_id }}</code></p>{% endfor %}
+          {% endfor %}
+        </details>
+      {% endif %}
+    </section>
+  {% endif %}
+  {% if incident.merchant_impact %}
+    <section class="panel"><h2>Merchant payment outcomes</h2>
+      <table><thead><tr><th>Merchant</th><th>Failed</th><th>Eligible</th><th>Coverage</th></tr></thead>
+      <tbody>{% for measure in incident.merchant_impact %}<tr><td>{{ measure.merchant }}{% if measure.policy_status %}<br><small>{{ measure.policy_status }}</small>{% endif %}</td><td>{{ measure.failed }}</td><td>{{ measure.eligible }}</td><td>{% widthratio measure.coverage 1 100 %}%</td></tr>{% endfor %}</tbody></table>
+      {% for linked in incident.merchant_investigations %}<p><a href="{% url 'operator-incident' incident_id=linked.incident_id %}">Open {{ linked.merchant }} investigation</a></p>{% endfor %}
+    </section>
+  {% endif %}
   {% if incident.investigation_mode == 'fault_replay' %}
     <section class="panel">
       <h2>Model fault trajectory</h2>
@@ -217,7 +264,7 @@
     <div class="scroll"><table>
       <thead><tr><th>Agent</th><th>Input revision</th><th>Priority</th><th>Status</th><th>Attempts</th></tr></thead>
       <tbody>{% for job in incident.jobs %}<tr>
-        <td>{% if job.task == 'planner' %}Recovery Planner{% elif job.task == 'fault_replay' %}Model fault replay{% else %}Investigator{% endif %}</td><td>{{ job.input_revision }}</td>
+        <td>{% if job.task == 'planner' %}Recovery Planner{% elif job.task == 'investigator_sol' %}Sol Investigator{% elif job.task == 'fault_replay' %}Model fault replay{% else %}Investigator{% endif %}</td><td>{{ job.input_revision }}</td>
         <td>{{ job.priority }}</td><td>{{ job.status }}{% if job.error_code %} · <code>{{ job.error_code }}</code>{% endif %}</td><td>{{ job.attempts }}</td>
       </tr>{% endfor %}</tbody>
     </table></div>

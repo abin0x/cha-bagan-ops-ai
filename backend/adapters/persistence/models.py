@@ -114,3 +114,70 @@ class HandoffReceipt(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["actor", "route", "key"], name="handoff_receipt_unique")
         ]
+
+
+class Lesson(models.Model):
+    """Stable scope and serialization point for publishing new versions."""
+    key = models.SlugField(max_length=100, primary_key=True)
+    scope = models.CharField(max_length=200, db_index=True)
+
+    class Meta:
+        permissions = [("promote_lesson", "Can approve or withdraw lessons in authorized service scopes")]
+
+
+class LessonVersion(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    lesson = models.ForeignKey(Lesson, on_delete=models.PROTECT)
+    version = models.PositiveIntegerField()
+    state = models.CharField(max_length=16, default="candidate", db_index=True)
+    kind = models.CharField(max_length=16)
+    protocol = models.CharField(max_length=40)
+    policy = models.CharField(max_length=128)
+    source_incident = models.CharField(max_length=200)
+    source_family = models.CharField(max_length=200)
+    document = models.JSONField()
+    text = models.TextField()
+    digest = models.CharField(max_length=64)
+    approved_at = models.DateTimeField(null=True)
+    expires_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["lesson", "version"], name="lesson_version_identity"),
+            models.UniqueConstraint(fields=["lesson"], condition=models.Q(state="approved"), name="lesson_one_approved"),
+        ]
+
+
+class LessonTransition(models.Model):
+    version = models.ForeignKey(LessonVersion, on_delete=models.PROTECT)
+    state = models.CharField(max_length=16)
+    actor = models.CharField(max_length=200)
+    reason = models.CharField(max_length=320)
+    at = models.DateTimeField(auto_now_add=True)
+
+
+class LessonEmbeddingJob(models.Model):
+    version = models.ForeignKey(LessonVersion, on_delete=models.PROTECT)
+    profile = models.CharField(max_length=200)
+    digest = models.CharField(max_length=64)
+    status = models.CharField(max_length=16, default="queued")
+    attempts = models.PositiveIntegerField(default=0)
+    ready_at = models.DateTimeField(default=timezone.now, db_index=True)
+    lease_token = models.UUIDField(null=True)
+    error = models.CharField(max_length=160, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["version", "profile"], name="lesson_embedding_identity")]
+
+
+class LessonLookup(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    job = models.ForeignKey(ReasoningJob, on_delete=models.PROTECT)
+    attempt = models.PositiveIntegerField()
+    snapshot_digest = models.CharField(max_length=64)
+    cutoff = models.DateTimeField()
+    details = models.JSONField()
+    at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["job", "attempt"], name="lesson_lookup_once")]

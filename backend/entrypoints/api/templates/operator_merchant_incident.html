@@ -1,0 +1,28 @@
+{% extends "operator_base.html" %}
+{% block title %}{{ incident.investigation_scope.merchant }} payment investigation{% endblock %}
+{% block content %}
+  <h1>{{ incident.investigation_scope.merchant }} payment investigation</h1>
+  <p>{{ incident.scope }} · {{ incident.state }} · Read-only</p>
+  {% with measure=incident.merchant_impact.0 %}
+  <section class="panel">
+    <h2>Merchant payment outcomes</h2>
+    <p><time>{{ measure.window_start }}</time> to <time>{{ measure.window_end }}</time></p>
+    <dl class="metrics">
+      <div><dt>Failed payments</dt><dd>{{ measure.failed }}</dd></div>
+      <div><dt>Eligible payments</dt><dd>{{ measure.eligible }}</dd></div>
+      <div><dt>Coverage</dt><dd>{% widthratio measure.coverage 1 100 %}%</dd></div>
+      <div><dt>Success objective</dt><dd>{{ measure.policy.objective }}</dd></div>
+      <div><dt>Policy result</dt><dd>{{ measure.policy_status }}</dd></div>
+    </dl>
+  </section>
+  {% endwith %}
+  <section class="panel">
+    <h2>Observed payment counters</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Evidence ID</th><th>Series</th><th>Outcome</th><th>Last sample</th><th>Cumulative count</th></tr></thead>
+      <tbody>{% for row in incident.evidence %}<tr>
+        <td>{{ row.id }}</td><td>{{ row.name }}</td><td>{{ row.outcome }}</td><td>{{ row.at }}</td><td>{{ row.value }}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+{% endblock %}

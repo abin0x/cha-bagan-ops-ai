@@ -36,6 +36,13 @@
         <dt>Observed applied revision</dt><dd><code>{{ recovery.applied.revision }}</code> at <time>{{ recovery.applied.observed_at }}</time></dd>
         <dt>Cause removed</dt><dd>{{ recovery.applied.cause_removed|yesno:"Yes,No,Unknown" }}</dd>
       {% endif %}
+      {% if recovery.failed_recovery %}
+        <dt>Unsuccessful recovery</dt><dd>The customer objective still failed for {{ recovery.failed_recovery.failed_scopes|join:", " }}.
+          Investigation reopened on this incident. The previous action is blocked.</dd>
+      {% endif %}
+      {% if recovery.prior_failures %}
+        <dt>Earlier attempts</dt><dd>{% for failure in recovery.prior_failures %}<code>{{ failure.effect_id }}</code>{% if not forloop.last %}, {% endif %}{% endfor %}</dd>
+      {% endif %}
     </dl>
   </section>
 
@@ -51,6 +58,17 @@
         <dt>Diff digest</dt><dd><code>{{ recovery.pr.diff_digest }}</code></dd>
       </dl>
       <pre class="code diff" tabindex="0" aria-label="Actual pull request diff">{{ recovery.pr.diff }}</pre>
+      {% if recovery.rehearsal %}
+        <h3>Pre-approval rehearsal</h3>
+        <p>The same synthetic payments ran against both Git trees. Predicted outcome: <strong>{{ recovery.rehearsal.verdict }}</strong>.</p>
+        <div class="scroll"><table>
+          <caption>Simulated failures / eligible payments before and after the proposed change</caption>
+          <thead><tr><th>Scope</th><th>Base</th><th>Proposed head</th><th>Comparison</th></tr></thead>
+          <tbody>{% for row in recovery.rehearsal.scopes %}<tr><td>{{ row.scope }}</td>
+            <td>{{ row.before_failed }} / {{ row.before_eligible }}</td><td>{{ row.after_failed }} / {{ row.after_eligible }}</td>
+            <td>{{ row.verdict }}</td></tr>{% endfor %}</tbody>
+        </table></div>
+      {% endif %}
       {% if recovery.grant %}
         <p>H2 approval by {{ recovery.grant.actor }} at <time>{{ recovery.grant.issued_at }}</time>. Grant status {{ recovery.grant.status }}. Expires at <time>{{ recovery.grant.expires_at }}</time>.</p>
         {% if recovery.grant.status == 'invalidated' %}
@@ -84,6 +102,16 @@
     <section class="panel">
       <h2>H3 · Customer recovery</h2>
       <p>Verification status <strong>{{ recovery.verification.status }}</strong>. {{ recovery.verification.consecutive_healthy }} consecutive healthy windows observed. {{ recovery.verification.required }} required.</p>
+      {% if recovery.verification.scopes %}
+        <div class="scroll"><table>
+          <caption>Latest covered service and merchant observations from the controlled synthetic workload</caption>
+          <thead><tr><th>Kind</th><th>Scope</th><th>SLO objective</th><th>Eligible</th><th>Failed</th><th>Verdict</th></tr></thead>
+          <tbody>{% for scope in recovery.verification.scopes %}<tr>
+            <td>{{ scope.kind }}</td><td>{{ scope.name }}</td><td>{{ scope.objective }}</td><td>{{ scope.eligible|default_if_none:"Unknown" }}</td>
+            <td>{{ scope.failed|default_if_none:"Unknown" }}</td><td>{{ scope.status }}</td>
+          </tr>{% endfor %}</tbody>
+        </table></div>
+      {% endif %}
       {% with samples=recovery.verification.proof|default:recovery.verification.samples %}
       {% if samples %}
         <div class="scroll"><table>

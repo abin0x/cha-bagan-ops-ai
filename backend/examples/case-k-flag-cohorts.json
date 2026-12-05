@@ -1,0 +1,17 @@
+{
+  "source": "controlled-supplement",
+  "description": "Team-created matched traffic for testing a flag-only hypothesis on two config versions.",
+  "dataset_id": "advanced/scenario-K",
+  "scope": "payments-api",
+  "flag_object": "ledger.strict-idempotency",
+  "config_object": "ledger-limits",
+  "window_start": "2026-12-03T02:00:00+06:00",
+  "window_end": "2026-12-03T02:04:00+06:00",
+  "available_at": "2026-12-03T02:05:00+06:00",
+  "cells": [
+    {"flag": "off", "config": "old", "eligible": 25, "failed": 0, "rejection": "none"},
+    {"flag": "on", "config": "old", "eligible": 25, "failed": 5, "rejection": "duplicate-key"},
+    {"flag": "off", "config": "new", "eligible": 25, "failed": 0, "rejection": "none"},
+    {"flag": "on", "config": "new", "eligible": 25, "failed": 5, "rejection": "duplicate-key"}
+  ]
+}

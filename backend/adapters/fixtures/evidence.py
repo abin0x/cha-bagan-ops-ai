@@ -5,11 +5,14 @@ import json
 import re
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta
+from decimal import Decimal
 from hashlib import sha256
+from django.conf import settings
 
 from adapters import presenters
 from adapters.fixtures.part1 import parse_time
 from config.container import container
+from core.attribution.evidence import dataset_at, gather
 from core.decision.time_base import establish_time_base
 from core.domain.telemetry import TimeWindow
 from core.slo.engine import evaluate
@@ -63,12 +66,12 @@ def _append_records(packet, records, kind, project, required=()):
     packet["evidence"].extend({"id": record.id, "kind": kind, **project(record)} for record in included)
 
 
-def build_packet(dataset_id: str, as_of: datetime | str | None = None) -> dict:
+def build_packet(dataset_id: str, as_of: datetime | str | None = None, *, raw_only=False) -> dict:
     box = container()
     dataset = box.metrics.describe(dataset_id)
     cutoff = _cutoff(dataset, as_of)
     if dataset_id not in box.compact_fixtures.datasets():
-        return _advanced_packet(box, dataset, cutoff)
+        return _advanced_packet(box, dataset, cutoff, raw_only=raw_only)
 
     source = box.compact_fixtures
     establish_time_base(box.decision_clock(cutoff).now(), dataset, box.ports.max_clock_skew)
@@ -86,10 +89,20 @@ def build_packet(dataset_id: str, as_of: datetime | str | None = None) -> dict:
     }
     packet = {
         "dataset_id": dataset_id, "cutoff": cutoff.isoformat(), "scope": policy.service, "impact": impact,
+        "learning_policy": sha256(json.dumps(asdict(policy), sort_keys=True, default=str).encode()).hexdigest(),
         "directory": [{"service": item.id, "owner": item.owner} for item in source.services(dataset_id)],
         "evidence": [{"id": IMPACT_ID, "kind": "impact", "source": "request_observations", **impact}],
         "gaps": [],
     }
+    if dataset_id == "corrected/scenario-A":
+        configured = settings.CONTROLLED_VERIFICATION_MERCHANT
+        if configured and not re.fullmatch(r"[\w.-]{1,64}", configured, re.ASCII):
+            raise ValueError("CONTROLLED_VERIFICATION_MERCHANT must be a bounded merchant identifier.")
+        packet["verification_target"] = {"scope": policy.service, "merchants": [configured] if configured else [],
+                                         "source": "configured controlled workload"}
+        if configured and (merchant_policy := _merchant_policy(policy.service, configured)) is not None:
+            packet["verification_target"]["policies"] = {configured: merchant_policy}
+        packet["probe_retry_storm"] = settings.CONTROLLED_PROBE_RETRY_STORM
     changes = source.changes(dataset_id, TimeWindow(cutoff - LOOKBACK, cutoff))
     if available < IMPACT_WINDOW:
         packet["gaps"].append("The five-minute impact window is only partially covered.")
@@ -140,6 +153,60 @@ def _series_impact(bundle, recent):
     }
 
 
+def _merchant_policy(service, merchant):
+    policies = settings.MERCHANT_SLO_POLICIES
+    if not isinstance(policies, dict) or not isinstance(policies.get(service, {}), dict):
+        raise ValueError("Merchant SLO policies must map services to merchant policy objects.")
+    policy = policies.get(service, {}).get(merchant)
+    if policy is not None and (
+            not isinstance(policy, dict) or type(policy.get("min_eligible")) is not int or policy["min_eligible"] < 1
+            or type(policy.get("objective")) not in (float, int) or not 0 < policy["objective"] <= 1
+            or type(policy.get("min_coverage")) not in (float, int) or not 0 < policy["min_coverage"] <= 1):
+        raise ValueError("Merchant SLO policy requires an objective, minimum eligible count and minimum coverage.")
+    return policy
+
+
+def _merchant_impacts(series, recent, service):
+    """Measure matched outcomes for observed merchant IDs, independently from fleet counts."""
+    streams = {}
+    minute = timedelta(minutes=1)
+    for record in series:
+        merchant, outcome = record.labels.get("merchant"), record.labels.get("outcome")
+        if (record.name != "payments_requests_total" or record.kind != "counter"
+                or record.labels.get("service", "payments-api") != service
+                or not isinstance(merchant, str) or not TECHNICAL_VALUE.fullmatch(merchant)
+                or outcome not in {"success", "error"}):
+            continue
+        deltas = {}
+        for (start, previous), (end, current) in zip(record.points, record.points[1:]):
+            if (recent.start <= start < end <= recent.end and end - start == minute
+                    and previous is not None and current is not None):
+                deltas[end] = current if current < previous else current - previous
+        streams.setdefault(merchant, {"success": [], "error": []})[outcome].append((record.id, deltas))
+
+    impacts = []
+    for merchant, sources in sorted(streams.items()):
+        counters = sources["success"] + sources["error"]
+        common = (set.intersection(*(set(deltas) for _, deltas in counters))
+                  if sources["success"] and sources["error"] else set())
+        valid = sum(sum(deltas[at] for at in common) for _, deltas in counters)
+        failures = sum(sum(deltas[at] for at in common) for _, deltas in sources["error"])
+        coverage = len(common) * minute / IMPACT_WINDOW
+        policy = _merchant_policy(service, merchant)
+        status = "policy-not-configured"
+        if policy is not None:
+            if coverage < policy["min_coverage"] or valid < policy["min_eligible"]:
+                status = "insufficient-evidence"
+            else:
+                bad = Decimal(str(failures)) > Decimal(str(valid)) * (1 - Decimal(str(policy["objective"])))
+                status = "breached" if bad else "within-objective"
+        impacts.append({"merchant": merchant, "eligible": valid, "failed": failures,
+                        "coverage": coverage, "policy": policy, "policy_status": status,
+                        "window_start": recent.start.isoformat(), "window_end": recent.end.isoformat(),
+                        "source_ids": [record_id for record_id, _ in counters]})
+    return impacts
+
+
 def _required_records(attribution):
     ids = {ref.id for ref in attribution.evidence}
     ids.update(ref.id for mechanism in attribution.mechanisms for ref in mechanism.evidence)
@@ -181,37 +248,54 @@ def _rules_finding(result, impact, directory):
     }
 
 
-def _advanced_packet(box, dataset, cutoff):
+def _advanced_packet(box, dataset, cutoff, *, raw_only=False):
     policy = box.slo_policy()
     policy = replace(policy, timeline_span=max(policy.timeline_span, IMPACT_WINDOW * 2))
-    bundle, result = box.diagnosis_snapshot(dataset.dataset_id, policy=policy, as_of=cutoff)
+    if raw_only:
+        establish_time_base(box.decision_clock(cutoff, dataset.dataset_id).now(), dataset_at(dataset, cutoff),
+                            box.ports.max_clock_skew)
+        bundle = gather(box.metrics, box.logs, box.traces, box.changes, box.decision_policy(dataset.dataset_id, policy),
+                        dataset.dataset_id, box.mechanisms().settings, as_of=cutoff)
+        result = None
+    else:
+        bundle, result = box.diagnosis_snapshot(dataset.dataset_id, policy=policy, as_of=cutoff)
     recent = TimeWindow(max(dataset.window.start, cutoff - IMPACT_WINDOW), cutoff)
     impact = _series_impact(bundle, recent)
     directory = [{"service": item.id, "owner": item.owner} for item in box.metrics.services(dataset.dataset_id)]
     packet = {
-        "mode": "rules", "dataset_id": dataset.dataset_id, "cutoff": cutoff.isoformat(),
-        "scope": result.report.service, "impact": impact, "directory": directory,
+        "mode": "hosted" if raw_only else "rules", "dataset_id": dataset.dataset_id, "cutoff": cutoff.isoformat(),
+        "scope": bundle.report.service, "impact": impact, "directory": directory,
         "evidence": [{"id": IMPACT_ID, "kind": "impact", "source": "counter_series", **impact}],
-        "gaps": list(result.attribution.gaps),
-        "diagnosis": presenters.diagnosis(result, proposal=None),
-        "rules_finding": _rules_finding(result, impact, directory),
+        "gaps": [] if raw_only else list(result.attribution.gaps),
     }
+    if not raw_only:
+        packet["diagnosis"] = presenters.diagnosis(result, proposal=None)
+        packet["rules_finding"] = _rules_finding(result, impact, directory)
     if dataset.dataset_id.startswith(("advanced/", "variants/")):
         packet["learning_policy"] = sha256(json.dumps(asdict(policy), sort_keys=True, default=str).encode()).hexdigest()
+        protocol = bundle.environment.get("protocol")
+        if isinstance(protocol, str) and TECHNICAL_VALUE.fullmatch(protocol):
+            packet["protocol"] = protocol
     if impact["coverage"] < 1:
         packet["gaps"].append("Adjacent counter samples cover only part of the five-minute impact window.")
     if not directory:
         packet["gaps"].append("The fixture supplies no service directory or owner for this scope.")
-    required = _required_records(result.attribution)
+    required = ({item.id for item in bundle.changes} if raw_only else _required_records(result.attribution))
+    cohorts = _merchant_impacts(bundle.series, recent, packet["scope"])
+    if cohorts:
+        packet["merchant_impact"] = cohorts
+        required.update(record_id for cohort in cohorts for record_id in cohort["source_ids"])
 
     def metric(record):
         at, value = record.points[-1]
         signal = activity(record, bundle.signal_start, cutoff)
+        recent_signal = activity(record, recent.start, cutoff)
         return {
-            "name": record.name, "labels": _fields(record.labels, (*SIGNAL_FIELDS, "route", "le", "pod")),
+            "name": record.name, "labels": _fields(record.labels, (*SIGNAL_FIELDS, "route", "le", "pod", "merchant", "outcome")),
             "at": at.isoformat(), "value": value, "basis": record.kind,
             "window_start": bundle.signal_start.isoformat(), "window_end": cutoff.isoformat(),
             "window_activity": signal.total if signal.has_history else None,
+            "impact_window_activity": recent_signal.total if recent_signal.has_history else None,
             "missing_samples": signal.no_data_steps,
         }
 

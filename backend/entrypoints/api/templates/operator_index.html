@@ -21,6 +21,13 @@
             <option value="agentic/scenario-R">Case R · Model output guardrails</option>
           </select>
         </label>
+        <label for="reasoning-mode">Investigation mode
+          <select id="reasoning-mode" name="reasoning_mode">
+            <option value="">Dataset default</option>
+            <option value="hosted">Model-backed investigation</option>
+            <option value="scripted">Scripted Case A · Luna fallback and Sol planning</option>
+          </select>
+        </label>
         <label for="as-of">Evidence cutoff (optional)
           <input id="as-of" name="as_of" type="text" size="30" aria-describedby="as-of-hint">
         </label>
@@ -36,13 +43,13 @@
       <div class="scroll"><table>
         <thead><tr><th>Incident</th><th>Service</th><th>Evidence cutoff</th><th>Failed / eligible</th><th>Task priority</th><th>State</th></tr></thead>
         <tbody>{% for item in items %}<tr>
-          <td><a href="{% url 'operator-incident' incident_id=item.id %}">{{ item.dataset_id }} · {{ item.id|slice:":8" }}</a></td>
+          <td><a href="{% url 'operator-incident' incident_id=item.id %}">{% if item.investigation_scope %}{{ item.investigation_scope.merchant }}{% else %}{{ item.dataset_id }}{% endif %} · {{ item.id|slice:":8" }}</a></td>
           <td>{{ item.scope }}</td><td><time>{{ item.cutoff }}</time></td><td>{{ item.impact.failed }} / {{ item.impact.eligible }}</td>
-          <td>{{ item.priority }}</td><td>{{ item.state }}</td>
+          <td>{{ item.priority|default:"—" }}</td><td>{{ item.state }}</td>
         </tr>{% endfor %}</tbody>
       </table></div>
     {% else %}
-      <p>No incidents are visible in your service scope yet.</p>
+      <p>No incidents are visible in your scope yet.</p>
     {% endif %}
   </section>
 {% endblock %}

@@ -38,6 +38,30 @@ def test_metrics_read_the_shared_heartbeat_queue_and_failures(client):
     assert "private-" not in body and str(incident.pk) not in body
 
 
+def test_metrics_count_only_hosted_receipts_and_distinct_verified_incidents(client):
+    instant = datetime.now(timezone.utc)
+    def record(stream, version, kind, **payload):
+        EventRecord.objects.create(stream_id=stream, version=version, type=kind, actor="private-actor",
+                                   occurred_at=instant, payload=payload)
+
+    for index, (adapter, status, inputs, outputs) in enumerate([
+        ("openai", "measured", 15, 5), ("openai", "partial", None, 2),
+        ("openai", "unknown", None, None), ("scripted", "measured", 100, 200),
+    ], start=1):
+        record("private-run", index, "model_attempt_receipt", provider={
+            "adapter": adapter, "usage_status": status, "input_tokens": inputs, "output_tokens": outputs})
+    for version in (5, 6):
+        record("private-run", version, "controlled_recovery_measured", verification={"status": "verified", "digest": "ok"})
+    record("private-incomplete", 1, "controlled_recovery_measured", verification={"status": "verified"})
+    body = client.get("/metrics").content.decode()
+    assert "cha_bagan_hosted_attempt_receipts_total 3\n" in body
+    assert "cha_bagan_hosted_fully_metered_attempts_total 1\n" in body
+    assert 'cha_bagan_hosted_reported_tokens_total{direction="input"} 15\n' in body
+    assert 'cha_bagan_hosted_reported_tokens_total{direction="output"} 7\n' in body
+    assert "cha_bagan_independently_verified_incidents_total 1\n" in body
+    assert "private-" not in body
+
+
 def test_metrics_distinguish_controller_lag_from_unobserved_and_matching(client, tmp_path, settings):
     settings.CONTROLLED_RECOVERY_ROOT = tmp_path
     target = LocalGitRecovery(tmp_path)

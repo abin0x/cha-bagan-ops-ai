@@ -25,7 +25,7 @@ def pending(monkeypatch):
     finding = {
         "status": "finding", "summary": "Caller-side failures after an applied limit change.",
         "owner": owner, "alternative": "A separate upstream failure.",
-        "evidence_ids": ["impact:eligible-payments", change["id"], log["id"]],
+        "evidence_ids": ["impact:eligible-payments", change["id"], log["id"], "MET-A3"],
         "change_ids": [change["id"]], "missing_evidence": "",
     }
     monkeypatch.setattr(handoff, "propose", lambda *args, **kwargs: {
@@ -160,6 +160,30 @@ def test_missing_provider_configuration_skips_retries_and_charges_no_tokens():
     assert result["jobs"][0]["error_code"] == "provider_not_configured"
     assert result["usage"]["tokens"] == 0
     assert result["finding"]["status"] == "needs_evidence"
+    assert not any(e["type"] == "model_attempt_receipt" for e in result["history"])
+    assert any(e["type"] == "model_not_dispatched" for e in result["history"])
+
+
+def test_expired_sol_dispatch_hands_off_to_human_without_a_second_call(monkeypatch):
+    row = handoff.start("corrected/scenario-A", actor="on-call", idempotency_key="sol-crash")
+    monkeypatch.setattr(handoff, "propose", lambda *args, **kwargs: {
+        "status": "needs_evidence", "summary": "The competing changes are unresolved.", "owner": "",
+        "alternative": "", "change_ids": [], "evidence_ids": [], "missing_evidence": "Which limit was active?",
+        "provider": {"adapter": "fixture", "tokens_used": 20},
+    })
+    assert handoff.process_one(incident_id=row["id"])
+    started = handoff._claim(row["id"])
+    assert started.task == handoff.FALLBACK_TASK
+    packet, _, error = handoff._reserve(started)
+    assert not error and packet["routing_stage"] == "sol"
+    ReasoningJob.objects.filter(pk=started.pk).update(lease_until=timezone.now() - timedelta(seconds=1))
+    monkeypatch.setattr(handoff, "propose", lambda *args, **kw: pytest.fail("Sol was already dispatched"))
+    assert handoff.process_one(incident_id=row["id"])
+    result = handoff.detail(row["id"])
+    assert result["state"] == "NEEDS_REVIEW"
+    assert result["jobs"][-1]["error_code"] == "sol-attempt-spent"
+    assert len([e for e in result["history"] if e["type"] == "reasoning_started" and
+                e["payload"]["stage"] == "sol"]) == 1
 
 
 def test_case_r_records_guards_and_resumes_read_only_after_lost_lease(client, django_user_model, monkeypatch):

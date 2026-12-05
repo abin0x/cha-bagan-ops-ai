@@ -55,10 +55,10 @@ def provider_wire(monkeypatch):
 
     def exchange(payload, api_key):
         assert api_key == "unit-test-key"
-        assert payload["model"] == "gpt-6.2-sol"
         assert payload["service_tier"] == "fast"
         role = payload["text"]["format"]["name"]
         packet = json.loads(payload["input"])
+        assert payload["model"] == ("gpt-6-luna" if packet.get("routing_stage") == "luna" else "gpt-6.2-sol")
         calls.append((role, packet))
         if role == "investigator" and packet["cutoff"] == CUTOFF:
             answer = {
@@ -72,6 +72,10 @@ def provider_wire(monkeypatch):
                 "alternative": "", "owner": "", "evidence_ids": ["impact:eligible-payments"], "change_ids": [],
                 "missing_evidence": "Is there a covered caller-side overflow metric or trace?",
             }
+            if packet.get("routing_stage") == "luna":
+                answer["evidence_query"] = {"name": "join_logs_to_spans",
+                                            "prediction_a": "Caller overflow shares a failing trace.",
+                                            "prediction_b": "Only the upstream reports an application error."}
         else:
             answer = {
                 "status": "proposal", "action": "propose_revert", "summary": "Restore the two reviewed ledger limits.",
@@ -81,7 +85,7 @@ def provider_wire(monkeypatch):
                 "rollback": "Pause and return to the operator if the payment error rate remains elevated.",
                 "missing_evidence": "",
             }
-        return {"id": "resp_" + role, "status": "completed", "model": "gpt-6.2-sol",
+        return {"id": "resp_" + role, "status": "completed", "model": payload["model"],
                 "service_tier": "fast" if role == "investigator" else "default",
                 "usage": {"input_tokens": 42, "output_tokens": 37},
                 "output": [{"type": "message", "content": [{"type": "output_text", "text": json.dumps(answer)}]}]}
@@ -90,7 +94,7 @@ def provider_wire(monkeypatch):
     return calls
 
 
-def test_corrected_a_through_named_review_to_saved_proposal(provider_wire, monkeypatch, tmp_path):
+def test_legacy_baseline_through_named_review_to_saved_proposal(provider_wire, monkeypatch, tmp_path):
     path = tmp_path / ".env"
     path.write_text("OPENAI_API_KEY=unit-test-key\nOPENAI_MODEL=gpt-6.2-sol\nOPENAI_SERVICE_TIER=fast\n",
                     encoding="utf-8")
@@ -101,14 +105,14 @@ def test_corrected_a_through_named_review_to_saved_proposal(provider_wire, monke
     sre = signed_in("oncall-sre", "sre")
     owner = signed_in("payments-owner", "owner:payments-api")
     other = signed_in("unrelated-owner", "owner:notification-service")
-    initial = start(sre)
+    initial = start(sre, reasoning_mode="baseline")
     url = "/incidents/" + initial["id"]
     review_url = url + "/attribution"
     page = "/operator/" + initial["id"]
     assert initial["priority"] == "P1" and initial["state"] == "INVESTIGATING"
     assert initial["cutoff"] == CUTOFF and not provider_wire
     assert (initial["impact"]["failed"], initial["impact"]["eligible"]) == (4260, 30000)
-    assert command(sre, "/incidents", "start", dataset_id=DATASET).json()["id"] == initial["id"]
+    assert command(sre, "/incidents", "start", dataset_id=DATASET, reasoning_mode="baseline").json()["id"] == initial["id"]
     assert Client().get(url).status_code == 401
     assert other.get(url).status_code == 404 and other.get("/incidents").json()["items"] == []
 
@@ -171,11 +175,118 @@ def test_early_snapshot_abstains_and_cannot_be_confirmed(provider_wire):
     packet = provider_wire[0][1]
     assert packet["impact"]["eligible"] == 6000 and packet["impact"]["coverage"] == pytest.approx(0.2)
     assert all(row["kind"] not in {"metric", "log", "span"} for row in packet["evidence"])
+    pending = sre.get(url).json()
+    assert pending["state"] == "INVESTIGATING" and pending["jobs"][-1]["task"] == "investigator_sol"
+    assert pending["usage"]["fallback_context"]["measurement"]["status"] == "unavailable"
+    call_command("run_worker", once=True)
+    assert provider_wire[-1][1]["routing_stage"] == "sol"
+    assert provider_wire[-1][1]["measurement"]["evidence_ids"] == []
     finding = sre.get(url).json()
     assert finding["state"] == "NEEDS_REVIEW" and finding["finding"]["missing_evidence"]
     assert command(sre, url + "/attribution", "premature", decision="confirm", finding_revision=1,
                    evidence_digest=finding["evidence_digest"]).status_code == 409
-    assert len(sre.get(url).json()["jobs"]) == 1
+    assert [j["task"] for j in sre.get(url).json()["jobs"]] == ["investigator", "investigator_sol"]
+
+
+@pytest.mark.parametrize("corrupt_luna", (False, True))
+def test_validated_diagnosis_directly_admits_one_planner(provider_wire, monkeypatch, corrupt_luna):
+    from adapters.reasoning import openai
+    exchange = openai.request_response
+
+    def reply(payload, api_key):
+        response = exchange(payload, api_key)
+        if corrupt_luna and payload["model"] == "gpt-6-luna":
+            part = response["output"][0]["content"][0]
+            invalid = json.loads(part["text"])
+            # A real replica-readiness metric carries no evidence that either connection limit bound.
+            invalid["evidence_ids"] = ["impact:eligible-payments", "MET-A8", *CHANGES]
+            part["text"] = json.dumps(invalid)
+            response.pop("usage")
+        return response
+
+    monkeypatch.setattr(openai, "request_response", reply)
+    sre = signed_in("route-test", "sre")
+    incident = start(sre)
+    url = "/incidents/" + incident["id"]
+    call_command("run_worker", once=True)
+    if corrupt_luna:
+        held = sre.get(url).json()
+        assert held["jobs"][-1]["task"] == "investigator_sol" and held["proposal"] is None
+        call_command("run_worker", once=True)
+        assert provider_wire[-1][1]["prior_attempt"]["reason"] == "unsupported_field_mechanism"
+    admitted = sre.get(url).json()
+    assert admitted["state"] == "PLANNING" and admitted["review"] is None
+    assert admitted["admission"]["stage"] == ("sol" if corrupt_luna else "luna")
+    assert sum(row["task"] == "planner" for row in admitted["jobs"]) == 1
+    call_command("run_worker", once=True)
+    final = sre.get(url).json()
+    assert final["state"] == "PROPOSED" and final["proposal"]["admission"] == admitted["admission"]
+    assert provider_wire[-1][1]["admission"]["finding_revision"] == admitted["finding_revision"]
+    attempts = [row["payload"] for row in final["history"] if row["type"] == "model_attempt_receipt"]
+    assert [row["stage"] for row in attempts] == (["luna", "sol", "planner"] if corrupt_luna else ["luna", "planner"])
+    assert attempts[0]["provider"]["usage_status"] == ("unknown" if corrupt_luna else "measured")
+    assert all(row["evidence_digest"] == incident["evidence_digest"] for row in attempts)
+    assert not ControlledRecovery.objects.filter(incident_id=incident["id"]).exists()
+
+
+@pytest.mark.parametrize("use_supplement", [True, False])
+def test_hosted_investigator_selects_one_pinned_measurement(provider_wire, monkeypatch, use_supplement):
+    from adapters.reasoning import openai
+    path = str(settings.BASE_DIR / "examples/case-k-flag-cohorts.json") if use_supplement else ""
+    monkeypatch.setenv("AGENT_COHORT_FILE", path)
+    packets = []
+
+    def exchange(payload, api_key):
+        packet = json.loads(payload["input"])
+        packets.append(packet)
+        assert "diagnosis" not in packet and "rules_finding" not in packet
+        if packet["routing_stage"] == "luna":
+            assert not any(r["id"].startswith("cohort:") for r in packet["evidence"])
+            assert {"ledger.strict-idempotency", "ledger-limits"} <= {r.get("object_name") for r in packet["evidence"]}
+            answer = {"status": "needs_evidence", "owner": "", "summary": "Two competing changes are visible.",
+                      "alternative": "", "evidence_ids": [], "change_ids": [], "missing_evidence": "Which groups fail?",
+                      "evidence_query": {"name": "rejections_by_flag_and_config",
+                                         "prediction_a": "Only flag-on outcomes reject across config versions.",
+                                         "prediction_b": "Only the new config rejects across flag states."}}
+        elif use_supplement:
+            ids = packet["measurement"]["evidence_ids"]
+            assert len(ids) == 4 and packet["measurement"]["status"] == "observed"
+            flag = next(r for r in packet["evidence"] if r.get("object_name") == "ledger.strict-idempotency")
+            answer = {"status": "finding", "owner": "", "summary": "Only flag-on requests reject across both configs.",
+                      "alternative": "Both config versions accept requests with the flag off.", "missing_evidence": "",
+                      "evidence_ids": ["impact:eligible-payments", flag["id"], *ids], "change_ids": [flag["id"]]}
+        else:
+            assert packet["measurement"]["status"] == "unavailable" and not packet["measurement"]["evidence_ids"]
+            answer = {"status": "needs_evidence", "owner": "", "summary": "Both changes remain plausible.",
+                      "alternative": "", "missing_evidence": "Collect matched flag and config cohorts.",
+                      "evidence_ids": ["impact:eligible-payments"], "change_ids": []}
+        return {"id": "case-k-" + packet["routing_stage"], "model": payload["model"], "status": "completed",
+                "usage": {"input_tokens": 10, "output_tokens": 5, "input_tokens_details": {"cached_tokens": 4}},
+                "output": [{"type": "message", "role": "assistant", "content": [
+                    {"type": "output_text", "text": json.dumps(answer)}]}]}
+
+    monkeypatch.setattr(openai, "request_response", exchange)
+    sre = signed_in("measurement-sre", "sre")
+    start_result = command(sre, "/incidents", "test-measurement", dataset_id="advanced/scenario-K",
+                           reasoning_mode="hosted", as_of=CUTOFF)
+    assert start_result.status_code == 202
+    original = start_result.json()
+    url = "/incidents/" + original["id"]
+    call_command("run_worker", once=True)
+    call_command("run_worker", once=True)
+    latest = sre.get(url).json()
+    assert [p["routing_stage"] for p in packets] == ["luna", "sol"]
+    assert [row["type"] for row in latest["history"]].count("measurement_completed") == 1
+    if not use_supplement:
+        assert latest["state"] == "NEEDS_REVIEW" and latest["admission"] is None
+        assert latest["evidence_digest"] == original["evidence_digest"] and latest["proposal"] is None
+        return
+    assert latest["state"] == "PLANNING" and latest["admission"]["stage"] == "sol", latest["jobs"]
+    assert latest["evidence_digest"] != original["evidence_digest"]
+    parent = next(row["payload"] for row in latest["history"] if row["type"] == "evidence_snapshot_superseded")
+    assert parent["previous_evidence_digest"] == original["evidence_digest"]
+    assert not any(r["id"].startswith("cohort:") for r in parent["packet"]["evidence"])
+    assert latest["finding"]["provider"]["cached_input_tokens"] == 4
 
 
 @pytest.mark.parametrize(("case", "attribution_status", "state", "cause_kind"), [
@@ -409,20 +520,23 @@ def test_live_openai_corrected_a():
     url = "/incidents/" + initial["id"]
     call_command("run_worker", once=True)
     finding = sre.get(url).json()
-    assert finding["state"] == "AWAITING_REVIEW", finding["jobs"]
+    if finding["state"] == "INVESTIGATING":
+        call_command("run_worker", once=True)
+        finding = sre.get(url).json()
+    assert finding["state"] == "PLANNING" and finding["review"] is None, finding["jobs"]
+    assert finding["admission"]["stage"] in ("luna", "sol")
     assert set(CHANGES) == set(finding["finding"]["change_ids"])
     finding_response = assert_live_response(finding["finding"])
-    assert command(sre, url + "/attribution", "live-review", decision="confirm",
-                   finding_revision=finding["finding_revision"], evidence_digest=finding["evidence_digest"]).status_code == 202
     call_command("run_worker", once=True)
     result = sre.get(url).json()
     assert result["state"] == "PROPOSED", result["jobs"]
     assert {p["change_id"] for p in result["proposal"]["patch"]} == set(CHANGES)
     assert assert_live_response(result["proposal"]) != finding_response
-    assert result["proposal"]["review"]["actor"] == "live-test-oncall"
+    assert result["proposal"]["admission"] == finding["admission"]
 
     early = command(sre, "/incidents", "live-early", dataset_id=DATASET, as_of="2026-12-03T02:01:00+06:00")
     assert early.status_code == 202
+    call_command("run_worker", once=True)
     call_command("run_worker", once=True)
     withheld = sre.get("/incidents/" + early.json()["id"]).json()
     assert withheld["state"] == "NEEDS_REVIEW", withheld["jobs"]

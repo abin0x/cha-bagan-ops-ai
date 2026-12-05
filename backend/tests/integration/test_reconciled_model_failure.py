@@ -113,11 +113,12 @@ def test_provider_rate_limit_then_server_error_retries_and_publishes_one_finding
 
     call_command("run_worker", once=True)
     saved = sre.get(path).json()
-    assert (saved["state"], saved["finding_revision"]) == ("AWAITING_REVIEW", 1)
+    assert (saved["state"], saved["finding_revision"]) == ("PLANNING", 1)
     assert saved["finding"]["provider"]["request_id"] == "wire-3"
     assert saved["finding"]["provider"]["response_id"] == "resp_after_retry"
     assert saved["evidence_digest"] == initial["evidence_digest"] and len(calls) == 3
-    assert len(saved["jobs"]) == 1 and saved["jobs"][0]["status"] == "finished"
+    assert [(job["task"], job["status"]) for job in saved["jobs"]] == [
+        ("investigator", "finished"), ("planner", "queued")]
     assert not replies and not ControlledRecovery.objects.exists()
 
 

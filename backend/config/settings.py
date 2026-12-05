@@ -1,5 +1,6 @@
 """Django settings. Django is an adapter host here: the domain core never imports it."""
 import os
+import json
 import socket
 from pathlib import Path
 
@@ -80,6 +81,9 @@ MECHANISMS_CONFIG = Path(os.environ.get("MECHANISMS_CONFIG", BASE_DIR / "config"
 SLO_CONFIG = Path(os.environ.get("SLO_CONFIG", BASE_DIR / "config" / "slo.yaml"))
 _controlled_root = os.environ.get("CONTROLLED_RECOVERY_ROOT", "").strip()
 CONTROLLED_RECOVERY_ROOT = Path(_controlled_root).resolve() if _controlled_root else None
+CONTROLLED_VERIFICATION_MERCHANT = os.environ.get("CONTROLLED_VERIFICATION_MERCHANT", "").strip()
+CONTROLLED_PROBE_RETRY_STORM = os.environ.get("CONTROLLED_PROBE_RETRY_STORM", "").lower() == "true"
+MERCHANT_SLO_POLICIES = json.loads(os.environ.get("MERCHANT_SLO_POLICIES") or "{}")
 
 TEMPLATES = [
     {
@@ -91,6 +95,16 @@ TEMPLATES = [
 
 WORKER_HEARTBEAT_SECONDS = 2
 WORKER_STALE_AFTER_SECONDS = 10
+
+# Compose enables the extension. Native PostgreSQL hosts can use the same
+# schema and scoped lexical retrieval with LESSON_VECTOR_ENABLED=0.
+LESSON_VECTOR_ENABLED = os.environ.get("LESSON_VECTOR_ENABLED", "0") == "1"
+LESSON_RETRIEVAL_MODE = os.environ.get("LESSON_RETRIEVAL_MODE", "off")
+LESSON_ENCODER_DIR = Path(os.environ.get("LESSON_ENCODER_DIR", BASE_DIR / "var" / "lesson-encoder"))
+LESSON_VECTOR_MIN_SIMILARITY = os.environ.get("LESSON_VECTOR_MIN_SIMILARITY", "")
+LESSON_CALIBRATED_BANK_DIGEST = os.environ.get("LESSON_CALIBRATED_BANK_DIGEST", "")
+LESSON_HELD_OUT_FAMILIES = tuple(filter(None, os.environ.get("LESSON_HELD_OUT_FAMILIES", "").split(",")))
+LESSON_EVAL_CAPTURE = os.environ.get("LESSON_EVAL_CAPTURE", "0") == "1"
 
 LOGGING = {
     "version": 1,

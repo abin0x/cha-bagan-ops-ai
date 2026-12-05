@@ -1,5 +1,6 @@
 """Record applied Git revisions and synthetic payment probes outside the recovery worker."""
 
+import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -28,6 +29,12 @@ CREATE TABLE IF NOT EXISTS payment_sample (
     eligible INTEGER NOT NULL,
     failed INTEGER NOT NULL,
     overflow INTEGER NOT NULL,
+    PRIMARY KEY (application_id, window_start)
+);
+CREATE TABLE IF NOT EXISTS probe_detail (
+    application_id INTEGER NOT NULL REFERENCES application(id),
+    window_start TEXT NOT NULL,
+    payload TEXT NOT NULL,
     PRIMARY KEY (application_id, window_start)
 );
 """
@@ -75,24 +82,37 @@ def _limits(manifest: dict) -> tuple[int, int]:
     return max_connections, max_pending
 
 
-def _probe(max_connections: int, max_pending: int) -> tuple[int, int]:
+def _probe(max_connections: int, max_pending: int, merchants, retry_active) -> dict:
     """Send controlled payment bursts through connection and pending-request limits."""
-    eligible = 0
-    overflow = 0
+    totals = {"eligible": 0, "failed": 0, "overflow": 0}
+    cohorts = {name: dict(totals) for name in merchants}
+    retry_attempts = 0
     for _ in range(BURSTS_PER_PROBE):
         active = pending = 0
-        for _ in range(PAYMENTS_PER_BURST):
-            eligible += 1
+        for sequence in range(PAYMENTS_PER_BURST):
+            # The controlled workload explicitly assigns one tenth of arrivals to each configured merchant.
+            merchant = merchants[sequence % 10] if sequence % 10 < len(merchants) else None
+            rejected = False
             if active < max_connections:
                 active += 1
             elif pending < max_pending:
                 pending += 1
             else:
-                overflow += 1
-    return eligible, overflow
+                rejected = True
+            replayed = retry_active and not rejected and (
+                totals["eligible"] == 0 if merchants else sequence == 0)
+            failed = rejected or replayed
+            if replayed:
+                retry_attempts += 2
+            for counts in ([totals, cohorts[merchant]] if merchant else [totals]):
+                counts["eligible"] += 1
+                counts["failed"] += int(failed)
+                counts["overflow"] += int(rejected)
+    return {**totals, "merchants": cohorts, "retry_attempts": retry_attempts}
 
 
-def tick(repo: Path, revision: str, manifest: dict, now: datetime, *, cause_removed: bool) -> None:
+def tick(repo: Path, revision: str, manifest: dict, now: datetime, *, cause_removed: bool,
+         merchants=(), retry_active=False) -> None:
     if now.utcoffset() is None:
         raise ValueError("the controller clock needs a timezone")
     now = now.astimezone(timezone.utc)
@@ -119,12 +139,16 @@ def tick(repo: Path, revision: str, manifest: dict, now: datetime, *, cause_remo
         ).fetchone()[0]
         if latest is not None and end <= datetime.fromisoformat(latest):
             return
-        eligible, overflow = _probe(application["max_connections"], application["max_pending"])
+        probe = _probe(application["max_connections"], application["max_pending"], merchants, retry_active)
         connection.execute(
             "INSERT INTO payment_sample (application_id, window_start, window_end, eligible, failed, overflow) "
             "VALUES (?, ?, ?, ?, ?, ?)",
-            (application["id"], start.isoformat(), end.isoformat(), eligible, overflow, overflow),
+            (application["id"], start.isoformat(), end.isoformat(), probe["eligible"], probe["failed"], probe["overflow"]),
         )
+        if merchants or retry_active:
+            connection.execute("INSERT INTO probe_detail VALUES (?, ?, ?)", (
+                application["id"], start.isoformat(), json.dumps(
+                    {"merchants": probe["merchants"], "retry_attempts": probe["retry_attempts"]})))
 
 
 def _application(connection) -> dict | None:
@@ -136,12 +160,23 @@ def _application(connection) -> dict | None:
 
 
 def _payments(connection) -> list[dict]:
+    # Old workspaces may be opened read-only before their controller has run a new tick.
+    has_detail = connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='probe_detail'").fetchone()
+    detail_column = "d.payload" if has_detail else "NULL"
+    detail_join = "LEFT JOIN probe_detail d USING (application_id, window_start)" if has_detail else ""
     rows = connection.execute(
-        "SELECT a.revision, s.window_start, s.window_end, s.eligible, s.failed, s.overflow "
-        "FROM payment_sample s JOIN application a ON s.application_id = a.id "
+        f"SELECT a.revision, s.window_start, s.window_end, s.eligible, s.failed, s.overflow, {detail_column} AS payload "
+        f"FROM payment_sample s {detail_join} JOIN application a ON s.application_id = a.id "
         "WHERE a.id = (SELECT MAX(id) FROM application) ORDER BY s.window_start",
     )
-    return [dict(row, scope=SCOPE) for row in rows]
+    samples = []
+    for row in rows:
+        sample = dict(row, scope=SCOPE)
+        payload = sample.pop("payload")
+        if payload:
+            sample.update(json.loads(payload))
+        samples.append(sample)
+    return samples
 
 
 def observed_application(repo: Path) -> dict | None:

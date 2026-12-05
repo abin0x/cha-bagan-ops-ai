@@ -13,7 +13,7 @@ from adapters.persistence.handoff import process_one
 from adapters.persistence.models import WorkerHeartbeat
 from adapters.persistence.recovery import process_one as process_recovery
 from adapters.reasoning.openai import OpenAIReasoning
-from config.env import worker_openai_settings
+from config.env import worker_openai_settings, worker_role_models
 
 log = logging.getLogger("worker")
 
@@ -27,7 +27,9 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         worker_id = settings.INSTANCE_ID
         api_key, model, service_tier = worker_openai_settings(settings.ENV_FILE)
-        provider = OpenAIReasoning(api_key=api_key, model=model, service_tier=service_tier)
+        roles = worker_role_models(settings.ENV_FILE)
+        provider = OpenAIReasoning(api_key=api_key, model=model or roles["luna"], service_tier=service_tier,
+                                   role_models=roles)
         if options["once"]:
             self.beat(worker_id, provider.configured)
             if not process_recovery():

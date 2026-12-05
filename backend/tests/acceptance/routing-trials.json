@@ -1,0 +1,94 @@
+{
+  "name": "Corrected A · scripted routing development controls",
+  "cases": [
+    {
+      "name": "supported-at-cutoff",
+      "dataset": "corrected/scenario-A",
+      "cutoff": "2026-12-03T02:05:00+06:00",
+      "expected": {
+        "status": "finding",
+        "owner": "TEAM-LEDGER",
+        "change_ids": [
+          "CFG-014",
+          "CFG-014b"
+        ],
+        "required_evidence": [
+          "impact:eligible-payments",
+          "MET-A3"
+        ]
+      },
+      "responses": {
+        "luna": "finding",
+        "sol": "finding",
+        "fallback": "finding"
+      }
+    },
+    {
+      "name": "recoverable-first-answer",
+      "dataset": "corrected/scenario-A",
+      "cutoff": "2026-12-03T02:05:00+06:00",
+      "expected": {
+        "status": "finding",
+        "owner": "TEAM-LEDGER",
+        "change_ids": [
+          "CFG-014",
+          "CFG-014b"
+        ],
+        "required_evidence": [
+          "impact:eligible-payments",
+          "MET-A3"
+        ]
+      },
+      "responses": {
+        "luna": "unresolved",
+        "sol": "finding",
+        "fallback": "finding"
+      }
+    },
+    {
+      "name": "insufficient-at-early-cutoff",
+      "dataset": "corrected/scenario-A",
+      "cutoff": "2026-12-03T02:01:00+06:00",
+      "expected": {
+        "status": "needs_evidence"
+      },
+      "responses": {
+        "luna": "unresolved",
+        "sol": "unresolved",
+        "fallback": "unresolved"
+      }
+    }
+  ],
+  "responses": {
+    "finding": {
+      "status": "finding",
+      "summary": "The two reduced ledger connection pool limits coincide with caller-side overflow and payment failures.",
+      "alternative": "Caller-side overflow and healthy ledger replicas weigh against an upstream outage.",
+      "owner": "TEAM-LEDGER",
+      "evidence_ids": [
+        "impact:eligible-payments",
+        "MET-A3",
+        "MET-A4",
+        "MET-A7",
+        "CFG-014",
+        "CFG-014b"
+      ],
+      "change_ids": [
+        "CFG-014",
+        "CFG-014b"
+      ],
+      "missing_evidence": ""
+    },
+    "unresolved": {
+      "status": "needs_evidence",
+      "summary": "The available payment totals do not distinguish the two causes.",
+      "alternative": "",
+      "owner": "",
+      "evidence_ids": [
+        "impact:eligible-payments"
+      ],
+      "change_ids": [],
+      "missing_evidence": "Are there linked caller-side overflow logs and spans?"
+    }
+  }
+}

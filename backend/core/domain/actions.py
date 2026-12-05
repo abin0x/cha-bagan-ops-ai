@@ -47,11 +47,13 @@ class ReasoningOutput:
     model: str = ""
     response_id: str = ""
     request_id: str = ""
-    input_tokens: int = 0
-    output_tokens: int = 0
+    input_tokens: Optional[int] = None
+    output_tokens: Optional[int] = None
     requested_service_tier: Optional[str] = None
     service_tier: Optional[str] = None
     retry_after_seconds: Optional[int] = None
+    usage_status: str = "unknown"
+    cached_input_tokens: Optional[int] = None
 
 
 @dataclass(frozen=True)

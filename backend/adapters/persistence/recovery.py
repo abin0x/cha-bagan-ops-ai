@@ -1,5 +1,6 @@
 """Durable gates and worker progression for the isolated Case A recovery."""
 from datetime import datetime, timedelta
+import re
 from uuid import uuid4
 
 from django.conf import settings
@@ -8,10 +9,12 @@ from django.db.models import Q
 from django.utils import timezone
 
 from adapters.persistence import automation
-from adapters.persistence.handoff import CONTROLLED_DATASET, HandoffError, _digest, _incident, _receipt, _record, _result
+from adapters.persistence.handoff import (
+    CONTROLLED_DATASET, HandoffError, _digest, _incident, _receipt, _record, _result, reopen_investigation,
+)
 from adapters.persistence.models import ControlledRecovery
 from adapters.platform_tracing import span
-from adapters.remediation.local_git import LocalGitRecovery
+from adapters.remediation.local_git import LocalGitRecovery, RETRY_PATH
 from core.ports.remediation import PR_BINDING_FIELDS, RecoveryTargetError
 from core.usecases.recovery import verify_recovery
 
@@ -68,6 +71,25 @@ def _set_state(incident, state):
         incident.save(update_fields=["state"])
 
 
+def _action_digest(scope, patch):
+    # Effect identity survives reordered fields, regenerated change IDs and a different model or plan revision.
+    keys = ("repository", "path", "object_kind", "target", "field", "to_value")
+    return _digest([scope, sorted(tuple(item[key] for key in keys) for item in patch)])
+
+
+def _verification_target(incident):
+    target = incident.packet.get("verification_target") or {}
+    configured = settings.CONTROLLED_VERIFICATION_MERCHANT
+    merchants = target.get("merchants", [configured] if configured else [])
+    if (target.get("scope", incident.scope) != incident.scope or not isinstance(merchants, list)
+            or len(merchants) > 10 or any(not isinstance(name, str) or not re.fullmatch(r"[\w.-]{1,64}", name, re.ASCII)
+                                          for name in merchants) or len(set(merchants)) != len(merchants)):
+        raise HandoffError("invalid-cohort", 422, "Use distinct scoped merchant identifiers for this workload.")
+    return {"scope": incident.scope, "merchants": sorted(merchants),
+            **({"policies": target["policies"]} if target.get("policies") else {}),
+            "source": target.get("source", "configured controlled workload")}
+
+
 def release(incident_id, *, actor, role, plan_revision, plan_digest, idempotency_key):
     """Authorize only opening an isolated pull request for the reviewed patch."""
     _require_role(role, "platform")
@@ -83,22 +105,43 @@ def release(incident_id, *, actor, role, plan_revision, plan_digest, idempotency
         if automation.paused(incident, lock=True):
             raise HandoffError("automation-paused", 409, "Resume automation before releasing a new effect.")
         adapter = _target()
-        if incident.dataset_id != CONTROLLED_DATASET or incident.scope != "payments-api":
+        if (incident.packet.get("mode", "hosted") != "hosted" or incident.dataset_id != CONTROLLED_DATASET
+                or incident.scope != "payments-api"):
             raise HandoffError("target-out-of-scope", 409, "The controlled target is scoped to corrected Case A payments.")
         if not incident.proposal or plan_revision != incident.finding_revision or plan_digest != _digest(incident.proposal):
             raise HandoffError("stale-revision", 409, "The reviewed proposal has changed. Reload the incident.")
-        if incident.state != "PROPOSED" or ControlledRecovery.objects.filter(incident=incident).exists():
+        previous = ControlledRecovery.objects.select_for_update().filter(incident=incident).first()
+        if incident.state != "PROPOSED" or (previous and not previous.details.get("failed_recovery")):
             raise HandoffError("invalid-transition", 409, "This proposal is already released or unavailable.")
         try:
             adapter.validate_patch(incident.proposal["patch"])
         except RecoveryTargetError as error:
             raise HandoffError(error.code, 409, str(error)) from None
+        action_digest = _action_digest(incident.scope, incident.proposal["patch"])
+        failures = list(previous.details.get("prior_failures", [])) if previous else []
+        if previous:
+            failures.append(previous.details["failed_recovery"])
+        if any(item["action_digest"] == action_digest for item in failures):
+            raise HandoffError("ineffective-action", 409, "This action already failed to restore the same incident.")
+        if incident.proposal["patch"][0]["path"] == RETRY_PATH and not failures:
+            raise HandoffError("invalid-transition", 409, "The retry-policy change requires post-recovery evidence.")
         approved = {"actor": actor, "occurred_at": timezone.now().isoformat()}
-        row = ControlledRecovery.objects.create(incident=incident, plan_revision=plan_revision, plan_digest=plan_digest,
-                                                details={"release": approved}, next_poll_at=timezone.now())
+        row = previous or ControlledRecovery(incident=incident)
+        verification_target = (previous.details.get("verification_target", {"scope": incident.scope, "merchants": []})
+                               if previous else _verification_target(incident))
+        retry_storm = (previous.details.get("probe_retry_storm", False) if previous else
+                       incident.packet.get("probe_retry_storm", settings.CONTROLLED_PROBE_RETRY_STORM))
+        baseline = previous.details.get("verification_baseline", incident.packet["impact"]) if previous else incident.packet["impact"]
+        row.effect_id, row.plan_revision, row.plan_digest = uuid4(), plan_revision, plan_digest
+        row.details = {"release": approved, "verification_target": verification_target, "probe_retry_storm": retry_storm,
+                       "verification_baseline": baseline, "action_digest": action_digest, "prior_failures": failures}
+        row.next_poll_at = timezone.now()
+        row.lease_token = row.lease_until = None
+        row.save()
         _set_state(incident, "PREPARING_PR")
         _event(receipt, incident, "controlled_pr_requested", actor, {
             "effect_id": str(row.effect_id), "plan_revision": plan_revision, "plan_digest": plan_digest,
+            "action_digest": action_digest, "verification_target": verification_target,
         })
         return _result(receipt, created)
 
@@ -155,12 +198,51 @@ def _measure(adapter, incident, row):
     applied, samples = adapter.observe_recovery(str(incident.pk))
     if not applied or applied["revision"] != row.details["merge"]["revision"]:
         return applied, None
-    verification = verify_recovery(incident.packet["impact"], incident.scope, applied, samples, timezone.now())
+    target = row.details.get("verification_target", {})
+    merchants, policies = target.get("merchants", []), target.get("policies", {})
+    baseline = row.details.get("verification_baseline", incident.packet["impact"])
+    verification = verify_recovery(baseline, incident.scope, applied, samples, timezone.now(),
+                                   merchants=merchants, merchant_policies=policies)
     verification["digest"] = _digest({
         "effect_id": str(row.effect_id), "applied": applied, "scope": incident.scope,
-        "proof": verification["proof"], "budget": verification["budget"],
+        "proof": verification["proof"], "budget": verification["budget"], **({"merchants": merchants} if merchants else {}),
+        **({"merchant_policies": policies} if policies else {}),
     }) if verification["status"] == "verified" else None
     return applied, verification
+
+
+def _post_apply_packet(adapter, incident, row, applied, verification):
+    """Freeze only measured post-apply facts. The original case and grant remain in immutable history."""
+    sample = verification["samples"][-1]
+    target = row.details.get("verification_target", {"scope": incident.scope, "merchants": []})
+    failed = next(item for item in verification["scopes"] if item["status"] == "unhealthy")
+    impact = {"eligible": failed["eligible"], "failed": failed["failed"], "excluded": 0, "coverage": 1.0,
+              "window_start": sample["window_start"], "window_end": sample["window_end"],
+              "objective": float(failed["objective"])}
+    cycle = incident.packet.get("cycle", 1) + 1
+    action_digest = row.details.get("action_digest") or _action_digest(incident.scope, incident.proposal["patch"])
+    failure = {"effect_id": str(row.effect_id), "action_digest": action_digest, "applied_revision": applied["revision"],
+               "verification_status": verification["status"], "failed_scopes": verification["failed_scopes"],
+               "cutoff": sample["window_end"], "previous_evidence_digest": incident.evidence_digest}
+    evidence = [{"id": "impact:post-apply", "kind": "impact", "source": "controlled-payment-probe",
+                 "scope": failed["name"], **impact}]
+    for index, scoped in enumerate(verification["scopes"]):
+        if scoped["eligible"] is None:
+            continue
+        evidence.append({"id": f"metric:post-apply:{index}", "kind": "metric", "name": "eligible_payment_failures",
+                         "labels": {"scope": scoped["name"], "scope_kind": scoped["kind"], "service": incident.scope},
+                         "at": sample["window_end"], "value": scoped["failed"], "eligible": scoped["eligible"]})
+    if sample.get("retry_attempts", 0):
+        evidence.append({"id": "metric:retry-attempts", "kind": "metric", "name": "payment_retry_attempts",
+                         "labels": {"service": incident.scope}, "at": sample["window_end"],
+                         "value": sample["retry_attempts"]})
+        change = adapter.retry_change(str(incident.pk), applied)
+        if change:
+            evidence.append(change)
+    return {"dataset_id": incident.dataset_id, "cycle": cycle, "cutoff": sample["window_end"], "scope": incident.scope,
+            "directory": incident.packet.get("directory", []), "impact": impact, "evidence": evidence,
+            "verification_target": target, "failed_recovery": failure,
+            "gaps": ["Only the controlled Git target and synthetic post-apply payment workload were observed."]}
 
 
 def _resolution(incident_id, actor, role, verification_digest, rationale, idempotency_key, close_incident):
@@ -239,8 +321,15 @@ def _refresh_pr(adapter, incident, row):
     return adapter.inspect_pull_request(str(incident.pk), row.details["pr"]["pr_id"])
 
 
-def _clear_grant(row, pr, reason):
+def _rehearse(adapter, incident, row, pr):
+    return adapter.rehearse(str(incident.pk), pr, merchants=row.details.get("verification_target", {}).get("merchants", ()),
+                            retry_storm=row.details.get("probe_retry_storm", False))
+
+
+def _clear_grant(adapter, incident, row, pr, reason):
     updates = {"pr": pr, "ci": None, "hold_reason": reason}
+    if not row.details.get("rehearsal") or _binding(pr) != _binding(row.details["pr"]):
+        updates["rehearsal"] = _rehearse(adapter, incident, row, pr)
     if row.details.get("grant"):
         updates["grant"] = {**row.details["grant"], "status": "invalidated", "reason": reason}
     return "AWAITING_H2", updates, "h2_review_required"
@@ -261,9 +350,9 @@ def _await_ci(adapter, incident, row):
         return _merge_result(grant, merged)
     pr = _refresh_pr(adapter, incident, row)
     if _binding(pr) != binding:
-        return _clear_grant(row, pr, "pull-request-changed")
+        return _clear_grant(adapter, incident, row, pr, "pull-request-changed")
     if expires <= timezone.now():
-        return _clear_grant(row, pr, "approval-expired")
+        return _clear_grant(adapter, incident, row, pr, "approval-expired")
     ci = adapter.check_ci(incident_id, binding)
     if ci.get("status") != "passed" or any(ci.get(field) != binding[field] for field in PR_BINDING_FIELDS):
         return "AWAITING_CI", {"ci": ci, "hold_reason": "matching-ci-required"}, "controlled_ci_checked"
@@ -278,9 +367,9 @@ def _await_ci(adapter, incident, row):
             return "AWAITING_CI", {"hold_reason": "automation-paused"}, "controlled_recovery_held"
         binding_at_review = grant.get("automation", {"kill_switch_version": 0, "incident_control_version": 0})
         if automation.binding(current_incident, lock=True) != binding_at_review:
-            return _clear_grant(row, pr, "automation-control-changed")
+            return _clear_grant(adapter, incident, row, pr, "automation-control-changed")
         if expires <= timezone.now():
-            return _clear_grant(row, pr, "approval-expired")
+            return _clear_grant(adapter, incident, row, pr, "approval-expired")
         if current.details.get("ci") != ci:
             current.details["ci"] = ci
             current.save(update_fields=["details"])
@@ -295,7 +384,7 @@ def _await_ci(adapter, incident, row):
             return _merge_result(grant, adapter.merge(incident_id, binding, expires_at=expires))
     except RecoveryTargetError as error:
         if error.code == "approval-expired":
-            return _clear_grant(row, pr, error.code)
+            return _clear_grant(adapter, incident, row, pr, error.code)
         raise
 
 
@@ -319,11 +408,13 @@ def _step(adapter, incident, row):
         else:
             with span("tool.git.open_pull_request"):
                 pr = adapter.open_pull_request(str(incident.pk), str(row.effect_id), row.plan_revision, incident.proposal["patch"])
-        return "AWAITING_H2", {"pr": pr, "hold_reason": None}, "controlled_pr_opened"
+        return "AWAITING_H2", {"pr": pr, "hold_reason": None, "rehearsal": _rehearse(adapter, incident, row, pr)}, "controlled_pr_opened"
     if incident.state == "AWAITING_H2":
         pr = _refresh_pr(adapter, incident, row)
         if _binding(pr) != _binding(row.details["pr"]):
-            return _clear_grant(row, pr, "pull-request-changed")
+            return _clear_grant(adapter, incident, row, pr, "pull-request-changed")
+        if not row.details.get("rehearsal"):
+            return "AWAITING_H2", {"rehearsal": _rehearse(adapter, incident, row, pr)}, "controlled_rehearsal_observed"
         return None
     if incident.state == "AWAITING_CI":
         return _await_ci(adapter, incident, row)
@@ -333,6 +424,10 @@ def _step(adapter, incident, row):
     updates = {"applied": applied, "verification": verification}
     if not verification:
         return "AWAITING_APPLY", {**updates, "hold_reason": "awaiting-applied-revision"}, "controlled_application_observed"
+    if verification["status"] == "unhealthy" and verification["failed_scopes"]:
+        packet = _post_apply_packet(adapter, incident, row, applied, verification)
+        return "INVESTIGATING", {**updates, "failed_recovery": packet["failed_recovery"],
+                                 "post_apply_packet": packet}, "controlled_recovery_failed"
     state = "AWAITING_H3" if verification["digest"] else "VERIFYING"
     return state, {**updates, "hold_reason": None}, "controlled_recovery_measured"
 
@@ -368,12 +463,19 @@ def process_one(*, adapter=None, incident_id=None):
         if outcome:
             state, updates, event = outcome
             if state != incident.state or any(row.details.get(k) != v for k, v in updates.items()):
-                _set_state(current_incident, state)
+                packet = updates.pop("post_apply_packet", None)
+                if packet is None:
+                    _set_state(current_incident, state)
                 if updates.get("applied") and updates["applied"] != row.details.get("applied"):
                     _record(current_incident, "controlled_revision_observed", WORKER, updates["applied"])
                 row.details.update(updates)
                 _record(current_incident, event, WORKER, {"effect_id": str(row.effect_id), **updates})
-        row.next_poll_at = None if current_incident.state == "RECOVERY_HELD" else timezone.now() + POLL_INTERVAL
+                if packet:
+                    failure = packet["failed_recovery"]
+                    reopen_investigation(current_incident, packet, failed_effect_id=row.effect_id,
+                                         blocked_action_digest=failure["action_digest"])
+        row.next_poll_at = (None if row.details.get("failed_recovery") or current_incident.state == "RECOVERY_HELD"
+                            else timezone.now() + POLL_INTERVAL)
         row.lease_token = row.lease_until = None
         row.save(update_fields=["details", "next_poll_at", "lease_token", "lease_until"])
     return True

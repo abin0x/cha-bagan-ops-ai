@@ -1,6 +1,8 @@
 """HTTP and HTML entry points to the same persisted operator commands."""
 import json
+import re
 import uuid
+from typing import NamedTuple
 
 from django.contrib.auth.views import redirect_to_login
 from django.http import JsonResponse
@@ -12,16 +14,29 @@ from adapters.fixtures.part1 import UnknownDataset
 from adapters.persistence import handoff, receipts, recovery
 from config.container import container
 from core.decision.time_base import TimeBasesDiffer
+from core.usecases.agent_scorecard import incident_scorecard
 from adapters.live_telemetry import TelemetryUnavailable
+
+
+class ScopedGroups(NamedTuple):
+    services: list[str]
+    merchants: list[tuple[str, str]]
 
 
 def _access(request):
     groups = set(request.user.groups.values_list("name", flat=True))
     services = sorted(g.removeprefix("owner:") for g in groups if g.startswith("owner:") and g != "owner:")
+    merchants = []
+    for group in groups:
+        match = re.fullmatch(r"merchant:([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?):([\w.-]{1,64})", group, re.ASCII)
+        if match:
+            merchants.append(match.groups())
     roles = groups & {"sre", "platform"}
     if services:
         roles.add("owner")
-    return roles, services
+    if merchants:
+        roles.add("merchant")
+    return roles, ScopedGroups(services, merchants)
 
 
 def _error(request, html, code, message, status):
@@ -36,14 +51,14 @@ def _identify(request, html):
         response = redirect_to_login(request.get_full_path()) if html else _error(
             request, False, "authentication-required", "Sign in as a named operator.", 401)
         return None, [], response
-    roles, services = _access(request)
+    roles, scopes = _access(request)
     if not roles:
         return None, [], _error(request, html, "forbidden", "The session has no incident access.", 403)
-    return roles, services, None
+    return roles, scopes, None
 
 
-def _read_scope(roles, services):
-    return None if roles & {"sre", "platform"} else services
+def _read_scope(roles, scopes):
+    return {"services": None if roles & {"sre", "platform"} else scopes.services, "merchants": scopes.merchants}
 
 
 def _handoff_error(request, html, error):
@@ -55,7 +70,7 @@ def _handoff_error(request, html, error):
 @never_cache
 @require_GET
 def command_receipt(request, key):
-    roles, services, denied = _identify(request, False)
+    roles, scopes, denied = _identify(request, False)
     if denied is not None:
         return denied
     try:
@@ -76,7 +91,7 @@ def command_receipt(request, key):
         route_command = receipts.ROUTE_COMMANDS.get(route)
         if command is not None and route_command is not None and command != route_command:
             raise ValueError("The command and route filters differ.")
-        data = receipts.lookup(actor=request.user.get_username(), services=_read_scope(roles, services),
+        data = receipts.lookup(actor=request.user.get_username(), **_read_scope(roles, scopes),
                                key=key, incident_id=incident, command=command or route_command,
                                include_attempts=request.GET.get("include_attempts") == "1")
     except handoff.HandoffError as exc:
@@ -143,11 +158,11 @@ def _rationale(data):
 @never_cache
 @require_http_methods(["GET", "POST"])
 def incidents(request, html=False):
-    roles, services, denied = _identify(request, html)
+    roles, scopes, denied = _identify(request, html)
     if denied is not None:
         return denied
     if request.method == "GET":
-        items = handoff.list_incidents(services=_read_scope(roles, services))
+        items = handoff.list_incidents(**_read_scope(roles, scopes))
         if html:
             context = {"items": items, "can_start": "sre" in roles, "key": uuid.uuid4()}
             if context["can_start"]:
@@ -173,7 +188,8 @@ def incidents(request, html=False):
         reuse_prior_review = data.get("reuse_prior_review") == "on" if html else data.get("reuse_prior_review", True)
         if type(reuse_prior_review) is not bool:
             raise ValueError("reuse_prior_review must be true or false.")
-        result = handoff.start(dataset, as_of=cutoff, actor=request.user.get_username(),
+        mode = data.get("reasoning_mode") or None
+        result = handoff.start(dataset, as_of=cutoff, actor=request.user.get_username(), reasoning_mode=mode,
                                idempotency_key=_key(request, data), reuse_prior_review=reuse_prior_review)
     except UnknownDataset:
         return _error(request, html, "unknown-dataset", "Unknown fixture dataset.", 404)
@@ -191,19 +207,22 @@ def incidents(request, html=False):
 @never_cache
 @require_GET
 def incident(request, incident_id, html=False):
-    roles, services, denied = _identify(request, html)
+    roles, scopes, denied = _identify(request, html)
     if denied is not None:
         return denied
     try:
-        data = handoff.detail(incident_id, services=_read_scope(roles, services))
+        data = handoff.detail(incident_id, **_read_scope(roles, scopes))
     except handoff.HandoffError as exc:
         return _error(request, html, exc.code, exc.message, exc.status)
-    read_only_replay = data.get("investigation_mode") in {"rules", "fault_replay"}
+    if data.get("merchant_readonly"):
+        return render(request, "operator_merchant_incident.html", {"incident": data}) if html else JsonResponse(data)
+    data["scorecard"] = incident_scorecard(data.get("history", []))
+    read_only_replay = data.get("investigation_mode") in {"rules", "fault_replay", "scripted"}
     manual_finding = (data.get("finding") or {}).get("provider", {}).get("adapter") == "manual_review"
     data["operator"] = {
         "actor": request.user.get_username(),
         "roles": sorted(roles),
-        "can_review": ("sre" in roles or data["scope"] in services)
+        "can_review": ("sre" in roles or data["scope"] in scopes.services)
         and (data["state"] in {"AWAITING_REVIEW", "NEEDS_REVIEW"}
              or (data["state"] == "DEGRADED" and manual_finding))
         and data["investigation_mode"] != "fault_replay",
@@ -244,7 +263,7 @@ def fault_replay(request):
 @never_cache
 @require_POST
 def attribution(request, incident_id, html=False):
-    roles, services, denied = _identify(request, html)
+    roles, scopes, denied = _identify(request, html)
     if denied is not None:
         return denied
     role = "sre" if "sre" in roles else "owner"
@@ -265,7 +284,7 @@ def attribution(request, incident_id, html=False):
             correction = json.loads(correction)
         if decision == "correct" and not isinstance(correction, dict):
             raise ValueError("A correction requires a complete finding.")
-        result = handoff.review(incident_id, actor=request.user.get_username(), role=role, services=services,
+        result = handoff.review(incident_id, actor=request.user.get_username(), role=role, services=scopes.services,
                                 decision=decision, finding_revision=revision, evidence_digest=digest,
                                 idempotency_key=_key(request, data), rationale=rationale, correction=correction)
     except handoff.HandoffError as exc:

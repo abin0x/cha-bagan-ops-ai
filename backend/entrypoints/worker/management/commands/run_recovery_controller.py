@@ -48,9 +48,11 @@ class Command(BaseCommand):
             stopping.wait(settings.WORKER_HEARTBEAT_SECONDS)
 
     def poll(self, adapter):
-        incidents = ControlledRecovery.objects.filter(incident__state__in=ACTIVE).values_list("incident_id", flat=True)
-        for incident_id in incidents:
+        incidents = ControlledRecovery.objects.filter(incident__state__in=ACTIVE).values_list("incident_id", "details")
+        for incident_id, details in incidents:
             try:
-                adapter.controller_tick(str(incident_id), timezone.now())
+                adapter.controller_tick(str(incident_id), timezone.now(),
+                                        merchants=details.get("verification_target", {}).get("merchants", ()),
+                                        retry_storm=details.get("probe_retry_storm", False))
             except RecoveryTargetError as error:
                 log.warning("controlled controller held incident %s: %s", incident_id, error.code)

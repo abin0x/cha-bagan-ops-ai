@@ -1,5 +1,5 @@
 """Read the original accepted command event without replaying its effects."""
-from adapters.persistence.handoff import HandoffError
+from adapters.persistence.handoff import HandoffError, _scope
 from adapters.persistence.models import EventRecord, HandoffReceipt
 
 
@@ -9,12 +9,12 @@ ROUTE_COMMANDS = {
 }
 
 
-def lookup(*, actor, services, key, incident_id=None, command=None, include_attempts=False):
+def lookup(*, actor, services, key, incident_id=None, command=None, include_attempts=False, merchants=()):
     receipts = HandoffReceipt.objects.filter(
         actor=actor, key=key, incident__isnull=False, event_seq__isnull=False,
     )
     if services is not None:
-        receipts = receipts.filter(incident__scope__in=services)
+        receipts = receipts.filter(incident_id__in=_scope(services, merchants).values("pk"))
     if incident_id is not None:
         receipts = receipts.filter(incident_id=incident_id)
     if command == "start":
@@ -22,7 +22,7 @@ def lookup(*, actor, services, key, incident_id=None, command=None, include_atte
     elif command is not None:
         receipts = receipts.filter(route__startswith=f"{command}:")
 
-    matches = list(receipts.order_by("pk")[:2])
+    matches = list(receipts.select_related("incident").order_by("pk")[:2])
     if not matches:
         raise HandoffError("not-found", 404, "Unknown command receipt.")
     if len(matches) > 1:
@@ -30,6 +30,9 @@ def lookup(*, actor, services, key, incident_id=None, command=None, include_atte
 
     receipt = matches[0]
     event = EventRecord.objects.get(stream_id=str(receipt.incident_id), version=receipt.event_seq)
+    if services is not None and receipt.incident.scope not in services:
+        return {"key": receipt.key, "incident_id": str(receipt.incident_id), "status": "accepted",
+                "accepted_at": event.occurred_at}
     result = {
         "key": receipt.key,
         "incident_id": str(receipt.incident_id),

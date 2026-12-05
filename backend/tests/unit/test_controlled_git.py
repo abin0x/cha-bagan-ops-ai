@@ -103,3 +103,24 @@ def test_controller_measures_applied_config_without_backfilling_gaps(tmp_path):
     assert samples[0]["window_end"] < samples[1]["window_start"]
     assert {(sample["revision"], sample["scope"], sample["eligible"], sample["failed"], sample["overflow"])
             for sample in samples} == {(pull["head_sha"], "payments-api", 1000, 0, 0)}
+
+
+def test_rehearsal_reads_both_immutable_trees_without_applying(tmp_path):
+    from adapters.remediation.local_git import RETRY_CHANGE_ID, _resolve, _retry_patch
+
+    target = LocalGitRecovery(tmp_path)
+    first = target.open_pull_request(INCIDENT, "first", 1, PATCH)
+    preview = target.rehearse(INCIDENT, first, merchants=["shop"])
+    assert preview["verdict"] == "better" and preview["diff_digest"] == first["diff_digest"]
+    assert preview["scopes"][0]["before_failed"] == 700 and preview["scopes"][0]["after_failed"] == 0
+    assert target.observe_applied(INCIDENT) is None and _resolve(target._repository(INCIDENT), MAIN) == first["base_sha"]
+    target.merge(INCIDENT, first)
+    applied = {"revision": first["head_sha"], "observed_at": "2026-12-05T00:00:00+00:00"}
+    change = target.retry_change(INCIDENT, applied)
+    assert change["id"] == RETRY_CHANGE_ID
+    second = target.open_pull_request(INCIDENT, "next", 2, [_retry_patch(change["commit_sha"])])
+    tied = target.rehearse(INCIDENT, second, merchants=["shop"])
+    residual = target.rehearse(INCIDENT, second, merchants=["shop"], retry_storm=True)
+    assert tied["verdict"] == "tie" and all(row["verdict"] == "tie" for row in tied["scopes"])
+    assert residual["verdict"] == "better" and residual["scopes"][1]["before_failed"] == 1
+    assert residual["scopes"][1]["after_failed"] == 0 and _resolve(target._repository(INCIDENT), MAIN) == first["head_sha"]

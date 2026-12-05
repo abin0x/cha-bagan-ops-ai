@@ -12,6 +12,7 @@ PASSWORD_PROMPT = "entrypoints.api.management.commands.create_operator.getpass"
 
 @pytest.mark.parametrize(("args", "group"), [
     (["--role", "owner", "--service", "payments-api"], "owner:payments-api"),
+    (["--role", "merchant", "--service", "payments-api", "--merchant", "M-1007"], "merchant:payments-api:M-1007"),
     (["--role", "sre"], "sre"),
     (["--role", "platform"], "platform"),
 ])
@@ -35,6 +36,9 @@ def test_create_named_operator(args, group):
     ["--role", "owner"], ["--role", "sre", "--service", "payments-api"],
     ["--role", "platform", "--service", "payments-api"],
     ["--role", "owner", "--service", "*"],
+    ["--role", "merchant", "--service", "payments-api"],
+    ["--role", "merchant", "--service", "payments-api", "--merchant", "*"],
+    ["--role", "owner", "--service", "payments-api", "--merchant", "M-1007"],
 ])
 def test_invalid_scope_rejected_before_password(args):
     with patch(PASSWORD_PROMPT) as prompt, pytest.raises(CommandError):

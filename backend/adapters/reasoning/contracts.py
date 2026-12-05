@@ -1,7 +1,9 @@
 """Strict wire shapes and grounding checks shared by the hosted adapter and reviewer."""
 from datetime import datetime
+from decimal import Decimal
 
 from core.reasoning.contract import check_intent
+from core.attribution.evidence import service_of_cluster
 
 
 class ReasoningFailure(ValueError):
@@ -29,7 +31,7 @@ COMMON = {"summary": TEXT, "evidence_ids": IDS, "change_ids": IDS, "missing_evid
 SCHEMAS = {
     "investigator": _object({
         **COMMON,
-        "status": {"type": "string", "enum": ["finding", "needs_evidence"]},
+        "status": {"type": "string", "enum": ["finding", "needs_evidence", "no_incident"]},
         "owner": TEXT,
         "alternative": TEXT,
     }),
@@ -43,6 +45,16 @@ SCHEMAS = {
         "rollback": TEXT,
     }),
 }
+
+QUERIES = ("join_logs_to_spans", "rejections_by_flag_and_config", "post_apply_signals")
+QUERY_SCHEMA = _object({"name": {"type": "string", "enum": list(QUERIES)},
+                        "prediction_a": TEXT, "prediction_b": TEXT})
+
+
+def response_schema(task, stage=None):
+    if task != "investigator" or stage != "luna":
+        return SCHEMAS[task]
+    return _object({**SCHEMAS[task]["properties"], "evidence_query": {"anyOf": [QUERY_SCHEMA, {"type": "null"}]}})
 
 
 def _check_fields(task, value, *, statuses=None):
@@ -132,13 +144,108 @@ def _check_finding_evidence(rows, value, context, *, allow_unknown_owner=False):
         raise ReasoningFailure("missing_symptom_evidence")
 
 
+def _cohort_supported(value, rows):
+    changes = [rows[ref] for ref in value["change_ids"]]
+    if len(changes) != 1 or changes[0].get("source") not in {"k8s_audit", "feature_flag"}:
+        return False
+    cohorts = { (r.get("flag"), r.get("config")): r for ref in value["evidence_ids"]
+                if (r := rows[ref]).get("name") == "ledger_rejections_by_treatment" }
+    if set(cohorts) != {(f, c) for f in ("on", "off") for c in ("new", "old")}:
+        return False
+    by_flag = changes[0]["source"] == "feature_flag"
+    target = changes[0].get("object_name", "")
+    if not target or (not by_flag and changes[0].get("verb") != "patch"):
+        return False
+    for (flag, config), observation in cohorts.items():
+        treated = flag == "on" if by_flag else config == "new"
+        expected = "duplicate-key" if by_flag else "limit-exceeded"
+        if (observation.get("flag_object" if by_flag else "config_object") != target or observation["eligible"] <= 0 or
+                (treated and (observation["failed"] <= 0 or observation["rejection"] != expected)) or
+                (not treated and observation["failed"] != 0)):
+            return False
+    return True
+
+
+def _ground_direct_finding(value, rows, context):
+    """Determine whether this observed failure supports these exact configuration fields."""
+    impact = context["impact"]
+    if (impact.get("coverage", 0) <= 0 or impact.get("eligible", 0) <= 0 or not impact.get("window_start") or
+            Decimal(impact["failed"]) <= Decimal(impact["eligible"]) * (1 - Decimal(str(impact["objective"])))):
+        raise ReasoningFailure("insufficient_current_impact")
+    cited = [rows[ref] for ref in value["evidence_ids"] if rows[ref]["kind"] == "metric"]
+    impact_start = datetime.fromisoformat(impact["window_start"])
+    cutoff = datetime.fromisoformat(context["cutoff"])
+    for key in value["change_ids"]:
+        change = rows[key]
+        if change["source"] != "git":
+            # Independently covered matched controls must overlap the observed failing population.
+            if any(not impact_start <= datetime.fromisoformat(metric["window_end"]) <= cutoff
+                   for metric in cited if metric.get("name") == "ledger_rejections_by_treatment"):
+                raise ReasoningFailure("insufficient_current_impact")
+            continue
+        if impact["coverage"] != 1:
+            raise ReasoningFailure("insufficient_current_impact")
+        field, target = change.get("field", ""), change.get("object_name")
+        expected = None
+        if field.endswith(".tcp.maxConnections"):
+            expected = "envoy_cluster_upstream_cx_overflow"
+        elif field.endswith((".http.http1MaxPendingRequests", ".http.http2MaxRequests")):
+            expected = ("envoy_cluster_upstream_rq_pending_overflow" if "http1" in field
+                        else "envoy_cluster_upstream_rq_active_overflow")
+        elif field.endswith(".retries.attempts") and context.get("failed_recovery"):
+            expected = "payment_retry_attempts"
+        try:
+            before, after = float(change["previous_value"]), float(change["current_value"])
+            direction = after > before if expected == "payment_retry_attempts" else after < before
+        except (KeyError, ValueError, TypeError):
+            direction = False
+        for metric in cited:
+            labels = metric.get("labels", {})
+            subject = (labels.get("destination_service") or service_of_cluster(labels.get("cluster")) or
+                       labels.get("service"))
+            caller = labels.get("source_workload") or labels.get("workload") or labels.get("service")
+            observed = metric.get("impact_window_activity") if metric.get("basis") == "counter" else metric.get("value")
+            start = max(datetime.fromisoformat(change["synced_at"]), impact_start)
+            if (direction and expected and metric.get("name") == expected and subject == target
+                    and caller == context["scope"] and type(observed) in (int, float) and observed > 0
+                    and metric.get("at") and start <=
+                    datetime.fromisoformat(metric["at"]) <= cutoff):
+                break
+        else:
+            raise ReasoningFailure("unsupported_field_mechanism")
+
+
 def validate_finding(value, context):
     """Validate either a role result or a human correction against the exact snapshot."""
+    query = None
+    if isinstance(value, dict) and "evidence_query" in value:
+        value = dict(value)
+        query = value.pop("evidence_query")
+        if query is not None:
+            if (value.get("status") != "needs_evidence" or not isinstance(query, dict) or
+                    set(query) != {"name", "prediction_a", "prediction_b"} or query["name"] not in QUERIES or
+                    not all(isinstance(query[k], str) and 0 < len(query[k].strip()) <= 360
+                            for k in ("prediction_a", "prediction_b")) or
+                    query["prediction_a"].strip() == query["prediction_b"].strip()):
+                raise ReasoningFailure("invalid_evidence_query")
     _check_fields("investigator", value)
-    rows = _references(value, context)
+    index = {row["id"]: row for row in context["evidence"]}
+    non_git = (value["status"] == "finding" and
+               any(index.get(ref, {}).get("source") in {"k8s_audit", "feature_flag"} for ref in value["change_ids"]))
+    rows = _references(value, context, require_applied_git=not non_git)
     if value["status"] == "finding":
-        _check_finding_evidence(rows, value, context)
-    return dict(value)
+        if non_git and not _cohort_supported(value, rows):
+            raise ReasoningFailure("unsupported_change")
+        _check_finding_evidence(rows, value, context, allow_unknown_owner=non_git and not context["directory"])
+        if context.get("routing_stage"):
+            _ground_direct_finding(value, rows, context)
+    if value["status"] == "no_incident":
+        impact = context["impact"]
+        _check_impact_citation([rows[item] for item in value["evidence_ids"]], context)
+        if (impact.get("coverage") != 1 or impact.get("eligible", 0) <= 0 or
+                Decimal(impact["failed"]) > Decimal(impact["eligible"]) * (1 - Decimal(str(impact["objective"])))):
+            raise ReasoningFailure("unsupported_no_incident")
+    return {**value, **({"evidence_query": query} if query else {})}
 
 
 def validate_rules_finding(value, context):
