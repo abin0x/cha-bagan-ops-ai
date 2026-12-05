@@ -30,6 +30,7 @@ The [three-minute demo](docs/demo.md) follows a payment incident from its measur
 | [Paired hosted Case K runs](docs/evidence/case-k-hosted.json) | At `03b7bcd`, the two investigations started with identical inputs. Sol requested help when the comparison was missing and cited all four measured groups when supplied. |
 | [Two fresh synthetic incidents](docs/evidence/hosted-generated/scorecard.json) | At `6c55586`, Luna identified a supported change in one incident. In the other, the selected trace lookup left the cause uncertain and Sol asked a human for downstream evidence. The [three hosted responses](docs/evidence/hosted-generated/hosted-decisions.json) used 7,876 tokens in total. These checks stop at the investigation handoff. |
 | [Replica interruption](docs/evidence/instance-kill.md) and [worker alert](docs/evidence/alert-drill.md) | The recorded drills cover command replay across API replicas and alert delivery when the worker stalls and recovers. |
+| [Freeze candidate failover drill](docs/evidence/freeze-native-failover.json) | On the integrated backend at `7df87d1`, a Chromium operator session survived a Django replica failure behind native HAProxy. The other replica replayed the command with one recorded review. HAProxy marked the failed replica down in 7.813 seconds. |
 
 ## Setup from a clean clone
 

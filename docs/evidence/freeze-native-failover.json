@@ -1,0 +1,34 @@
+{
+  "verdict": "haproxy-failover-check-passed",
+  "revision": "7df87d1df9a2f86c6dadd29307e9ea81734f26c9",
+  "fixture": "advanced/scenario-L",
+  "incident": "5169877f-dadf-4712-a86a-9dbc018ff842",
+  "receipt": {
+    "key": "b0fcb458-f0af-4112-9d75-056f82a8b216",
+    "event_seq": 4,
+    "replayed": false
+  },
+  "first": "api1",
+  "survivor": "api2",
+  "failoverMilliseconds": 7813,
+  "reviewEvents": 1,
+  "operatorSessionSurvived": true,
+  "readsDuringWorkerOutage": 14,
+  "workerRecovered": true,
+  "haproxyRejoined": true,
+  "r5": {
+    "verdict": "concurrent-review-and-key-conflict-passed",
+    "incident": "2d264b1f-d4a4-46c1-bec4-80b16cfa3dc1",
+    "acceptedBy": "api2",
+    "replayedBy": "api1",
+    "receipt": {
+      "key": "cf05b569-1ac4-478f-a528-5368fd67d5bf",
+      "event_seq": 4,
+      "replayed": false
+    },
+    "acceptedStatus": 202,
+    "replayedStatus": 200,
+    "conflictStatus": 409,
+    "reviewEvents": 1
+  }
+}

@@ -3,4 +3,4 @@
 *.cfg text eol=lf
 backend/fixtures/** -text
 # The hosted run records byte hashes of its inputs and withheld scoring rubric.
-docs/evidence/hosted-generated/*.json -text
+docs/evidence/hosted-generated/*.json -text whitespace=trailing-space,space-before-tab,cr-at-eol
