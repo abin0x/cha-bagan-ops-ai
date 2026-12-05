@@ -30,7 +30,11 @@ const BUDGET_LABEL: Record<string, string> = {
   max_actions_per_hour: "Actions per hour (platform)",
 };
 
-export function AgentConsole({ a }: { a: AgentView }) {
+/**
+ * `caseRInOperator`: in Django mode Case R is an incident started from the operator workspace;
+ * this page's replay call belongs to the mock API and would be refused there.
+ */
+export function AgentConsole({ a, caseRInOperator = false }: { a: AgentView; caseRInOperator?: boolean }) {
   const router = useRouter();
   const cfg = a.config;
   const [adapter, setAdapter] = useState(cfg.reasoning.adapter);
@@ -187,14 +191,25 @@ export function AgentConsole({ a }: { a: AgentView }) {
           subtitle="Feeds known-bad model outputs through the guards. Each must be rejected."
           testId="fault-replay"
           actions={
-            <button type="button" className="btn btn-primary btn-sm" onClick={runReplay} disabled={replaying} data-testid="run-fault-replay">
-              <Icon name="play" size={12} /> {replaying ? "Replaying…" : replay ? "Replay again" : "Run fault replay"}
-            </button>
+            caseRInOperator ? (
+              <a href="/operator" className="btn btn-primary btn-sm" data-testid="case-r-operator">
+                <Icon name="play" size={12} /> Start Case R
+              </a>
+            ) : (
+              <button type="button" className="btn btn-primary btn-sm" onClick={runReplay} disabled={replaying} data-testid="run-fault-replay">
+                <Icon name="play" size={12} /> {replaying ? "Replaying…" : replay ? "Replay again" : "Run fault replay"}
+              </button>
+            )
           }
           flush
         >
           {replayErr ? <div className="callout callout-red small" role="alert" style={{ margin: "0 16px 12px" }}>{replayErr}</div> : null}
-          {!replay ? (
+          {caseRInOperator ? (
+            <p className={ui.empty}>
+              Case R runs as an incident. In the operator workspace, start &ldquo;Case R · Model output guardrails&rdquo;: its page lists each
+              recorded output with the guardrail layer and code that rejected it, and the stop.
+            </p>
+          ) : !replay ? (
             <p className={ui.empty}>Run the replay to see each output, the layer that caught it, and whether that matches the expected guardrail.</p>
           ) : (
             <div className="table-wrap">
