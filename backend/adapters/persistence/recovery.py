@@ -76,7 +76,7 @@ def release_holds(incident_id, *, services=None):
     incident = _incident(incident_id, services)
     try:
         return safety_gate.current_holds(incident.dataset_id, incident.packet.get("cutoff"),
-                                         kill_switch=automation.paused(incident))
+                                         kill_switch=automation.paused(incident), **safety_gate.incident_facts(incident))
     except HandoffError as error:
         return {"error": error.code, "message": error.message}
 
@@ -131,6 +131,7 @@ def _release(incident_id, actor, role, plan_revision, plan_digest, idempotency_k
         safety = safety_gate.check_release(
             dataset_id=incident.dataset_id, cutoff=incident.packet.get("cutoff"), patch=incident.proposal["patch"],
             actor=actor, role=role, acknowledged=acknowledged, kill_switch=paused,
+            **safety_gate.incident_facts(incident),
         )
         approved = {"actor": actor, "occurred_at": timezone.now().isoformat(), "role": role,
                     "cleared_holds": safety["cleared_holds"]}
@@ -191,6 +192,7 @@ def _approve_merge(incident_id, actor, role, pr_id, repository, target, plan_rev
         safety = safety_gate.check_merge(
             dataset_id=incident.dataset_id, cutoff=incident.packet.get("cutoff"), patch=incident.proposal["patch"],
             actor=actor, role=role, release=row.details.get("release") or {}, kill_switch=False,
+            **safety_gate.incident_facts(incident),
         )
         now = timezone.now()
         grant = {

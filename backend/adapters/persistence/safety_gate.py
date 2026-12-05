@@ -1,8 +1,9 @@
 """The safety chain at the moment of a command.
 
 The chain is evaluated here from the incident's frozen evidence and from what is true
-now (kill switch, who is asking, which holds they named). Nothing is read from an
-earlier evaluation. A command the chain does not let through is answered with the code
+now (kill switch, who is asking, which holds they named, the incident's autonomy level,
+the values a person set when editing the plan). Nothing is read from an earlier
+evaluation. A command the chain does not let through is answered with the code
 of the guard that decided and with the current holds.
 """
 from __future__ import annotations
@@ -59,7 +60,22 @@ def _hold(result) -> Dict[str, Any]:
     }
 
 
-def _assess(dataset_id: str, cutoff: Optional[str], runtime: Runtime):
+def edited_values(proposal: Any) -> Optional[Dict[str, str]]:
+    """The values the plan now sets, by field, once a person has edited it; None while the
+    plan is the one the diagnosis led to."""
+    if not isinstance(proposal, dict) or not proposal.get("edits"):
+        return None
+    return {str(item["field"]): str(item["to_value"]) for item in proposal.get("patch") or ()
+            if isinstance(item, dict) and item.get("field") is not None and item.get("to_value") is not None}
+
+
+def incident_facts(incident) -> Dict[str, Any]:
+    """What the incident itself adds to every evaluation of the chain: the values of an
+    edited plan and the autonomy level set on the incident (None: the policy's)."""
+    return {"values": edited_values(incident.proposal), "autonomy_level": getattr(incident, "autonomy_level", None)}
+
+
+def _assess(dataset_id: str, cutoff: Optional[str], runtime: Runtime, values: Optional[Dict[str, str]] = None):
     box = container()
     try:
         from datetime import datetime
@@ -70,13 +86,23 @@ def _assess(dataset_id: str, cutoff: Optional[str], runtime: Runtime):
         # Without the evidence the guards cannot answer: nothing is released on a guess.
         raise HandoffError("safety-evidence-unavailable", 409,
                            f"The safety chain cannot be evaluated: {type(exc).__name__}.") from None
-    return box.safety_policy(), box.assess_safety(bundle, result, runtime)
+    if not values:
+        return box.safety_policy(), box.assess_safety(bundle, result, runtime)
+    try:
+        assessment = box.assess_safety(bundle, result, runtime, values=values)
+    except ValueError:
+        # An edited value on a field the supported action does not set.
+        raise SafetyRefusal("plan-mismatch", 409,
+                            "The plan sets fields the current diagnosis does not support.", {}) from None
+    return box.safety_policy(), assessment
 
 
-def current_holds(dataset_id: str, cutoff: Optional[str], kill_switch: Optional[bool]) -> Dict[str, Any]:
+def current_holds(dataset_id: str, cutoff: Optional[str], kill_switch: Optional[bool], *,
+                  values: Optional[Dict[str, str]] = None, autonomy_level: Optional[str] = None) -> Dict[str, Any]:
     """What stands in the way of releasing this incident's plan right now, for display.
     `clearable` are the holds the releasing person must name."""
-    policy, assessment = _assess(dataset_id, cutoff, Runtime(kill_switch=kill_switch))
+    policy, assessment = _assess(dataset_id, cutoff, Runtime(kill_switch=kill_switch, autonomy_level=autonomy_level),
+                                 values)
     roles = _cleared_by(policy)
     return {
         "clearable": [{**_hold(result), "roles": list(roles.get(result.guard, ()))} for result in assessment.clearable_holds],
@@ -129,7 +155,7 @@ def _guards(assessment) -> List[Dict[str, Any]]:
 
 def check_merge(
     *, dataset_id: str, cutoff: Optional[str], patch: Any, actor: str, role: str, release: Dict[str, Any],
-    kill_switch: Optional[bool],
+    kill_switch: Optional[bool], values: Optional[Dict[str, str]] = None, autonomy_level: Optional[str] = None,
 ) -> Dict[str, Any]:
     """H2: the chain is evaluated again at the moment of the merge approval. The holds the
     release acknowledged stay acknowledged, by the person and role recorded on the release;
@@ -138,7 +164,8 @@ def check_merge(
     released = Approval(str(release.get("actor") or ""), str(release.get("role") or ""),
                         acknowledged=tuple(release.get("cleared_holds") or ()))
     approver = Approval(actor, role)
-    _, assessment = _assess(dataset_id, cutoff, Runtime(kill_switch=kill_switch, approvals=(released, approver)))
+    _, assessment = _assess(dataset_id, cutoff, Runtime(kill_switch=kill_switch, approvals=(released, approver),
+                                                        autonomy_level=autonomy_level), values)
     details = _details(assessment)
     _stand_in_the_way(assessment, patch, details)
     if assessment.outcome == HOLD:
@@ -157,11 +184,13 @@ def check_merge(
     }
 
 
-def review_record(dataset_id: str, cutoff: Optional[str], kill_switch: Optional[bool]) -> Dict[str, Any]:
+def review_record(dataset_id: str, cutoff: Optional[str], kill_switch: Optional[bool], *,
+                  values: Optional[Dict[str, str]] = None, autonomy_level: Optional[str] = None) -> Dict[str, Any]:
     """What the chain says, at the moment of a review, about the action the reviewed
     finding leads to. Recorded with the review; it decides nothing at that point."""
     try:
-        _, assessment = _assess(dataset_id, cutoff, Runtime(kill_switch=kill_switch))
+        _, assessment = _assess(dataset_id, cutoff, Runtime(kill_switch=kill_switch, autonomy_level=autonomy_level),
+                                values)
     except HandoffError as error:
         return {"evaluated": False, "error": error.code, "message": error.message}
     except Exception as error:      # the review must not fail because the record cannot be made
@@ -180,16 +209,40 @@ def review_record(dataset_id: str, cutoff: Optional[str], kill_switch: Optional[
     }
 
 
+def check_edit(
+    *, dataset_id: str, cutoff: Optional[str], patch: Any, values: Dict[str, str], kill_switch: Optional[bool],
+    autonomy_level: Optional[str] = None,
+) -> Dict[str, Any]:
+    """The chain's answer for an edited plan, at the moment of the edit. A value the target
+    check refuses, a patch the diagnosis does not support and any refusal stop the edit;
+    holds do not, because the release decides them. Returns what the edit event records."""
+    _, assessment = _assess(dataset_id, cutoff, Runtime(kill_switch=kill_switch, autonomy_level=autonomy_level),
+                            values)
+    _stand_in_the_way(assessment, patch, _details(assessment))
+    return {
+        "outcome": assessment.outcome,
+        "deciding_guard": assessment.deciding_guard,
+        "status": assessment.status,
+        "reason": assessment.reason,
+        "plan_key": assessment.subject.plan_key,
+        "level": assessment.level,
+        "rollback_target": _hold(assessment.target_check),
+        "clearable_holds": [result.guard for result in assessment.clearable_holds],
+        "guards": _guards(assessment),
+    }
+
+
 def check_release(
     *, dataset_id: str, cutoff: Optional[str], patch: Any, actor: str, role: str, acknowledged: Any,
-    kill_switch: Optional[bool],
+    kill_switch: Optional[bool], values: Optional[Dict[str, str]] = None, autonomy_level: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Let a release through, or raise. Returns what the release event records: every
     guard's answer, and which holds were cleared, by whom and in which role."""
     box_policy = container().safety_policy()
     named = parse_acknowledged(acknowledged, box_policy)
     approval = Approval(actor, role, acknowledged=tuple(named or ()))
-    policy, assessment = _assess(dataset_id, cutoff, Runtime(kill_switch=kill_switch, approvals=(approval,)))
+    policy, assessment = _assess(dataset_id, cutoff, Runtime(kill_switch=kill_switch, approvals=(approval,),
+                                                             autonomy_level=autonomy_level), values)
     roles = _cleared_by(policy)
     details = _details(assessment)
     clearable = details["clearable_holds"]
